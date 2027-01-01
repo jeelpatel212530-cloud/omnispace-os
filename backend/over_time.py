@@ -151,12 +151,18 @@ def deposit_in_rents(question: str, passages: Sequence[str]) -> List[str]:
         line = f"The deposit is {n} times {mine[0]} rupees, which is {n * mine[0]} rupees"
         if re.search(r"\bfirst\s+(?:month|rent)\b|\bmove\s+in\b[^?]*\b(?:altogether|together|total|in\s+all)\b", question, re.I):
             return [f"{line}, and with the first month of {mine[0]} rupees that is {(n + 1) * mine[0]} rupees."]
+        long = re.search(r"\bfor\s+(\d{1,2})\s+months\b", in_digits(question), re.I)
+        if long and re.search(r"\b(?:with|and|plus|including)\s+(?:the\s+|a\s+)?deposit\b", question, re.I):
+            return [f"{line}, and with {long[1]} months of {mine[0]} rupees that is {(n + int(long[1])) * mine[0]} rupees."]
         return [f"{line}."]
     return []
 
 
 def by_time(question: str, passages: Sequence[str], others: Callable[[str], List[str]]) -> List[str]:
     """These rules first, and `others` where they have nothing to say."""
+    question = _all_of_us(question)
+    if re.search(r"\b(?:renewed|extended|prolonged)\b", question, re.I):  # for how long it was then, the model has to work out first
+        return []
     free = first_free(question, passages)
     if free is not None:
         return free
@@ -165,6 +171,20 @@ def by_time(question: str, passages: Sequence[str], others: Callable[[str], List
         if said is not None:
             return said
     return _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages), passages)
+
+
+def _all_of_us(question: str) -> str:
+    """ "Two friends and I, we all study here" are three students, and "my three friends and I" four people."""
+    friends = r"(?:my\s+)?(\d{1,2})\s+(?:good\s+|other\s+)?(?:friends|classmates|colleagues|roommates|flatmates)"
+    text = in_digits(question)
+    found = re.search(rf"\b{friends}\s+and\s+(?:i|me|myself)\b|\b(?:i|me|myself)\s+and\s+{friends}\b", text, re.I)
+    if not found or re.search(r"\b(?:don't|do\s+not|doesn't|aren't|are\s+not|not\s+students?|isn't|only\s+(?:i|one)|guests?|visitors?)\b", text, re.I):
+        return question
+    n, all_study = int(found[1] or found[2]) + 1, re.search(r"\b(?:we|all\s+of\s+us)\s+(?:all\s+|both\s+)?(?:study\b|are\s+(?:all\s+)?students\b)|\bwe're\s+(?:all\s+)?students\b", text, re.I)
+    if all_study:
+        text = text[:all_study.start()] + " " + text[all_study.end():]
+        found = re.search(rf"\b{friends}\s+and\s+(?:i|me|myself)\b|\b(?:i|me|myself)\s+and\s+{friends}\b", text, re.I)
+    return text[:found.start()] + f"{n} {'students' if all_study else 'people'}" + text[found.end():] if found else question
 
 
 def _and_the_deposit(question: str, said: List[str], passages: Sequence[str]) -> List[str]:

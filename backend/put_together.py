@@ -73,8 +73,8 @@ def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     thing = re.escape(called[:-2] if called.endswith("ie") else called.removesuffix("y")) + ("(?:y|ie)" if called.endswith(("y", "ie")) else "")
     for text in passages:
         plain = digits(in_digits(text))
-        single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
-        many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+{thing}s?\b(?:[^.;]{{0,20}}?\b(?:costs?|is|for))?\s+(\d+)\s*rupees", plain, re.I)
+        single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+|full\s+|whole\s+|normal\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
+        many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+(?:full\s+|whole\s+|single\s+|normal\s+)?{thing}(?:e?s)?\b(?:[^.;]{{0,20}}?\b(?:costs?|is|for))?\s+(\d+)\s*rupees", plain, re.I)
         if single and many and int(many[1]) > 1 and int(many[2]) < int(many[1]) * int(single[1]):
             each, apart = round(int(many[2]) / int(many[1]), 2), int(many[1]) * int(single[1])
             if whole:

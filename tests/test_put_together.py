@@ -141,6 +141,12 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertEqual(within_the_hours("It's Saturday and I'll be back at 11 pm. Is the gate still open?", gate), ["23:00 on Saturday is before 23:30, when it closes, so it is still open then."])
         self.assertEqual(within_the_hours("It's Monday and I'll be back at 11 pm. Is the gate still open?", gate), ["23:00 on Monday is after 22:30, when it closes, so that is too late."])
         self.assertEqual(by_time("What does a room for two cost for six months with the deposit?", [hostel[0] + " The deposit of 4,000 rupees is paid back within 15 days."], lambda q: []), ["6 months at 3600 rupees each are 21600 rupees, and with the deposit of 4000 rupees together 25600 rupees."])
+        stars = ["A ticket costs 90 rupees, for students 35 rupees.", "A single room costs 550 rupees a night and a double room 820 rupees.", "The title is handed in by 22 January and the report by 16 April."]
+        self.assertTrue(by_time("Two friends and I want to see the planetarium show, we all study here. What do we pay?", [stars[0]], lambda q: worked_out(q, stars[:1]))[0].endswith("105 rupees."))
+        self.assertTrue(worked_out("What does a double room cost for five nights?", stars)[0].endswith("4100 rupees."))
+        self.assertEqual(dates_compared("I want to hand in my report on 21 April. Is that all right?", stars), ["21 April is after 16 April, so that is too late."])
+        oar = ["Rooms. A bed in a shared room costs 3,100 rupees a month, a room of one's own 5,400 rupees. The deposit is two months' rent."]
+        self.assertTrue(by_time("What does a room of my own cost for four months with the deposit?", oar, lambda q: [])[0].endswith("that is 32400 rupees."))
         self.assertEqual(how_long("How many minutes is the club together on a Tuesday?", ["The club meets every Tuesday at 18:15 in S04 and works until 20:45.", "The railway runs for visitors from 11:00 to 15:00."]), ["From 18:15 to 20:45 is 2 hours and 30 minutes, 150 minutes."])
         self.assertEqual(how_long("How long is the library open on a Friday?", [library]), [])
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))

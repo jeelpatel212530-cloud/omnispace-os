@@ -1346,6 +1346,16 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertIn("Cloud Hut", said["response"])
         self.assertEqual([s["source"] if isinstance(s, dict) else s for s in said["sources"]][:1], ["Mountain huts.txt"])
 
+    def test_a_room_for_two_goes_on_about_the_hostel(self) -> None:
+        """ "What about a room for two?" after the price of a bed got a list of the rooms that are free now."""
+        self.add("Rooms in the hostel. A bed in a room for three costs 2,700 rupees a month, in a room for two 3,600 rupees.", "Rooms in the hostel.txt")
+        self.answers = ["A bed in a room for three costs 2,700 rupees a month."]
+        self.ask("What does a bed in a room for three cost in the hostel?")
+        self.answers = ["In a room for two a bed costs 3,600 rupees a month."]
+        self.assertIn("3,600", self.ask("What about a room for two?")["response"])
+        self.answers = []
+        self.assertIn("free", self.ask("And which rooms are free now?")["response"])
+
     def test_the_last_evening_is_worked_out(self) -> None:
         """Gemma 4 took the day on which the next course begins, and was asked about its parts again when it was right about the end."""
         self.add("Evening courses. A course has eight evenings of two and a half hours, always from 18:15. Courses begin on 11 January and 8 March.", "Evening courses.txt")

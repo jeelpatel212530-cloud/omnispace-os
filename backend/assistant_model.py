@@ -166,6 +166,7 @@ _PAYS_FOR_SEVERAL = re.compile(r"\b(?:how\s+much|what)\b.*\b(?:pay|cost|costs|pr
 _ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|how\s+(?:long|many|often)|on\s+which)\b.*\band\b|\band\s+(?:when|where|who|how\s+(?:long|many|often)|until|from\s+when|on\s+which|which|may|can|is|are|do|does)\b", re.I)  # "What does a room cost and when can we check in?"
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
+_SURELY_SO = re.compile(r"\b(?:grams|metres|litres) (?:are \d+ times|of \d+)|\bin \d+ parts are\b|\bpercent (?:off|less)\b")  # lines that leave no doubt what was counted, also when the model stays with a sum of its own
 WORKED_OUT = "This was worked out from the documents and is right: {sums} Your answer has another result. Say your answer once more with this result, in one or two whole sentences."
 TO_THE_END = "You named the parts. The person wants to know what it comes to for them. They asked: {question} Put together what counts in their case, show the calculation like 40 + 15 = 55, and end with the one result. Only if the question does not need that, say your answer once more."
 TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
@@ -776,7 +777,7 @@ def ask_model(
         if re.search(r"^\d+ (?:tries are|is) more than (?:the )?\d+ (?:pets?|that there are)\b", limits[0]) and sources:
             done.text, done.sources = f"No. {limits[0]}", list(sources)[:1]
             return done
-    if done.tools and other_price(done.text) and not stays_with_its_sum(done.text, sooner) and not not_english(question) and (not re.match(r"\d+ times \d+ rupees is", sums[0]) or not fit(done.text)):  # that one is only a guess of what is counted
+    if done.tools and other_price(done.text) and (_SURELY_SO.search(sums[0]) or not stays_with_its_sum(done.text, sooner)) and not not_english(question) and (not re.match(r"\d+ times \d+ rupees is", sums[0]) or not fit(done.text)):  # that one is only a guess of what is counted
         # Twice it worked out something else than the program. Then the sentence with the prices and the sum answer.
         source, sentence = next(((name, s) for name, text in sources.items() for s in re.split(r"(?<=[.!?])\s+", text) if (prices := numbers_in(s) & numbers_in(sums[0])) and "rupee" in s and prices - asked_for()), ("", ""))
         if source:

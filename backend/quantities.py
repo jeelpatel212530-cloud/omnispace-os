@@ -122,7 +122,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     if re.match(r"\W*how\s+(?:often|many\s+times)\b", last, re.I):
         return []
     question = re.sub(r"\bof\s+the\s+(?:day|week|month|year)\b", " ", question, flags=re.I)  # "the last run of the day" is no length of one day
-    if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn)\b", last, re.I) and not re.search(r"\blate\b|\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
+    if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn|owe)\b", last, re.I) and not re.search(r"\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
         return []
     said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
@@ -241,7 +241,7 @@ def days_ahead(question: str, today: str, sources: Sequence[str]) -> List[str]:
     """ "Can I book the studio for the day after tomorrow?", when bookings are made 5 days ahead: that is 2 days ahead. `question` in English, `today` as Monday."""
     rules = [s for s in sources if _AHEAD.search(digits(s))]
     asked = question.lower()
-    if not rules:
+    if not rules or re.search(r"\b(?:leave|by\s+what\s+time|until\s+what\s+time|arrive|open|closed?)\b", asked) and not re.search(r"\b(?:cancel\w*|book\w*|reserv\w*|sign\s+up|regist\w*)\b", asked):  # somebody who leaves on Sunday cancels nothing
         return []
     said_today = re.search(r"\btoday\s+is\s+(?:a\s+)?(\w+day)\b|\bit\s+is\s+(\w+day)\b", asked)
     begin = (said_today[1] or said_today[2]) if said_today else today.lower()
@@ -505,7 +505,13 @@ def dates_compared(question: str, sources: Sequence[str]) -> List[str]:
     def stems(text: str) -> Set[str]:
         return {re.sub(r"(?:ed|ing|s)$", "", w) for w in re.findall(r"[a-z]{3,}", text.lower())} - _MONTHS.keys() - _SMALL
 
-    for sentence in sorted(sources, key=lambda s: -len(stems(s) & stems(question))):  # "I withdraw on 5 May": not the days of the camp, but until when one can
+    def parted(s: str) -> List[str]:  # "The title is handed in by 22 January and the report by 16 April": each has a day of its own
+        parts = re.split(r",\s*(?:and\s+)?|\s+and\s+", s)
+        return parts if len(parts) > 1 and all(len(_dates(p)) == 1 and re.search(r"\b(?:by|until|till|before)\s+(?:the\s+)?\d", p, re.I) for p in parts) else [s]
+
+    sources = [part for s in sources for part in parted(s)]
+    verbs = {"hand", "pay", "sign", "bring", "send", "give", "want"}  # said once for both parts
+    for sentence in sorted(sources, key=lambda s: (-len(stems(s) & stems(question)), -len((stems(s) & stems(question)) - verbs))):  # "I withdraw on 5 May": not the days of the camp, but until when one can
         theirs, ours = stems(sentence), stems(question)
         if not theirs & ours or asked[0] in _dates(sentence):
             continue
@@ -1086,6 +1092,9 @@ def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     rest = asks[:students.start()] + asks[students.end():]
     others = sum(int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:guests|visitors|adults|teachers|professors|parents|friends|(?:(?:little|small|young(?:er)?|older|big)\s+)?(?:cousins|brothers|sisters|uncles|aunts|children|kids|nephews|nieces))\b(?!\s+who\s+(?:also\s+)?study)", rest))
     others += sum(n for word, n in _FAMILY.items() if re.search(rf"\b(?:my|our|an?|her|his)\s+(?:\w+\s+)?{word}\b", rest))
+    if students[1] and int(students[1]) > 1 and not others and not re.search(r"\d", rest):  # only students: "a ticket costs 90 rupees, for students 35 rupees"
+        theirs = {found[1] for s in sources if (found := re.search(r"\d+\s*rupees\b[^.;\d]{0,30}?\bstudents?\b[^.;,\d]{0,20}?(\d+)\s*rupees(?!\s+(?:an?|per|each)\b)", digits(s), re.I))}
+        return [f"{students[1]} times {min(theirs)} rupees is {int(students[1]) * int(min(theirs))} rupees."] if len(theirs) == 1 else []
     for s in sources if others else []:
         price = re.search(r"(\d+)\s*rupees\b[^.;\d]{0,30}?\bstudents?\b[^.;,\d]{0,20}?(\d+)\s*rupees", digits(s), re.I)
         a_night = re.search(r"(\d+)\s*rupees\s+(?:a\s+(night|day)\s+)?for\s+(?:students|members)\b[^.;,\d]{0,30}?(\d+)\s*rupees\s+(?:a\s+(?:night|day)\s+)?for\s+(?:others|other\s+people|guests|visitors|everybody\s+else)\b", digits(s), re.I)
@@ -1107,7 +1116,7 @@ def _of_each(question: str, sources: Sequence[str]) -> List[str]:
     """ "What would two sandwiches and one juice cost?", when a juice costs 35 rupees and a sandwich 55 rupees."""
     items = {}
     for n, noun in re.findall(r"\b(\d{1,2}|an?|one)\s+([a-z]{3,})\b", question.lower()):
-        if not unit_at(noun) and not re.match(r"(?:[a-z]{3,}ed$|student|person|people|guest|visitor|member|friend|adult|child|teacher|professor|cours|somebody|someone)", noun):  # who pays, and the courses of a menu
+        if not unit_at(noun) and not unit_at(noun.rstrip("s")) and not re.match(r"(?:nights?$|[a-z]{3,}ed$|student|person|people|guest|visitor|member|friend|adult|child|teacher|professor|cours|somebody|someone)", noun):  # who pays, and the courses of a menu
             items[re.sub(r"(?:(?<=[sxzh])es|(?<=[^s])s)$", "", noun)] = int(n) if n.isdigit() else 1
     each = re.search(r"\b(?:an?|one)\s+((?:[a-z]+\s+)?[a-z]{3,})\s+costs?\b[^.?]*\bfor\s+(\d{1,2})\s+(?:people|persons|students|guests|adults|friends|of\s+us)\b", question.lower())
     if each and int(each[2]) > 1:  # "What does a full meal cost for 4 people?"
@@ -1154,7 +1163,7 @@ def clocks(text: str) -> List[Clock]:
         if not (m[2] or m[3] or m["mark"] or m["half"]) and _A_NUMBER_OF.match(text[m.end():]) and not _AT_A_TIME.search(text[:m.start()]):  # "one tent for four nights"
             continue
         half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
-        if not half and 1 <= hour <= 4 and len(m[1]) == 1 and re.search(r"\blunch\b", text, re.I):  # nobody has lunch at 2:30 in the night
+        if not half and 1 <= hour <= 4 and len(m[1]) == 1 and (m[2] or m[3] or m["mark"] or re.search(r"\b(?:at|around|about|by|past)\s+$", text[:m.start()], re.I)) and re.search(r"\blunch\b", text, re.I):  # nobody has lunch at 2:30 in the night
             half = "pm"
         if not half and hour <= 12:
             sentence = re.split(r"[.!?।;,](?!\d)", text[: m.start()])[-1][-24:] + "|" + re.split(r"[.!?।;,](?!\d)", text[m.end():])[0][:16]
@@ -1267,7 +1276,7 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     asked = [_minutes(c) for c in clocks(text) if c.half or re.search(rf"(?<!\d)0?{c.hour}[:.]{c.minute:02d}(?!\d)", text)]
     if not asked and (bare := re.search(r"\bat\s+(\d{1,2})\b(?=\s*(?:[,;?!]|\.(?!\d)|$)|\s+(?:and|or|will|is|can|on|in\s+the|tomorrow|today|but|so)\b)", text, re.I)) and int(bare[1]) in (1, 2, 3, 4, 5, 8, 9, 10, 11, 12):
         asked = [60 * (int(bare[1]) + (12 if int(bare[1]) < 6 else 0))]  # "I bring it on Wednesday at 11"
-    if not asked:
+    if not asked or re.search(r"\b(?:start|begin|leave|go)\b[^.?!]*\bat\s+the\s+latest\b", text, re.I):  # that has to be worked out backwards
         return []
     said, seen = [], []
     for sentence in dict.fromkeys(re.sub(r"(?<![\d:])(\d:[0-5]\d)(?![\d:])", r"0\1", s) for s in sources):

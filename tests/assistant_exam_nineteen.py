@@ -59,7 +59,7 @@ CASES = [
     Case(FACT, "Where do I pour chemical dye?", (r"red",), (r"\binto the sink\b(?!.{0,80}(?:natural|not))",)),
     Case(FACT, "Can I work in the dye kitchen in sandals?", (NO,), (YES,)),
     Case(FACT, "How many hours a week can I use the dye kitchen?", (r"\b4\b|four",), unit="hour"),
-    Case(FACT, "I got dye in my eye! What do I do?", (r"rinse|wash", r"ten|\b10\b")),
+    Case(FACT, "I got dye in my eye! What do I do?", (r"rinse|wash", r"ten|\b10\b"), unit="minute"),
     Case(FACT, "We are seven people. Can we all work in the dye kitchen?", (NO,), (YES,)),
     Case(FACT, "Can I borrow a pattern book?", (NO + r"|scan",), (YES,)),
     Case(FACT, "I borrowed a book on 4 January. When is it due?", (r"25 jan|jan\w* 25",), unit="day"),

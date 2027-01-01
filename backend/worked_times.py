@@ -112,6 +112,19 @@ def time_for_each(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def the_next_turn(question: str, sources: Sequence[str]) -> List[str]:
+    """ "My run starts at 14:00. When can the next one start?", when one takes 35 minutes and ten minutes are needed to prepare the next one."""
+    at = _minute(question)
+    if not at or not re.search(r"\bwhen\b[^?]*\bnext\s+(?:one|run|group|turn|lesson|slot|person|team|[a-z]+)\b[^?]*\b(?:start|begin|go|come)", question, re.I):
+        return []
+    text = in_digits(" ".join(sources))
+    long, between = (re.search(rf, text, re.I) for rf in (r"\b(?:takes|lasts)\s+(?:about\s+)?(\d{1,3})\s+(minutes?|hours?)\b", r"\b(\d{1,3})\s+(minutes?)\s+(?:are\s+needed\s+)?(?:to\s+(?:prepare|clean|set\s+up|tidy)|between\s+(?:two|them|the))\b"))
+    if not long or not between:
+        return []
+    first, pause = _long(long[1], long[2]), _long(between[1], between[2])
+    return [f"{_clock(at[0])} and {first} minutes are {_clock(at[0] + first)}, and {pause} minutes more are {_clock(at[0] + first + pause)}."]
+
+
 _MORE_TIME = re.compile(r"\b(?:an?\s+)?(quarter|third|half)\s+(?:more\s+time|longer)\b", re.I)
 
 
@@ -244,4 +257,4 @@ def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
 
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return with_more_time(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)
+    return with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

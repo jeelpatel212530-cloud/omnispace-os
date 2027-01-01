@@ -821,6 +821,12 @@ class AICopilotAgent:
         codes = {r["code"].lower() for r in Rooms(self.store, a.tenant_id).named(rest)}
         return {w for w in set(words(rest)) - _ANYWHERE - _NO_THING - codes if not w.isdigit()}
 
+    def _came_from_a_document(self, a: Asked) -> bool:
+        """Whether the last answer of this person did."""
+        person = remembered_as(a.tenant_id, a.email, a.role)
+        last = next((r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person), None)
+        return bool(last) and utc_now() - parse_iso(last["timestamp"]) <= REMEMBERED and any(t.get("tool") in ("documents", "model:search_documents") for t in last.get("tool_traces") or [])
+
     def _is_misread(self, a: Asked, answer: Answer) -> bool:
         """The code went by one word of a question that is about something else. Without a model of its own that counts only if a document is about it."""
         text, tool, own_model = a.text, answer.tool, self.models.order(a.org)[:1] == ["local"]
@@ -832,6 +838,9 @@ class AICopilotAgent:
             if not _ABOUT_ROOMS.search(alone.text) and not re.search(r"\b(?:where|which|when|there|fit|sit|go)\b", alone.text) and self._answer_question(alone, Rooms(self.store, a.tenant_id), None).tool == "help":
                 return True
         if tool in ("timetable", "find_available_spaces", "rooms_in_use") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
+            return True
+        # "What about a room for two?" after the price of a bed in the hostel: it goes on about the document, not about the rooms that are free now
+        if own_model and tool in ("find_available_spaces", "rooms_by_size") and _GOES_ON.match(text) and not re.search(r"\b(?:free|empty|available|seats?|book\w*|now)\b", text) and not reading.read_time(text, a.now)[0] and not Rooms(self.store, a.tenant_id).named(text) and self._came_from_a_document(a):
             return True
         if tool not in (*_STRAYS, "question_guard", "ask_which_room", "nothing_changed") and not no_place and not no_way or answer.args.get("min_capacity") or Rooms(self.store, a.tenant_id).named(text):
             return False

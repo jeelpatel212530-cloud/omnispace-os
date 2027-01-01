@@ -1,7 +1,7 @@
 import unittest
 
 from backend.quantities import in_digits
-from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_more_time, with_renewals, worked_times
+from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, the_next_turn, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_more_time, with_renewals, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
 NOW = "Monday, 4 January 2027, 10:00"
@@ -13,6 +13,11 @@ class TestWorkedTimes(unittest.TestCase):
         course = ["The certificate has to be renewed every two years."]
         for question, end in (("My avalanche certificate is from January 2025. Is it still valid in March 2027?", "not valid then."), ("My avalanche certificate is from January 2026. Is it still valid in March 2027?", "still valid.")):
             self.assertTrue(still_valid(question, "Friday, 1 January 2027, 10:00", course)[0].endswith(end), question)
+
+    def test_when_the_next_one_starts(self) -> None:
+        runs = ["One run takes 35 minutes, and ten minutes are needed to prepare the next one."]
+        self.assertEqual(worked_times("My run starts at 14:00. When can the next one start?", "Friday 1 January 2027, 14:00", runs), ["14:00 and 35 minutes are 14:35, and 10 minutes more are 14:45."])
+        self.assertEqual(the_next_turn("My run starts at 14:00. When is it over?", runs), [])
 
     def test_a_quarter_more_time(self) -> None:
         exams = ["Whoever comes more than 30 minutes late is not let in.", "Students with a broken arm or a reading difficulty get a quarter more time."]
