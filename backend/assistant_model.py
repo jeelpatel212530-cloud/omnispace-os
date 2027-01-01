@@ -680,7 +680,7 @@ def ask_model(
 
     def will_think(text: str) -> bool:
         """Something has to be worked out, and the model can think before it answers that. Then it need not be asked again first."""
-        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources))
+        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else ""))
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"

@@ -8,30 +8,39 @@ Measured on open sums without any help of the program, 1 January 2027, `gemma4:1
 import re
 from typing import Any, Dict, List
 
+from backend.knowledge import words
 from backend.prompts import WORK_OUT
 from backend.quantities import digits, in_digits
 
-_NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|day|date|weekday|hour|year|month|percentage|total|sum)\b"
-                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?)\b", re.I)
+_NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|days?|dates?|weekdays?|hours?|year|month|percentage|total|sum)\b"
+                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
+                            r"|\bwhat(?:'s|\s+(?:is|are|does|do|would|will))\s+(?:that|it|this|they|the\s+(?:latest|earliest))\b", re.I)
 _TO_RECKON = re.compile(r"\b(?:altogether|together|total|sum|more|less|fewer|cheaper|dearer|save[sd]?|difference|each|every|per|apiece|left|still|rest|remain\w*|over|ends?|finish\w*|back|again|both|all|enough|late|early|too|latest|earliest|last"
-                        r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|before|after|between|in\s+advance|ahead|whole|we|us|not|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|n't\b", re.I)
+                        r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|dozen|pair|couple|week|month|year|before|after|between|in\s+advance|ahead|whole|we|us|not|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|n't\b", re.I)
+
+# A sentence of a document that says a number only by way of another one: "a fifth less", "ten days before", "two months' rent", "more than", "the first ... each further"
+_RELATES = re.compile(r"%|\b(?:percent|per\s+cent|half|third|quarter|fifth|tenth|twice|double|less|more|off|extra|additional(?:ly)?|plus|on\s+top|cheaper|dearer|reduced|every|each|others?|everybody\s+else|instead|from\s+the\s+\w+\s+(?:on|one)|at\s+(?:least|most)|up\s+to|or\s+more|only\s+for"
+                      r"|(?:minutes?|hours?|days?|weeks?|months?|years?)'?\s+(?:before|after|earlier|later|ahead|in\s+advance|rent|from)|(?:before|after)\s+(?:the|it|that|this|closing|opening))\b", re.I)
 
 
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:[.:]\d+)?", in_digits(digits(text))))
 
 
-def is_worth_it(question: str, answer: str, sources: Dict[str, str]) -> bool:
-    """Whether something has to be worked out. `question` in English. What only has to be looked up is answered at once, and stays."""
+def is_worth_it(question: str, answer: str, sources: Dict[str, str], before: str = "") -> bool:
+    """Whether something has to be worked out. `question` in English, `before`: the one it goes on from. What only has to be looked up is answered at once, and stays."""
     known = " ".join(sources.values())
     if not re.search(r"\d", known):
         return False
-    asked, wanted = _numbers(question), bool(_NUMBER_WANTED.search(question))
+    asked, wanted = _numbers(question), bool(_NUMBER_WANTED.search(f"{before} {question}"))
     if _numbers(answer) - _numbers(known) - asked:  # it has reckoned itself
         return True
     if wanted and not re.search(r"\d", answer):
         return True
-    return bool(asked) or wanted and bool(_TO_RECKON.search(question))
+    if asked or wanted and (before or _TO_RECKON.search(question)):
+        return True
+    said, about = _numbers(answer), set(words(question))  # "How much deposit do I pay for a single room?": "The deposit is two months' rent"
+    return wanted and any(_RELATES.search(s) and (said & _numbers(s) or about & set(words(s))) for s in re.split(r"(?<=[.!?])\s+", known))
 
 
 def to_work_out(question: str, before: str, sources: Dict[str, str], name: str, now: str) -> List[Dict[str, Any]]:

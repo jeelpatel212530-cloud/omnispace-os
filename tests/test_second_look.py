@@ -75,6 +75,10 @@ class TestWhenItIsWorthIt(unittest.TestCase):
             self.assertTrue(is_worth_it(question, answer, camp), question)
         for question, answer in (("When does the gate close?", "At 21:30."), ("What does a tent cost?", "120 rupees a night."), ("Who is paid?", "The guard is paid 90 rupees."), ("Is there a guard?", "Yes.")):
             self.assertFalse(is_worth_it(question, answer, camp), question)
+        rooms = {"Rooms.txt": "A single room costs 5,200 rupees a month. The deposit is two months' rent. The office opens at 9:10. Sign up ten days before the course."}
+        for question, before in (("How much deposit do I pay for a room?", ""), ("And for a year?", "What does a single room cost a month?"), ("By which date do I sign up for the course?", ""), ("We are a pair. What's that for both of us?", "")):
+            self.assertTrue(is_worth_it(question, "It is 5,200 rupees.", rooms, before), question)
+        self.assertFalse(is_worth_it("When does the office open?", "At 9:10.", rooms))
         self.assertFalse(is_worth_it("What do 3 nights cost?", "I do not know.", {"Dogs.txt": "Dogs are welcome."}))
 
     def test_the_same(self) -> None:
