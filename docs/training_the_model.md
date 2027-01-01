@@ -76,6 +76,12 @@ So these larger models bring a few answers in a hundred at most, which cannot be
 29 answers were right only with the larger one and 11 only with the small one; luck alone gives that in fewer than one of a hundred such comparisons. These questions stay closed, so nobody corrects the app with them.
 It needs an NVIDIA card with at least 12 GB, better 16, beside the model that reads the plans. Without such a card it takes minutes for an answer, and the small one stays the right choice. Neither has reached the 98 % that were agreed for the pilot.
 
+**What the app does with a model's sums.** Most mistakes in the open question sets are sums: a price for several things, a date some days before another one, a time after two parts and a break.
+
+- The program works out what it can read for certain and gives it to the model as a line "Compared: ..." (`backend/quantities.py`, `price_list.py`, `put_together.py`, `over_time.py`, `worked_times.py`, `what_is_left.py`). Where the document or the question leaves a doubt, it says nothing.
+- A number that no document holds is not believed from a small model. A model with 10 billion parameters or more keeps it when it follows step by step from the document and the question (`backend/steps.py`). It reckons badly in its head, so for a time or a date it is asked to write every step with its result, and the program corrects a wrong one.
+- `tests/assistant_exam_sums.py` and `tests/assistant_exam_sums_two.py` hold 64 questions about nothing but sums.
+
 ### The first training of the assistant (Kaggle, 30 and 31 December 2026): no gain, twice
 
 On the 556 hidden questions, marked by a program and read by nobody. The same examples were trained with twice, and each time both models were asked:
