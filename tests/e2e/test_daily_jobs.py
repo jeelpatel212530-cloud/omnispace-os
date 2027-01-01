@@ -628,6 +628,23 @@ def a_late_answer_does_not_hide_a_new_role(browser: Browser) -> None:
     page.wait_for_timeout(500)
     expect(page.locator("#crAssignRoleCheckboxes")).to_contain_text("Late Role")
     page.unroute_all(behavior="ignoreErrors")
+    # Somebody gets a new role while the page is still busy with making it: they keep it.
+    waiting = []
+    page.route(re.compile(r"/custom-roles/[^/]+/people"), waiting.append)
+    page.get_by_role("button", name="Example: class representative").click()
+    page.fill("#crRoleName", "Quick Role")
+    page.get_by_role("button", name="Make the role").click()
+    page.wait_for_timeout(700)
+    give, has = ("""async () => { const at = `/api/v1/governance/org/${state.tenantId}`; const { roles, members } = await api(withRole(`${at}/custom-roles`));
+        const role = roles.find((r) => r.name === "Quick Role"); const one = members.find((m) => m.role === "STANDARD_USER"); """ + then for then in (
+        "await send('PUT', `${at}/members/${encodeURIComponent(one.member_id)}/custom-roles`, { custom_role_ids: [role.role_id] }); }",
+        "await api(withRole(`${at}/custom-roles/${role.role_id}`), { method: 'DELETE' }); return one.custom_role_ids.includes(role.role_id); }"))
+    page.evaluate(give)
+    for route in waiting:
+        route.continue_()
+    expect(page.locator("#crRoleForm .form-msg")).to_contain_text("The role Quick Role is saved.")
+    page.unroute_all(behavior="ignoreErrors")
+    assert page.evaluate(has), "the new role was taken away again"
     page.evaluate("""async () => { const at = `/api/v1/governance/org/${state.tenantId}/custom-roles`; const { roles } = await api(withRole(at));
         await api(withRole(`${at}/${roles.find((r) => r.name === "Late Role").role_id}`), { method: "DELETE" }); }""")
     assert not w.errors, w.errors

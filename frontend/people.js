@@ -217,7 +217,8 @@
     const isNew = !roles.editing;
     Object.assign(roles, { editing: saved.role_id, seen: saved.updated_at }); // if the next step fails, pressing again goes on from here
     if (isNew && may("people") && $("crInCharge").value) roles.seen = (await send("PATCH", `${org()}/custom-roles/${encodeURIComponent(saved.role_id)}`, { in_charge: $("crInCharge").value })).updated_at;
-    const given = await send("PUT", `${org()}/custom-roles/${encodeURIComponent(saved.role_id)}/people`, { member_ids: chosen });
+    // A new role that nobody was chosen for: nothing to say. Somebody may have got it already in the list below, and would lose it.
+    const given = isNew && !chosen.length ? { people: 0 } : await send("PUT", `${org()}/custom-roles/${encodeURIComponent(saved.role_id)}/people`, { member_ids: chosen });
     roles.preview = saved.role_id;
     editRole(null);
     await drawRoles();
