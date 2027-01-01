@@ -157,6 +157,7 @@ model. What it cannot say is how either of them reads a real plan of a real camp
 | The exam with a model on this computer | `LOCAL_LLM_URL=http://127.0.0.1:11434/v1 LOCAL_LLM_MODEL=qwen3:4b-instruct python -m tests.assistant_exam run answers.json` |
 | The exam on GitHub's computers, for free, with any model of Ollama | Actions, OmniSpace CI, Run workflow, *assistant*, name of the model |
 | Two runs side by side | `python -m tests.assistant_exam compare before.json after.json` |
+| Two or more models with the same questions, each kind counted on its own | `notebooks/compare_models.ipynb` in Kaggle or Google Colab, or `python training/compare_models.py folder --exam one.py --model name=address` |
 | New examples | Run workflow, *examples* |
 | The whole training | `notebooks/train_assistant.ipynb` in Google Colab with a T4, or in Kaggle with two |
 | The files of a trained plan model, and a second look at it | `notebooks/use_plans.ipynb` with `omnispace_plans_addition.zip` |

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import random
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from math import comb
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from tests import assistant_exam as exam
 from training.check_apart import alike
@@ -529,6 +533,42 @@ class TestTheModelThatReadsPlans(unittest.TestCase):
         self.assertFalse(verdict(before, [sheet("clean", 10), sheet("poor photo", 4)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10, invents=True), sheet("poor photo", 5)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10)])[0])
+
+
+class TestSeveralModels(unittest.TestCase):
+    EXAM = """
+from tests.assistant_exam import FACT, ROOM, Case
+NAME, HOUSES, ROOMS = "A college", {"north": "North House"}, (("N1", "north", 30), ("N2", "north", 80))
+NOW, TOMORROW = ("N1", "Art"), ("N2", "Music")
+DOCUMENTS = {"Secret rules.txt": ("EVERYBODY", "Library. A book is lent for 9 days.")}
+CASES = [Case(ROOM, "How many seats does N2 have?", (r"80",)), Case(ROOM, "Is N1 free?", (r"Art",)), Case(FACT, "For how long is a book lent?", (r"9 days",)), Case(FACT, "Who is the director?", (r"Miller",))]
+WISHES, ORDERS = [], ()
+"""
+
+    def test_two_models_with_the_same_questions(self) -> None:
+        """Nobody answers at that address, so the app answers alone. After a stop only the part that is missing is asked again, and the result tells no question."""
+        from training import compare_models
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(compare_models, "PARTS", 2), contextlib.redirect_stdout(io.StringIO()) as told:
+            here, nowhere = Path(folder), "http://127.0.0.1:9"
+            exam = here / "exam.py"
+            exam.write_text(self.EXAM, encoding="utf-8")
+            models = [("small:4b", nowhere, 2), ("large:12b", nowhere, 2)]
+            compare_models.Asking(here, [exam]).everything(models)
+            files = [f for side in (compare_models.places(here, name, 1) for name, *_ in models) for some in side for f in some]
+            self.assertTrue(all(f.exists() and f.with_suffix(".whole").exists() for f in files))
+            files[0].with_suffix(".whole").unlink()
+            files[0].unlink()
+            with mock.patch.object(compare_models.subprocess, "run", side_effect=compare_models.subprocess.run) as again:
+                compare_models.Asking(here, [exam]).everything(models)
+            self.assertEqual(again.call_count, 1)
+            text, flags = compare_models.result(here, [exam], [name for name, *_ in models])
+            self.assertIn("4 of 4 parts of all", told.getvalue())
+            self.assertIn("small:4b: 2 of 4 right", text)
+            self.assertIn("Keep the one of today", text)
+            self.assertEqual(sum(f["right"] for f in flags["large:12b"].values()), 2)
+            for secret in ("director", "9 days", "N2"):
+                self.assertNotIn(secret, text + json.dumps(flags))
 
 
 if __name__ == "__main__":
