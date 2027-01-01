@@ -66,6 +66,13 @@ class TestASecondLook(ModelCase):
         self.assertIn("860 rupees", said["response"])
         self.assertEqual((self.answers, self.thoughts), ([], []))
 
+    def test_what_no_source_speaks_of_stays_unknown(self) -> None:
+        self.add("The bus to the camp leaves at 7:35 and needs 55 minutes.", "Bus.txt")
+        self.answers, self.thoughts = ["The bus to the camp needs 55 minutes. It leaves at 7:35."] * 3, ["I do not know."]
+        said = self.ask("How much earlier does the bus to the camp arrive than a taxi?")
+        self.assertNotIn("55", said["response"])
+        self.assertEqual((said["sources"], self.thoughts), ([], []))
+
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."
         for thought in ("I do not know that.", "", "They cost 720 rupees."):

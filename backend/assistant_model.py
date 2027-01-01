@@ -769,6 +769,10 @@ def ask_model(
                 own.clear()
         else:
             thought_about.clear()
+            asks = in_english or ("" if not_english(question) else question)
+            asks = " ".join(re.findall(r"[^.!?]*\?", asks)) or asks
+            if thought.get("thought") and not re.search(r"\d", worked) and (_NOTHING.search(worked) or _NOTHING_ABROAD.search(worked)) and [w for w in set(re.findall(r"[a-z]{4,}", asks.lower())) if w not in _EVERYDAY and set(words(w)) and not _heard(w, " ".join(known[2:]))]:
+                return ModelAnswer(say("unknown", question), done.tools, [], "")  # "How fast does the bus go?": it knows after thinking that 55 minutes are no answer, and no source has a word about fast
             if not worked and not second and once_more(done.text):  # it thought in circles, or there was no time left: then it is asked to go on, like a model that cannot think
                 second, seen_first, first = True, dict(sources), done.text
                 try:
