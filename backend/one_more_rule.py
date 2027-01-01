@@ -108,9 +108,63 @@ def _deposit_for_several(question: str, passages: Sequence[str]) -> List[str]:
     for text in passages:
         each = re.search(r"\bdeposit\s+(?:of\s+|is\s+)(\d+)\s*rupees\b[^.;]*?\b(?:for\s+)?(?:each|per|every)\s+([a-z]{3,})\b", digits(text), re.I)
         many = re.findall(rf"\b(\d{{1,2}})\s+(?:\w+\s+)?{each[2]}s\b", in_digits(question), re.I) if each else []
+        cost = re.search(r"\b([a-z]{3,}?)s\s+(?:cost|need|have)\s+a\s+deposit\s+of\s+(\d+)\s*rupees\s+(?:each|a\s+piece)\b", digits(text), re.I)
+        if cost and len(own := re.findall(rf"\b(\d{{1,2}})\s+(?:\w+\s+)?{cost[1]}s\b", in_digits(question), re.I)) == 1:
+            return [f"{own[0]} times {cost[2]} rupees is {int(own[0]) * int(cost[2])} rupees."]
         if each and len(many) == 1:
             return [f"{many[0]} times {each[1]} rupees is {int(many[0]) * int(each[1])} rupees."]
     return []
+
+
+def _shared_by_all(question: str, passages: Sequence[str]) -> List[str]:
+    """ "Five of us share the stall. What does each pay?", when it is 300 rupees a day and is shared by all who sell."""
+    heads = re.findall(r"\b(\d{1,2})\s+of\s+us\b|\bwe\s+are\s+(\d{1,2})\b|\bthe\s+(\d{1,2})\s+of\s+us\b", in_digits(question), re.I)
+    if len(heads) != 1 or not re.search(r"\beach\b|\bevery\s+one\b|\bper\s+(?:person|head)\b|\bmy\s+(?:share|part)\b|\bdo\s+i\s+pay\b", question, re.I):
+        return []
+    n = int(next(h for h in heads[0] if h))
+    for text in passages:
+        for s in _SENTENCES.split(digits(text)):
+            whole = re.findall(r"\b(\d+)\s*rupees\b", s, re.I)
+            if len(whole) == 1 and n > 1 and re.search(r"\bshared\b|\bsplit\b|\bdivided\b", s, re.I) and _stems(question) & (_stems(s) | _stems(_SENTENCES.split(text)[0])):
+                return [f"{whole[0]} rupees shared by {n} is {int(whole[0]) / n:g} rupees each."]
+    return []
+
+
+def _so_many_for(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What do 18 rolls cost?", when they are sold at six for 50 rupees."""
+    asked = re.findall(r"\b(\d{1,3})\s+([a-z]{4,})s\b", in_digits(question), re.I)
+    for n, thing in asked if len(asked) == 1 else []:
+        for text in passages:
+            for s in _SENTENCES.split(digits(in_digits(text))):
+                pack = re.search(r"\b(\d{1,3})\s+(?:of\s+them\s+)?(?:for|cost|are)\s+(\d+)\s*rupees\b", s, re.I)
+                if pack and re.search(rf"\b{re.escape(thing)}s?\b", s, re.I) and 1 < int(pack[1]) and int(n) % int(pack[1]) == 0:
+                    many = int(n) // int(pack[1])
+                    return [f"{n} are {many} times {pack[1]}, so {many} times {pack[2]} rupees = {many * int(pack[2])} rupees."]
+    return []
+
+
+def rules_before(question: str, passages: Sequence[str]) -> List[str]:
+    """What other rules would take for a price for each."""
+    return _shared_by_all(question, passages) or _so_many_for(question, passages) or _deposit_for_several(question, passages)
+
+
+def leaves_something_out(question: str, line: str, passages: Sequence[str]) -> bool:
+    """ "15 times 42 rupees is 630 rupees", when the next sentence takes a tenth off from ten kilos on: then nothing is said at all."""
+    plain = re.search(r"\b(\d+) times (?:\d+ times )?(\d+) rupees (?:is|=|are) (\d+) rupees\.$", line)
+    if not plain:
+        return False
+    n, price, total = (int(x) for x in plain.groups())
+    for text in passages:
+        lines = _SENTENCES.split(digits(in_digits(text)))
+        for i, s in enumerate(lines):
+            if not re.search(rf"\b{price}\s*rupees\b", s, re.I):
+                continue
+            near = " ".join(lines[i:i + 3])
+            most = [int(m) for m in re.findall(r"\bup\s+to\s+(\d+)\s*rupees\b", s, re.I)]
+            off = re.search(r"\bfrom\s+(\d+)\s+\w+\s+on(?:wards?)?\b[^.]*\b(?:off|less|cheaper|discount)\b", near, re.I)
+            if re.search(r"\bin\s+\w+\s+of\s+[\d.]+\s+\w+\s+only\b", near, re.I) or re.search(r"\bshared\b", s, re.I) or re.search(rf"\b(?!1\b)\d+\s+for\s+{price}\s*rupees\b", s, re.I) or most and total > min(most) or off and n >= int(off[1]):
+                return True
+    return bool(re.search(r"\bat\s+once\b|\bin\s+advance\b|\bfirst\s+(?:part|half)\b", question, re.I) and re.search(r"\bhalf\b", " ".join(passages), re.I))
 
 
 def one_more_rule(question: str, passages: Sequence[str]) -> List[str]:

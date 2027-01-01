@@ -7,7 +7,7 @@ import re
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from backend.by_amount import by_amount
-from backend.one_more_rule import one_more_rule
+from backend.one_more_rule import leaves_something_out, one_more_rule, rules_before
 from backend.quantities import _price_of_what_is_named, digits, in_digits
 
 _SENTENCES = re.compile(r"(?<=[.!?;])\s+")
@@ -172,7 +172,10 @@ def by_time(question: str, passages: Sequence[str], others: Callable[[str], List
         said = rule(question, passages)
         if said is not None:
             return said
-    return _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or by_amount(question, [s for p in passages for s in _SENTENCES.split(p)]) or others(question) or one_more_rule(question, passages), passages), passages)
+    if said := rules_before(question, passages):
+        return said
+    own = _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or by_amount(question, [s for p in passages for s in _SENTENCES.split(p)]) or others(question) or one_more_rule(question, passages), passages), passages)
+    return [line for line in own if not leaves_something_out(question, line, passages)]
 
 
 def _all_of_us(question: str) -> str:

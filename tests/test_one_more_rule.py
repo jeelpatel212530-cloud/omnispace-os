@@ -1,6 +1,6 @@
 import unittest
 
-from backend.one_more_rule import how_many_groups, one_more_rule
+from backend.one_more_rule import how_many_groups, leaves_something_out, one_more_rule
 from backend.over_time import by_time
 from backend.quantities import counted, worked_out
 
@@ -46,6 +46,22 @@ class OneMoreRuleTest(unittest.TestCase):
         self.assertEqual(worked_out("My daughter is 7. Does she pay for the collection?", VISIT[0].split(". ")), [])
         self.assertEqual(worked_out("I'm 17. What does a visit cost?", VISIT[0].split(". ")), [])
         self.assertIn("280 rupees", worked_out("What do 7 visits cost?", VISIT[0].split(". "))[0])
+
+    def test_what_other_rules_would_take_for_a_price_for_each(self) -> None:
+        stall = ["The market stall. The stall is 300 rupees a day and is shared by all who sell. Rolls are sold at six for 50 rupees."]
+        self.assertEqual(by_time("Five of us share the market stall. What does each of us pay?", stall, lambda _: ["5 times 300 rupees is 1500 rupees."]), ["300 rupees shared by 5 is 60 rupees each."])
+        self.assertEqual(by_time("What do 18 rolls cost?", stall, lambda _: []), ["18 are 3 times 6, so 3 times 50 rupees = 150 rupees."])
+        self.assertEqual(by_time("What do 20 rolls cost?", stall, lambda _: ["20 times 50 rupees is 1000 rupees."]), [])
+        self.assertEqual(by_time("We took six trays. How much deposit is that?", ["Trays cost a deposit of 50 rupees each."], lambda _: []), ["6 times 50 rupees is 300 rupees."])
+
+    def test_better_nothing_than_a_part(self) -> None:
+        flour = ["Wheat flour is 42 rupees a kilo. From 10 kilos on there is a tenth off."]
+        self.assertTrue(leaves_something_out("How much is 15 kilos of wheat flour?", "15 times 42 rupees is 630 rupees.", flour))
+        self.assertFalse(leaves_something_out("How much is 5 kilos of wheat flour?", "5 times 42 rupees is 210 rupees.", flour))
+        late = ["Late books cost 6 rupees a day each, up to 90 rupees a book."]
+        self.assertTrue(leaves_something_out("I bring a book back 20 days late. What's the fine?", "20 times 6 rupees is 120 rupees.", late))
+        cake = ["Each tier costs 850 rupees. Order five weeks ahead and pay half at once."]
+        self.assertTrue(leaves_something_out("How much do I pay at once for four tiers?", "4 times 850 rupees is 3400 rupees.", cake))
 
 
 if __name__ == "__main__":

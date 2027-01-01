@@ -191,6 +191,7 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
     if re.search(r"\b(?:season|semester|term|year|holidays?|vacation|exhibition|programme|registration)\b", question, re.I):  # that ends on a day, and not at a time
         return []
     passages = [re.sub(r"\ban\s+hour\s+and\s+a\s+(quarter|half)\b", lambda m: "75 minutes" if m[1].lower() == "quarter" else "90 minutes", re.sub(r"\bthree\s+quarters\s+of\s+an\s+hour\b", "45 minutes", text, flags=re.I), flags=re.I) for text in passages]
+    passages = [text for text in passages if not re.search(r"\b(?:the\s+)?(?:drive|ride|journey|trip)\s+(?:is|takes|lasts)\b|\bafter\s+(?:we|you)\s+arrive\b", text, re.I)]  # the time of leaving is not the one at which it begins
     asked = {w for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "what", "time", "does", "over", "ends", "finish", "until", "home"}
     for text in passages:
         begins = re.findall(rf"\b(?:at|begins?|starts?|from)\s+{_A_TIME}", text, re.I)

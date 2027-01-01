@@ -167,6 +167,8 @@ def notice_until(question: str, year: int, passages: Sequence[str]) -> List[str]
 
 def enough_right(question: str, passages: Sequence[str]) -> List[str]:
     """ "I had 30 right answers. Did I pass?", when 32 right answers are needed."""
+    if len(re.findall(r"\b\d{1,3}\b", in_digits(question))) > 2:  # "34 points for bread, 20 for pastry and 9 for the cake" have to be added up first
+        return []
     mine = re.search(r"\b(?:had|have|got|gave|scored|reached|with)\s+(?:only\s+)?(\d{1,4})\s+((?:(?:right|correct)\s+)?[a-z]{4,}?)s?\b", in_digits(question), re.I)
     if not mine or not re.search(r"\b(?:pass(?:ed)?|enough|good\s+enough|made\s+it)\b", question, re.I):
         return []

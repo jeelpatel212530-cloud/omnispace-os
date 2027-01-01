@@ -195,6 +195,8 @@ def _in_one_of_two(question: str, passages: Sequence[str]) -> List[str]:
 def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     """ "Is the library open on Saturday at 2 pm?", when it is open on weekdays until 19:15 and on Saturdays from 9:30 to 13:45."""
     passages = [re.sub(r"\b((?:mon|tues|wednes|thurs|fri|satur|sun)days?),?\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)", r"\1 from \2 to \3", text, flags=re.I) for text in passages]  # "from Tuesday to Friday, 10:30 to 18:15"
+    if any(re.search(rf"\b{day}s?\s+only\s+in\s+the\s+(?:morning|afternoon)", text, re.I) for day in _on_days(question) for text in passages):
+        return []
     if fits := fits_before_closing(question, passages) or _in_one_of_two(question, passages):
         return fits
     asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", half_hours(in_digits(question)))], _on_days(question)
