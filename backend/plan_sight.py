@@ -1124,6 +1124,8 @@ def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, si
     for faint, turned in itertools.product((False, True), (False, True)):  # what is faint counts only where nothing else was found
         lines, solid = (ink.T, walls.T) if turned else (ink, walls)
         flights = _flights(lines, side, faint)
+        # Rows of desks look like steps too, but they stand in many places, each row as wide as the next. A floor has a few stairs.
+        flights = [f for f in flights if sum(abs(f[2] - f[0] - g[2] + g[0]) <= 2 + 0.08 * (f[2] - f[0]) for g in flights) < 7]
         while flights:  # flights beside each other are the same stairs
             x0, y0, x1, y1 = flights.pop()
             for other in flights[:]:
@@ -1146,6 +1148,8 @@ def _with_stairs(rooms: List[List[Box]], ink: Mask, walls: Mask, wall: float, si
                     top, bottom = round(y) - 1 if 0 <= top - y - d < near else top, round(y + d) + 1 if 0 <= y - bottom < near else bottom
                 if len(room) == 1 and w * d < 0.4 * (right - left) * (bottom - top) and x > left - 4 and x + w < right + 4 and y < bottom - 0.2 * d and y + d > top + 0.2 * d:
                     top, bottom = min(top, round(y) - 1), max(bottom, round(y + d) + 1)
+            if bottom - top > 0.23 * side:  # rows of desks in two rooms, with the wall between them for one more step
+                continue
             box = (float(left + 1), float(top + 1), float(right - left - 1), float(bottom - top - 1))
             if turned:
                 box = (box[1], box[0], box[3], box[2])
