@@ -54,7 +54,7 @@ CASES = [
     Case(FACT, "I got 23 points for playing and 15 in the listening test. Have I passed the aptitude test?", (r"\bno\b|\bnot\b|24",), (r"^yes",)),
     Case(FACT, "How long is the aptitude test altogether for one person?", (r"\b60\b|1 hour|one hour",), unit="minute"),
     Case(FACT, "By when do I have to pay the fee for the aptitude test?", (r"11 april|april 11",)),
-    Case(FACT, "I failed the aptitude test this May. When can I try again?", (r"year|2028",)),
+    Case(FACT, "I failed the aptitude test this May. When can I try again?", (r"year|2028|next may",)),
     Case(FACT, "What do three hours in the recording studio cost?", (r"\b900\b",), unit="rupee"),
     Case(FACT, "And what do two hours in the studio with a technician cost?", (r"1,?010",), unit="rupee"),
     Case(FACT, "Can I record something on a Monday?", (r"\bno\b|\bnot\b|tuesday",), (r"^yes",)),

@@ -1,6 +1,6 @@
 import unittest
 
-from backend.worked_times import arrival, still_valid, there_and_back, there_before, time_for_each, worked_times
+from backend.worked_times import arrival, at_the_end, still_valid, there_and_back, there_before, time_for_each, too_late_from, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
 NOW = "Monday, 4 January 2027, 10:00"
@@ -34,6 +34,18 @@ class TestWorkedTimes(unittest.TestCase):
         self.assertEqual(time_for_each("How much time is there for each task on average?", exam), ["50 minutes for 3 tasks are about 16.7 minutes each."])
         self.assertEqual(time_for_each("How long is the exam?", exam), [])
         self.assertEqual(worked_times("When is the exam?", NOW, exam), [])
+
+    def test_when_it_is_over(self) -> None:
+        concert = ["Spring concert. The concert is on 19 March at 18:30 in B40. Doors open 40 minutes before. It lasts 2 hours and 10 minutes with the break."]
+        self.assertEqual(at_the_end("At what time is the spring concert over?", concert), ["18:30 and 2 hours and 10 minutes are 20:40."])
+        self.assertEqual(at_the_end("When does the concert begin?", concert), [])
+        self.assertEqual(at_the_end("When is the exam over?", concert), [])
+        self.assertEqual(at_the_end("When does the film end?", ["The film is shown at 17:00 and takes 90 minutes."]), ["17:00 and 1 hours and 30 minutes are 18:30."])
+
+    def test_until_when_nobody_else_gets_it(self) -> None:
+        cabins = ["If you are more than 15 minutes late, the cabin is given to somebody else."]
+        self.assertEqual(too_late_from("My cabin is booked from 10:00. Until when do I have to be there?", cabins), ["10:00 and 15 minutes are 10:15."])
+        self.assertEqual(too_late_from("My cabin is booked from 10:00. How many people fit in?", cabins), [])
 
 
 if __name__ == "__main__":

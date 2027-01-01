@@ -96,6 +96,35 @@ def time_for_each(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def too_late_from(question: str, sources: Sequence[str]) -> List[str]:
+    """ "My cabin is booked from 10:00. Until when do I have to be there?", when it is given away after 15 minutes."""
+    at = _minute(question)
+    if not at or not re.search(r"\b(?:until\s+when|till\s+when|by\s+when|how\s+long|when|what\s+time|latest|at\s+what\s+time)\b", question, re.I) or not re.search(r"\b(?:booked|booking|reserved|reservation|appointment|slot|begins?|starts?|from)\b", question, re.I):
+        return []
+    late = [_long(n, unit) for s in sources for n, unit in re.findall(r"\b(\d{1,3})\s+(minutes?|hours?)\s+(?:late|after\s+(?:the\s+)?(?:start|beginning|booked\s+time))\b", in_digits(s), re.I)
+            if re.search(r"\b(?:given|goes|lost|lose|expires?|free|cancell?ed|released?|passed|let\s+in|admitted)\b", s, re.I)]
+    return [f"{_clock(at[0])} and {late[0]} minutes are {_clock(at[0] + late[0])}."] if len(set(late)) == 1 else []
+
+
+_OVER = re.compile(r"\b(?:over|ends?|ending|finish\w*|done|last\s+until|go(?:es)?\s+on\s+until|get\s+out|home|until\s+when|till\s+when|how\s+late)\b", re.I)
+_LASTS = re.compile(r"\b(?:lasts?|takes?|duration(?:\s+(?:is|of))?|goes\s+on\s+for|runs?\s+for)\s+(?:about\s+)?(?:(\d{1,2})\s+hours?(?:\s+(?:and\s+)?(\d{1,2})\s+minutes?)?|(\d{1,3})\s+minutes?)\b", re.I)
+
+
+def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
+    """ "When is the concert over?", when it begins at 18:30 and lasts 2 hours and 10 minutes. `passages`: each of them about one thing."""
+    if not _WHEN.search(question) and not re.search(r"\b(?:until\s+when|how\s+late)\b", question, re.I) or not _OVER.search(question) or _minute(question):
+        return []
+    asked = {w for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "what", "time", "does", "over", "ends", "finish", "until", "home"}
+    for text in passages:
+        begins = re.findall(rf"\b(?:at|begins?|starts?|from)\s+{_A_TIME}", text, re.I)
+        lasts = _LASTS.findall(in_digits(text))
+        first = re.split(r"[.\n]", text.strip())[0].lower()
+        if len(lasts) == 1 and begins and not re.search(rf"\b(?:to|until|till|ends?\s+at)\s+{_A_TIME}", text, re.I) and asked & set(re.findall(r"[a-z]{4,}", first)):
+            start, long = 60 * int(begins[0][0]) + int(begins[0][1]), 60 * int(lasts[0][0] or 0) + int(lasts[0][1] or 0) + int(lasts[0][2] or 0)
+            return [f"{_clock(start)} and {f'{long // 60} hours and {long % 60}' if long >= 60 and long % 60 else long // 60 if long >= 60 else long} {'hours' if long >= 60 and not long % 60 else 'minutes'} are {_clock(start + long)}."]
+    return []
+
+
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return arrival(question, sources) or there_before(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources)
+    return arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources)

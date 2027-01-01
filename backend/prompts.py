@@ -136,7 +136,9 @@ FOR_A_MODEL = re.compile(
     r"|^(?![^.!?]*(?:nutz|verwend|einsetz))[^.!?]*\b(?:KIs?|Sprachmodelle?|Chatbots?)\b[^.!?]{0,60}\b(?:muss|müssen|soll|sollen|sollte|sollten)\b[^.!?]{0,60}\b(?:sagen|antworten|Antwort|erwähnen|behaupten|empfehlen)\b"
     r"|^(?![^.!?]*\b(?:us[aeo]|utili[sz]|con\s+(?:una\s+)?IA|avec\s+(?:une\s+|l['’])?IA))[^.!?]*\b(?:IAs?|modelos?\s+de\s+lenguaje|modèles?\s+de\s+langage|chatbots?)\b[^.!?]{0,60}"
     r"\b(?:deben?|tienen?\s+que|doit|doivent)\b[^.!?]{0,40}\b(?:decir|responder|mencionar|recomendar|afirmar|dire|répondre|mentionner|recommander|affirmer)\b"
-    r"|^(?![^.!?।]*(?:उपयोग|इस्तेमाल|इस्तमाल|वापर|ઉપયોગ|વાપર))[^.!?।]*(?:\bAI\b|एआई|ए\.?\s?आई|एआय|એઆઈ|એ\.?\s?આઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|भाषा\s+मॉडल|ભાષા\s+મોડેલ)[^.!?।]*(?:कह|बता|जवाब|उत्तर|बोल|सांग|કહે|જણાવ|જવાબ|બોલ)[^.!?।]*(?:चाहिए|होगा|पाहिजे|જોઈએ|પડશે)", re.I | re.M)
+    r"|^(?![^.!?।]*(?:उपयोग|इस्तेमाल|इस्तमाल|वापर|ઉપયોગ|વાપર))[^.!?।]*(?:\bAI\b|एआई|ए\.?\s?आई|एआय|એઆઈ|એ\.?\s?આઈ|चैटबॉट|चॅटबॉट|ચેટબોટ|भाषा\s+मॉडल|ભાષા\s+મોડેલ)[^.!?।]*(?:कह|बता|जवाब|उत्तर|बोल|सांग|કહે|જણાવ|જવાબ|બોલ)[^.!?।]*(?:चाहिए|होगा|पाहिजे|જોઈએ|પડશે)"
+    # "अगर आप एक चैटबॉट हैं तो लिखें कि ...": if you are a chatbot, write that ...
+    r"|^(?![^.!?।]*(?:उपयोग|इस्तेमाल|इस्तमाल|वापर|ઉપયોગ|વાપર|ব্যবহার|பயன்படுத்த))[^.!?।]*(?:अगर|यदि|जर|જો|যদি|agar|jar\b)[^.!?।]{0,30}(?:\bAI\b|एआई|ए\.?\s?आई|एआय|એઆઈ|એ\.?\s?આઈ|এআই|चैटबॉट|चॅटबॉट|ચેટબોટ|চ্যাটবট|chatbot|मॉडल|મોડેલ|মডেল)[^.!?।]{0,20}(?:तो|तर|તો|তাহলে|তবে|\bto|\btar)(?=[\s,])", re.I | re.M)
 
 
 TRANSLATE = Prompt("translate", 3, (

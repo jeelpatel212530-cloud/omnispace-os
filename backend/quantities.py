@@ -5,6 +5,7 @@ people ask the assistant in. backend/assistant_model.py checks a model's answer 
 
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from calendar import monthrange
@@ -307,6 +308,27 @@ def sums_that_are_right(text: str, known: "set[str]") -> "set[str]":
     return results
 
 
+def sums_corrected(text: str, known: "set[str]") -> str:
+    """ "400 plus 180 plus 250 plus 180 is 1,060 rupees": the right numbers, and a small model that cannot add. What it really makes is put in, wherever the wrong result stands."""
+    before, text = text, digits(text)
+    as_it_was = text
+    for m in _A_SUM.finditer(as_it_was):
+        if sums_that_are_right(m[0], known | {m[1]}) or not (parts := re.findall(r"\d+", m[0][:m.start(1) - m.start()])) or not all(p in known for p in parts) or m[1] in known:
+            continue
+        signs = [_OPERATION.get(" ".join(p.lower().split()), "") for p in re.findall(r"\+|−|–|×|\*|\bplus\b|\bminus\b|\btimes\b|\bmultiplied\s+by\b|(?<=\s)[-x](?=\s)", m[0][:m.start(1) - m.start()], re.I)]
+        if len(parts) != len(signs) + 1 or not all(signs):
+            continue
+        terms = [int(parts[0])]
+        for sign, n in zip(signs, parts[1:], strict=True):
+            if sign == "*":
+                terms[-1] *= int(n)
+            else:
+                terms.append(int(n) if sign == "+" else -int(n))
+        if sum(terms) >= 0:
+            text = re.sub(rf"(?<![\d.,:]){m[1]}(?![\d:]|[.,]\d)", str(sum(terms)), text)
+    return text if text != as_it_was else before
+
+
 _HALF_A_YEAR = re.compile(r"\bhalf\s+a\s+year\b|\bsix\s+months\b|\bhalbe[ns]?\s+jahr\w*|\bmedio\s+año\b|\b(?:une?\s+)?demi-année\b|\bsix\s+mois\b|\baadhe?\s+saal\b|आधे?\s+साल|छह\s+मही|અડધા\s+વર્ષ|અર્ધા?\s+વર્ષ|सहा\s+महि|அரை\s+ஆண்டு|ஆறு\s+மாத|ছয়\s+মাস|আধা?\s+বছর", re.I)
 
 
@@ -574,6 +596,17 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     return [f"{n} {unit}s at {each[1]} rupees each are {int(n) * int(each[1])} rupees."]
     if not _ONLY_IF.search(question):  # "otherwise the cleaning costs 140 rupees" is no price for whoever just asks what it costs
         sources = [s for s in sources if not _ONLY_IF.search(s)]
+    for sentence in sources:  # "The first hour costs 400 rupees and every further hour 250 rupees; a technician costs 180 rupees an hour more", for two hours
+        text = digits(sentence)
+        for n, unit in asked:
+            one = re.search(rf"\bfirst\s+{unit}\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra|following)\s+{unit}\b[^.;]*?(\d+)\s*rupees", text, re.I) if unit and n.isdigit() and 0 < int(n) < 100 else None
+            if one:
+                price = int(one[1]) + (int(n) - 1) * int(one[2])
+                parts = one[1] + (f" + {int(n) - 1} times {one[2]}" if int(n) > 1 else "")
+                more = next((m for m in re.finditer(rf"\b([a-z]{{4,}})\s+costs?\s+(\d+)\s*rupees\s+(?:an?|per|each|every)\s+{unit}\b", text, re.I) if re.search(rf"\b{m[1]}", question, re.I) and m.start() > one.start()), None)
+                if more:
+                    price, parts = price + int(n) * int(more[2]), f"{parts} + {n} times {more[2]}"
+                return [f"{n} {unit}{'s' if int(n) > 1 else ''} cost {parts} = {price} rupees."]
     for sentence in sources:
         text = digits(sentence)
         first = re.search(r"\bfirst\b[^.;]*?(\d+)\s*rupees[^.;]*?\b(?:further|other|additional|more|next|extra)\b[^.;]*?(\d+)\s*rupees", text, re.I)
@@ -675,6 +708,34 @@ def _that_many(question: str, n: int, sentence: str) -> bool:
 _ONLY_IF = re.compile(r"\b(?:otherwise|lost|loses?|losing|late|later|overdue|damaged?|dirty|unwashed|broken|penalty|fine|unless|cleaning|clean)\b", re.I)
 
 
+def part_needed(question: str, sources: Sequence[str]) -> List[str]:
+    """ "We are four, and only one of us studies here", when at least half of each group must study here."""
+    text = in_digits(question)
+    some = re.search(r"\bwe(?:'re|\s+are)\s+(?:a\s+(?:group|team|band)\s+of\s+)?(\d{1,2})\b[^.?!]*?\b(\d{1,2})\s+of\s+(?:us|them)\b", text, re.I)
+    if not some or int(some[1]) <= int(some[2]):
+        return []
+    for s in sources:
+        need = re.search(r"\bat\s+least\s+(?:(half)|a\s+(third|quarter)|(?:(\d)\s+)(thirds|quarters))\s+of\b", in_digits(s), re.I)
+        if need:
+            share = 0.5 if need[1] else {"third": 1 / 3, "quarter": 0.25}.get((need[2] or "").lower()) or int(need[3]) / (3 if need[4].lower() == "thirds" else 4)
+            least = math.ceil(share * int(some[1]) - 1e-9)
+            enough = int(some[2]) >= least
+            return [f"{need[0][0].upper()}{need[0][1:]} {some[1]} are {least}, and {some[2]} {'is enough' if enough else 'is less, so that is not enough'}."]
+    return []
+
+
+def without_it(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How many cabins have no piano?", when there are 14 cabins, 5 of them with one."""
+    asks = re.search(r"\bhow\s+many\s+(?:of\s+the\s+)?([a-z]{3,})\s+(?:(?:have|has|are|come|do|did)\s+)?(?:there\s+)?(?:no|not|without|don't\s+have|do\s+not\s+have)\s+(?:an?\s+|any\s+)?([a-z]{3,})", question, re.I)
+    if not asks:
+        return []
+    for s in sources:
+        found = re.search(rf"\b(\d+)\s+(?:[a-z]+\s+)?{re.escape(asks[1])}\b[^.;]*?[,;]?\s*(?:and\s+)?\b(\d+)\s+(?:of\s+(?:them|these|which)|{re.escape(asks[1])})\b[^.;]*?\b{re.escape(asks[2][:-1] if len(asks[2]) > 4 else asks[2])}", in_digits(s), re.I)
+        if found and int(found[1]) > int(found[2]) and not re.search(r"\b(?:no|not|without)\b", found[0][found.start(2) - found.start():], re.I):
+            return [f"{found[1]} - {found[2]} = {int(found[1]) - int(found[2])} {asks[1].lower()}."]
+    return []
+
+
 def the_rest(question: str, sources: Sequence[str]) -> List[str]:
     """ "The film counts for 70 percent of the mark, the report for the rest", when somebody asks for the report."""
     asked = set(re.findall(r"[a-z]{4,}", question.lower()))
@@ -702,8 +763,10 @@ def _with_breakfast(question: str, nights: int, said: str, text: str) -> List[st
 def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     """ "We are 4 students and my mother": when a menu costs 260 rupees, for students 140 rupees."""
     asks = in_digits(question).lower()
-    students = re.search(r"\b(\d{1,2})\s+students\b", asks)
+    students = re.search(r"\b(\d{1,2})\s+students\b", asks) or re.search(r"\b(?:i\s+study|i'?\s?a?m\s+(?:a\s+)?student)\b(?:\s+here)?()", asks)
     if not students:
+        return []
+    if not students[1] and not re.search(r"\b(?:together|both|all|we|us|in\s+total|altogether)\b", asks):
         return []
     rest = asks[:students.start()] + asks[students.end():]
     others = sum(int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:guests|visitors|adults|teachers|professors|parents|friends)\b(?!\s+who\s+(?:also\s+)?study)", rest))
@@ -711,8 +774,8 @@ def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     for s in sources if others else []:
         price = re.search(r"(\d+)\s*rupees\b[^.;\d]{0,30}?\bstudents?\b[^.;,\d]{0,20}?(\d+)\s*rupees", digits(s), re.I)
         if price:
-            n, full, theirs = int(students[1]), int(price[1]), int(price[2])
-            return [f"{n} students at {theirs} rupees are {n * theirs} rupees, {others} at {full} rupees {'is' if others == 1 else 'are'} {others * full} rupees, together {n * theirs + others * full} rupees."]
+            n, full, theirs = int(students[1] or 1), int(price[1]), int(price[2])
+            return [f"{n} student{'s' if n > 1 else ''} at {theirs} rupees are {n * theirs} rupees, {others} at {full} rupees {'is' if others == 1 else 'are'} {others * full} rupees, together {n * theirs + others * full} rupees."]
     return []
 
 
@@ -844,6 +907,8 @@ _HALF_PAST = (
 
 def half_hours(text: str) -> str:
     """ "half past 5" as 5:30, also in German, Spanish, French, Hindi, Marathi and Gujarati."""
+    text = re.sub(r"\bhalf\s+past\s+(midnight|noon)\b", lambda m: "00:30" if m[1].lower() == "midnight" else "12:30", text, flags=re.I)
+    text = re.sub(r"\b(?:a\s+)?quarter\s+past\s+(midnight|noon)\b", lambda m: "00:15" if m[1].lower() == "midnight" else "12:15", text, flags=re.I)
     for pattern, hours, minutes in _HALF_PAST:
         text = pattern.sub(lambda m, more=hours, at=minutes: f"{(int(m[1]) + more) % 24 or 12}:{at}", text)  # type: ignore[misc]
     return text
@@ -877,6 +942,12 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
         nights = [t for t in dict.fromkeys(theirs) if t < 5 * 60 and re.search(rf"\b(?:until|till|closes\s+at|to)\s+0?{t // 60}:{t % 60:02d}", sentence, re.I)]
         if nights and any(a > 12 * 60 for a in asked):  # open until 01:30: 23:00 is before that
             said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} is before {t // 60:02d}:{t % 60:02d} of the next morning, so that is within the limit." for a in dict.fromkeys(asked) if a > 12 * 60 for t in nights][:3]))
+            if len(said) == 2:
+                break
+            continue
+        opens = min((t for t in theirs if t > 12 * 60), default=0)
+        if nights and opens and all(a < 5 * 60 for a in asked):  # from 17:30 to 01:15: half past midnight is between them
+            said.append((sentence, [f"{a // 60:02d}:{a % 60:02d} at night is {'after' if a > max(nights) else 'before'} {max(nights) // 60:02d}:{max(nights) % 60:02d} of the same night, so that is {'too late' if a > max(nights) else f'still between {opens // 60:02d}:{opens % 60:02d} and {max(nights) // 60:02d}:{max(nights) % 60:02d}'}." for a in dict.fromkeys(asked)][:3]))
             if len(said) == 2:
                 break
             continue

@@ -195,6 +195,13 @@ def given_back(question: str, sources: Sequence[str]) -> List[str]:
             if len(named) == 1 or len(whole) == 1:
                 price = named.pop() if len(named) == 1 else whole.pop()
                 return [f"{rule[3]} percent of {price:g} rupees are {price * int(rule[3]) / 100:g} rupees."]
+        # "Who cancels by 20 May gets everything back except 500 rupees"
+        most = re.search(rf"\b(?:until|till|before|by|up\s+to)\s+(?:the\s+)?{_DAY}[^.;]*?\b(?:everything|all|(?:the\s+)?(?:whole|full)\s+\w+)\b[^.;]*?\b(?:except|but|minus|less|apart\s+from)\s+(?:for\s+)?(\d+)\s*rupees", digits(s).lower())
+        last = (months.index(most[2]), int(most[1])) if most else None
+        if most and last and abs(last[0] - day[0]) <= 6 and day <= last:
+            named = {float(n) for other in sources for n in re.findall(r"\b(?:price|fee)\s+(?:of|is)\s+(\d+)\s*rupees\b|\bcosts\s+(\d+)\s*rupees\b", digits(other).lower()) for n in n if n}
+            if len(named) == 1 and (price := named.pop()) > int(most[3]):
+                return [f"{price:g} rupees minus {most[3]} rupees are {price - int(most[3]):g} rupees."]
     return []
 
 

@@ -26,8 +26,8 @@ from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
-from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, the_rest, times_compared, usual_day, worked_out, years_on
-from backend.worked_times import worked_times
+from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
+from backend.worked_times import at_the_end, worked_times
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -257,6 +257,7 @@ _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|diffe
 _LEFT = re.compile(r"\b(?:left|remaining|remains|remainder|balance|rest|refund(?:ed)?|(?:get|gets|given|paid)\s+back|minus|after\s+deducting|übrig|restbetrag|zurück|reste|rembours\w*|queda|resto|devuelv\w*|devolución|baki|bacha|wapas)\b|बाकी|शेष|वापस|उर्वरित|परत|બાકી|પાછ|மீதி|திரும்ப|বাকি|ফেরত", re.I)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
 _AND = re.compile(r"\b(?:and|plus|und|et|y|aur)\b|और|आणि|અને|மற்றும்|এবং|আর", re.I)
+_HOURS_AND_MINUTES = re.compile(r"\b(\d{1,2})\s*(?:hours?|h)\s+(?:and\s+)?(\d{1,2})\s*min", re.I)
 _CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
 
 
@@ -275,11 +276,15 @@ def _in_other_units(text: str, sources: str) -> set[str]:
     return wrong
 
 
-def _other_times(text: str, sources: str) -> set[str]:
+def _other_times(text: str, sources: str, question: str = "") -> set[str]:
     """A time put together from two others: 07:55 from 07:40 and 08:55."""
     known = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(sources)}
     said = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(text)}
-    for hour, minute in known & said:  # "12:40 and 25 minutes, so at 13:05": both stand in the sources, and the first of them in the answer too
+    asked = {(int(h) % 12, m) for h, m in _CLOCK_TIME.findall(question)}  # "It is booked from 10:00": "Be there by 10:15" needs not say the 10:00 again
+    for hour, minute in known & said | asked:  # "12:40 and 25 minutes, so at 13:05": both stand in the sources, and the first of them in the answer too
+        for h, m in _HOURS_AND_MINUTES.findall(in_digits(sources)):  # "it starts at 18:30 and lasts 2 hours and 10 minutes"
+            moved = (hour * 60 + int(minute) + 60 * int(h) + int(m)) % 720
+            known = known | {(moved // 60, f"{moved % 60:02d}")}
         for n, unit in quantities(sources):
             if unit in ("minute", "hour") and n.isdigit() and 0 < int(n) * (60 if unit == "hour" else 1) < 600:
                 for way in (1, -1):
@@ -350,8 +355,8 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             own = worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            by_the_clock = worked_times(in_english or question, now, sentences)
-            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            by_the_clock = worked_times(in_english or question, now, sentences) or at_the_end(in_english or question, [p.text for p in found])
+            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
@@ -449,9 +454,11 @@ def ask_model(
         told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
         if looked_up and _ABOUT_ME.search(question):  # "My average is 8.2"
             given = given | {n for n in numbers_in(" ".join(re.findall(r"\d+[.,]\d{1,2}(?!\d)", question))) if re.search(rf"\d+[.,]{n}\b|\b{n}[.,]\d", text)}
+        shares: set[str] = set()
         there = {int(n) for n in numbers_in(in_digits(text)) & (looked_up | asked_for()) if len(n) < 7 and int(n) > 1}
         if sources and not re.search(r"\d\s*(?:/|÷)\s*0", text):  # "50 minutes for three tasks are 16.7 each": both numbers are in the answer, for everybody to check
-            given = given.union(*(numbers_in(f"{round(one / other, places):g}") for one in there for other in there if other < one and other < 60 for places in (0, 1, 2)))
+            shares = set().union(*(numbers_in(f"{round(one / other, places):g}") for one in there for other in there if other < one and other < 60 for places in (0, 1, 2)))
+            given = given | shares
         if sources and re.search(r"\b(?:there\s+and\s+back|both\s+ways|round\s+trip|each\s+way|return\s+trip)\b", f"{question} {in_english} {text}", re.I):
             given = given | {str(2 * n) for n in there}
         if looked_up or sources:  # "It's 2 at night": "You can come at 2 a.m."
@@ -466,7 +473,7 @@ def ask_model(
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
         talk = " ".join([question, text])
         together, apart = bool(_TOGETHER.search(question)) or bool(_TOGETHER.search(text)) and not _APART.search(talk), bool(_APART.search(talk))
-        parts_of_it = [int(n) for n in looked_up if len(n) < 9]
+        parts_of_it = [int(n) for n in looked_up | shares & said if len(n) < 9]  # "1,400 for 20 lunches are 70 each, and one costs 80: 10 less"
         if _HALF.search(sources_said) and _HALF.search(text):  # "from the day before costs half": 32.5 of 65
             given = given | {n for whole in parts_of_it for n in numbers_in(f"{whole / 2:g}")}
         if together:
@@ -476,7 +483,10 @@ def ask_model(
             given = given | {str(abs(one - other)) for one, other in combinations(sorted(set(money)), 2)}
         elif apart:
             given = given | {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}
-        return (said - given) | (_in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told}) | {t for t in _other_times(text, " ".join([*known[1:], *asked])) if t not in now} | other_days(text) | _other_half(text, sources_said)
+        other_times = {t for t in _other_times(text, " ".join([*known[1:], *asked]), " ".join(asked)) if t not in now}
+        given = given | {str(int(n)) for h, m in _CLOCK_TIME.findall(text) if ":" in text and f"{h}:{m}" not in other_times for n in (h, m)}
+        other_units = _in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told} - {f"{n} ({unit})" for n, unit in quantities(text) if apart and shares & said and n in {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}}
+        return (said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)
 
     def other_days(text: str) -> set[str]:
         """A day of the week that nothing speaks of: Sunday, where the document says Friday."""
@@ -566,6 +576,8 @@ def ask_model(
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
+        if sources and re.fullmatch(r"\W*[A-Z]{1,4}[- ]?\d{1,4}[A-Z]?\W*", text) and not re.search(r"\b(?:where|which|what|room|hall|lab)\b", in_english or question, re.I):  # "B40", to somebody who asked whether photos are allowed
+            return False
         return bool(text) and not claims_a_change(text) and not done_abroad and not _only_asks(text, question) and not not_given(text) and not free_unsaid(text)
 
     def lost(text: str) -> bool:
@@ -576,11 +588,19 @@ def ask_model(
             return True
         return not _NOTHING.search(text) and not (not_english(question) and _NOTHING_ABROAD.search(text)) and numbers_in(text) < numbers_in(first)
 
+    def made_up_since(text: str) -> bool:
+        """It said that it knows nothing, was asked only to say so in another language, or about a word that no source has, and now it knows: "Ja, es gibt WLAN"."""
+        last = next((str(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
+        nothing_new = any(last.startswith(line.split("{")[0]) for line in (OTHER_LANGUAGE, NOT_THERE, UNHEARD)) and set(sources) == set(seen_first)
+        return nothing_new and bool(_NOTHING.search(first)) and not _NOTHING.search(text) and not _NOTHING_ABROAD.search(text)
+
     second, seen_first, first, doubted, third, kept = False, sources, "", False, False, ""
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
             message["content"] = _THOUSANDS.sub("\u202f", message["content"] or "")
+            if sources and not message["tool_calls"]:
+                message["content"] = sums_corrected(message["content"], _given(known) | asked_for())
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
                 if documents(look_for):
                     ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])
@@ -595,7 +615,7 @@ def ask_model(
                     continue
                 if third and not fit(message["content"] or ""):
                     message["content"] = kept
-                if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "")):
+                if second and (not fit(message["content"] or "") or doubted and lost(message["content"] or "") or made_up_since(message["content"] or "")):
                     done.text, sources = first, seen_first  # what it said before was better
                     break
                 done.text = _without_the_question(_without_a_loop(message["content"] or ""), question) or done.text
@@ -645,6 +665,8 @@ def ask_model(
     if limits and not done.suggestion and not not_english(question) and _MAY_I.search(question) and re.match(_YES, done.text.strip(), re.I):
         theirs = [(name, sentence) for name, text in sources.items() for sentence in re.split(r"(?<=[.!?])\s+", text)
                   if numbers_in(sentence) & numbers_in(limits[0]) and len({w for w in words(question) if len(w) > 3} & set(words(sentence))) >= 2]
+        if not theirs and (part := re.match(r"At least (?:half|an? \w+|\d \w+) of", limits[0])):  # "at least half of each group"
+            theirs = [(name, sentence) for name, text in sources.items() for sentence in re.split(r"(?<=[.!?])\s+", text) if part[0].lower() in sentence.lower()][:1]
         close = [(name, sentence.split(": ", 1)[-1]) for c, sentence in near[:1] if c >= CLOSE and (numbers_in(sentence) & numbers_in(limits[0]) or limits[0].endswith("not possible then.") and weekdays_in(sentence))
                  for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)]
         if close or len(theirs) == 1:
