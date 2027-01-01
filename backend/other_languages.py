@@ -215,9 +215,9 @@ def _read(text: str) -> Optional[str]:
 _LATIN = {  # (words that only this language has, words that English has as well or that two of them share, letters)
     "de": (r"der|das|dem|des\s+\w+s|ist|sind|ein|eine[nmrs]?|und|für|wie|wo|wer|wann|warum|wieso|wieviel|wohin|welche[rsnm]?|viele?|nicht|ich|wir|gibt|uhr|bitte|kann|kannst|können|könnte[nst]?|darf|dürfen|kostet|kosten|bis|zum|zur|zu|vom|von|werden|wird|wurden?|mir|mich"
            r"|mein(?:e[nmrs]?)?|unser(?:e[nmrs]?)?|ihr(?:e[nmrs]?)?|sie|es|habe[nt]?|sein|auch|nur|noch|schon|mit|ohne|nach|vor|bei|auf|aus|über|unter|oder|aber|wenn|weil|dass|dann|hier|dort|heute|gestern|übermorgen|montags?|dienstags?|mittwochs?|donnerstags?|freitags?|samstags?|sonntags?"
-           r"|stunden?|tage?n?|wochen?|minuten|monate?|jahre?|zimmern?|raum|räume[ns]?|gebühr(?:en)?|öffnet|öffnen|geöffnet|geschlossen|erlaubt|verboten|muss|müssen|soll|sollen|möchte|jemand|niemand|keine?[nmrs]?|alle[nrs]?|etwas|nichts|prüfung(?:en)?|bibliothek|fahrr[aä]d(?:er)?|studierende[nr]?|gern|bezahlen|bekomme[nt]?|brauche[nt]?|passt|passen|reicht|reichen|leuten?|personen|frei|plätzen?|sitzplätze|stühle", r"die|was|den|im|am|hat|man|war|mal|morgen|so|will", r"[äöüß]"),
+           r"|stunden?|tage?n?|wochen?|minuten|monate?|jahre?|zimmern?|raum|räume[ns]?|gebühr(?:en)?|öffnet|öffnen|geöffnet|geschlossen|erlaubt|verboten|muss|müssen|soll|sollen|möchte|jemand|niemand|keine?[nmrs]?|alle[nrs]?|etwas|nichts|prüfung(?:en)?|bibliothek|fahrr[aä]d(?:er)?|studierende[nr]?|gern|bezahlen|bekomme[nt]?|brauche[nt]?|passt|passen|reicht|reichen|leuten?|personen|läuft|gerade|belegt|frei|plätzen?|sitzplätze|stühle", r"die|was|den|im|am|hat|man|war|mal|morgen|so|will", r"[äöüß]"),
     "fr": (r"le|les|du|est|sont|une|que|qui|quoi|quelle?s?|combien|où|quand|comment|pourquoi|je|nous|vous|tu|dans|pour|puis|peut|peux|pouvons|ne|il|elle|demain|hier|aujourd|au|aux|mes|ses|ces|cet(?:te)?|son|sa|votre|vos|notre|nos|leurs?|avec|sans|chez|sous|vers|très|aussi|être|avoir|avez|avons|suis|est-ce|peut-on|puis-je|y\s+a-t-il"
-           r"|sommes|dois|doit|faut|autorisée?s?|interdite?s?|ouverte?s?|fermée?s?|ouvre|ferme|ouvrir|coûtent?|heures?|jours?|semaines?|salles?|chambres?|clé|étudiante?s?|examens?|bibliothèque|cantine|gratuite?s?|vélos?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|si|s'il|pleut|animaux|personnes|gens|chaises|[ldjnmcsq]['’]\w+", r"la|des|un|et|pas|mon|ma|sur|de|plus|on|se|y|en|a", r"[çèêëœùûîïâ]"),
+           r"|sommes|dois|doit|faut|autorisée?s?|interdite?s?|ouverte?s?|fermée?s?|ouvre|ferme|ouvrir|coûtent?|heures?|jours?|semaines?|salles?|chambres?|clé|étudiante?s?|examens?|bibliothèque|cantine|gratuite?s?|vélos?|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|si|s'il|pleut|animaux|personnes|gens|chaises|cours|moment|maintenant|[ldjnmcsq]['’]\w+", r"la|des|un|et|pas|mon|ma|sur|de|plus|on|se|y|en|a", r"[çèêëœùûîïâ]"),
     "es": (r"el|los|las|del|es|está|están|son|una|que|qué|cuánt[oa]s?|cuál(?:es)?|cuándo|quién(?:es)?|dónde|cómo|hay|para|por|puedo|puedes?|pueden?|podemos|mañana|mi|mis|al|tengo|tiene[ns]?|tenemos|ser|estar|con|sin|sobre|entre|hasta|desde|muy|más|menos|también|como|pero|ya|su|sus|tus|este|esta|estos|estas"
            r"|lo|horas?|días?|semanas?|aulas?|habitaci(?:ón|ones)|llaves?|cuestan?|abren?|cierran?|abiert[oa]s?|cerrad[oa]s?|permit(?:id[oa]s?|en?)|exámenes|biblioteca|comedor|bicicletas?|estudiantes?|necesito|quiero|hoy|ayer|personas|gente|caben?|sillas|lunes|martes|miércoles|jueves|viernes|sábado|domingo|mascotas?|llueve|si", r"la|un|de|no|se|y|en|me|gratis|examen|a", r"[¿¡ñáíóú]"),
     "hinglish": (r"hai|hain|ka|ki|ke|kitn[aei]|kaun(?:s[aei])?|kya|kaise|kyun?|kab|kahan?|mein|nahin?|liye|kal|aaj|tak|karo|karna|karte|kar|chahiye|baje|mera|meri|mere|mujhe|hum|humko|aap|tum|yeh|ye|woh|wo|kuch|raha|rahi|rahe|sab|sabse|hoga|hogi|honge|hota|hoti|sakt[aei]|mileg[aei]|milt[aei]|lagt[aei]|lagenge|lageg[aei]"
@@ -225,6 +225,7 @@ _LATIN = {  # (words that only this language has, words that English has as well
 }
 _FOUND = {name: (re.compile(rf"(?<![\w'’])(?:{own})(?![\w-])", re.I), re.compile(rf"(?<![\w'’])(?:{shared})(?![\w-])", re.I), re.compile(letters, re.I) if letters else None) for name, (own, shared, letters) in _LATIN.items()}
 _MARATHI = re.compile(r"आहे|नाही|किती|कधी|कोण(?:ता|ती|ते|त्या)|दिवशी|वाजता|उद्या|(?:^|\s)मी(?=\s)|येईल|घेतल|(?:^|\s)काय(?=[\s?]|$)|पर्यंत|पाहिजे|(?:हो|जा|अस|शक|लाग|मिळ|दे|ये)त(?:ो|ात)(?=[\s?।.]|$)|असते|शकते|मला|माझ|तुम्ही|आम्ही|कुठे|मध्ये|साठी|आणि|(?:चा|ची|चे|च्या)(?=[\s,.?!।]|$)|ळ")
+_HINDI = re.compile(r"(?<!\S)(?:है|हैं|हूँ|हूं|हो|था|थी|थे|क्या|में|मैं|मुझे|मेर[ािीे]|हम|हमें|का|के|की|को|से|और|कब|कहाँ|कहां|कौन|कौनसा|कितन[ािीे]|कैसे|नहीं|सकत[ािीे]|होगा|होगी|रह[ािीे]|कर|करना|चाहिए|चाहता|चाहती|तक|पर|यह|वह|कोई|बिना|लिए)(?=[\s?।.,!]|$)")  # "पर्ची" ends like a word of Marathi and is none
 _ENGLISH = re.compile(
     r"\b(?:the|is|are|what|which|how|who|when|where|why|does|did|can|could|may|for|with|my|and|or|of|you|your|it|we|our|there|this|that|has|have|had|from|to|an|at|i|i'm|please|if|not|any|much|many|will|would|should|must|get|need|open|closed|cost|room|rooms|after|before|until|today|tomorrow|day|days|be|been|free|student|students)\b", re.I)
 _ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b", re.I)
@@ -233,7 +234,7 @@ _ENGLISH_TOO = re.compile(r"\b(?:a|in|on|am|was|no|so|do|me|die|hat|man|war)\b",
 def language_of(text: str) -> str:
     """hi, mr, gu, ta, bn, de, fr, es, hinglish, or en for everything else."""
     scripts = [unicodedata.name(c, "").split(" ")[0] for c in text if c.isalpha()]
-    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if _MARATHI.search(text) else "hi")):
+    for script, language in (("GUJARATI", "gu"), ("TAMIL", "ta"), ("BENGALI", "bn"), ("DEVANAGARI", "mr" if len(_MARATHI.findall(text)) > len(_HINDI.findall(text)) else "hi")):
         if scripts.count(script) > 0.3 * len(scripts):
             return language
     best, sure = _latin_language(text)
@@ -400,6 +401,101 @@ def with_what_is_lost(question: str, english: str) -> str:
     if not _LOST.search(question) or re.search(r"\b(?:lost|lose|loses|losing|missing|misplaced|gone)\b", english, re.I):
         return english
     return f"I have lost it. {english}"
+
+
+# "Ich hätte gern W21 morgen von 13 bis 15 Uhr", in all these languages: a wish for one room at one time. Whoever may book gets the button for it, without a model.
+_WISHED = re.compile(
+    r"\b(?:trag\w*\s+(?:mich|uns)|nutzen|apúnt\w+|apunta\w*|podr[ií]a\w*|puedo|podemos|puis-je|(?:peux|peut|pouvons|pourrai[st]|pourrions)\s+(?:avoir|prendre|utiliser|réserver)|mil\s+sakt[aei]|de\s+d(?:o|ijiye)|dijiye|karwa\s+d(?:o|ijiye)|h[aä]tten?\b.{0,12}\bgern\w*|könnte\w*|kann\s+ich|können\s+wir|brauch(?:e|en|t)|möchten?|bitte|reservier\w*|buch(?:en?|t)|quisi[eé]ra\w*|quiero|queremos|necesit\w+|me\s+gustaría|reserv[ae]\w*|resérv\w+|por\s+favor|voudrai[st]|voudrions|aimerai[st]|aimerions|besoin|réserv\w+|faudrait|il\s+(?:me|nous)\s+faut|s['’]il\s+(?:vous|te)\s+pla[iî]t"
+    r"|chahiye|chaiye|chaahiye|chahie|book|reserve|joiye|joie|havi|hava|pahije)\b|चाहिए|बुक|दे\s?(?:दो|दीजिए)|मिल\s+सकत|राखून|आरक्षित|हवी|हवा|हवे|पाहिजे|જોઈએ|બુક|வேண்டும்|தேவை|பதிவு|முன்பதிவு|দরকার|চাই|লাগবে|বুক", re.I)
+_NOT_WISHED = re.compile(
+    r"\b(?:nicht|kein\w*|no|nunca|ne|pas|nahi\w*|nahin|mat|frei|libres?|khaa?li|free|cancel\w*|stornier\w*|absag\w*|cancelar?|anul\w+|annul\w+|kaputt|roto|rota|cass[ée]\w*|kharaa?b|wer|wann|warum|wo|wie|quién|cuándo|dónde|cuánt\w+|qui|quand|combien|kitn\w+|kaun\w*|kab|kahaa?n?|kya|passt|schon|ya\s+está|déjà|statt|hier)\b"
+    r"|नहीं|नही|मत|नको|नाही|खाली|रद्द|ख़राब|खराब|कौन|कब|कहाँ|कहां|कितन|क्या|कोण|कधी|कुठे|किती|का\?|નથી|નહીં|ખાલી|રદ|ખરાબ|કોણ|ક્યારે|ક્યાં|કેટલ|શું|இல்லை|வேண்டாம்|காலி|ரத்து|யார்|எப்போது|எங்கே|எத்தனை|না(?=[\s.?!।]|$)|নেই|নয়|খালি|বাতিল|(?<![\u0980-\u09ff])কে\s|কখন|কোথায়|কত", re.I)
+_MAY_I_HAVE = re.compile(r"मिल\s+सकत|\bmil\s+sakt[aei]\b|\b(?:est-ce\s+que|puis-je|kann\s+ich|können\s+wir|puedo|podr[ií]a)\b", re.I)
+_SO_LONG = re.compile(r"\s*,?\s*(?:(?:für|por|durante|pour|pendant)\s+)?(?<!\w)(?P<n>\d|eine|una|une|ek|एक|એક|एका|ஒரு|এক|zwei|dos|deux|do|दो|બે|दोन|இரண்டு|দুই)\s*(?:stunden?|horas?|heures?|ghante?|ghanta|kalaa?k|घंटे|घंटा|घण्टे|तास\w*|તાસ|કલાક|மணி\s?நேர\w*|ঘণ্টা\w*|ঘন্টা\w*)(?![^\W\d_])", re.I)
+_TWO = ("zwei", "dos", "deux", "do", "दो", "બે", "दोन", "இரண்டு", "দুই")
+_STARTS = re.compile(r"(?:um|ab|a\s+las?|à|dès)\s+(\d{1,2})(?:\s?[:.h]\s?([0-5]\d))?(?:\s*(?:uhr|h|heures?))?(?![\w:])|(?<![\w:.])(\d{1,2})(?:[:.]([0-5]\d))?\s*(?:baje|बजे|वाजता|વાગ્યે|વાગે|மணிக்கு|মণি|টায়|টার\s?সময়)", re.I)
+_HOUR_WORD = r"(?:uhr|heures?|horas?|hrs?|h|baje|baj[ey]|vaa?gy?[ea]|बजे|वाजता|वाजल्या|वाजे|વાગ્યા|વાગ્યે|વાગે|மணிக்கு|மணி|টার|টায়|টা)"
+_CLOCK_TOLD = rf"(\d{{1,2}})(?:\s?[:.h]\s?([0-5]\d))?(?:\s*{_HOUR_WORD}(?=पासून|पर्यंत|થી|[\W\d_]|$))?"
+_UNTIL = r"(?:bis|à|a|al|hasta|jusqu['’]\s?à|se|से|थी|થી|ते|पासून|முதல்|থেকে|to|till|-|–)"
+_HALF_WORD = (r"(?:de\s+la\s+(?:mañana|tarde|noche)|por\s+la\s+(?:mañana|tarde|noche)|du\s+(?:matin|soir)|de\s+l['’]après-midi|morgens|vormittags|nachmittags|abends|mittags|subah|savere|dopa?har|shaa?m|raat"
+              r"|सुबह|सवेरे|दोपहर|शाम|रात|सकाळी|दुपारी|संध्याकाळी|सायंकाळी|સવારે|સવારના|બપોરે|બપોરના|સાંજે|સાંજના|காலை|மதியம்|பிற்பகல்|மாலை|সকাল|দুপুর|বিকেল|বিকাল|সন্ধ্যা)")
+_FROM_TO = re.compile(rf"(?<![\w:.])(?:({_HALF_WORD})\s+)?{_CLOCK_TOLD}\s*(?:({_HALF_WORD})\s*)?{_UNTIL}\s*(?:(?:las?|les)\s+)?(?:({_HALF_WORD})\s+)?{_CLOCK_TOLD}(?:\s*({_HALF_WORD}))?(?![\w:])", re.I)
+_SO_MANY = re.compile(
+    r"\d{1,4}\s*(?:personen|person|leuten?|studierende\w*|studenten|teilnehmer\w*|gästen?|personas|alumn[oa]s|estudiantes|invitad[oa]s|personnes|étudiant\w*|élèves|invité\w*|people|students?|logo?n?|log|bacch?o\w*|chhaa?tr\w*|jan"
+    r"|लोगों|लोग|छात्रों|छात्र|विद्यार्थियों|विद्यार्थ्यांसाठी|विद्यार्थी|बच्चों|जणांसाठी|जणांना|जण|लोकांसाठी|લોકો|વિદ્યાર્થીઓ|વિદ્યાર્થી|જણ|பேருக்கு|பேர்|மாணவர்\w*|நபர்\w*|জনের|জন|ছাত্র\w*)(?![^\W\d_])|(?:somos|sommes|sind|est)\s+(?:unos\s+|environ\s+|etwa\s+)?\d{1,4}", re.I)
+_IN_THE = {"morning": r"mañana|matin|morgens|vormittags|subah|savere|सुबह|सवेरे|सकाळी|સવાર|காலை|সকাল", "afternoon": r"tarde|après-midi|nachmittags|mittags|dopa?har|दोपहर|दुपारी|બપોર|மதியம்|பிற்பகல்|দুপুর|বিকেল|বিকাল",
+           "evening": r"noche|soir|abends|shaa?m|शाम|संध्याकाळी|सायंकाळी|સાંજ|மாலை|সন্ধ্যা", "night": r"raat|रात"}
+
+
+def _half_of(word: Optional[str]) -> str:
+    return next((half for half, words in _IN_THE.items() if word and re.search(words, word, re.I)), "")
+
+
+def _days_named(rest: str) -> List[str]:
+    """The days of a sentence in one of these languages: "today", "tomorrow", "on Monday"."""
+    days = [day for day, words in _DAY_NAMED if words.search(re.sub(r"(?:de|por)\s+la\s+mañana", " ", rest, flags=re.I))]
+    if "the day after tomorrow" in days:
+        days = [day for day in days if day != "tomorrow"]
+    return [*days, *(["today"] if re.search(r"\b(?:heute|hoy|aujourd['’]hui|aaj)\b|आज|આજે|இன்று|আজ", rest, re.I) else [])]
+
+
+def _day_and_hours(rest: str) -> Optional[str]:
+    """ "tomorrow from 13:00 to 15:00". None unless every number of the sentence is understood."""
+    days = _days_named(rest)
+    span, long = _FROM_TO.search(rest), _SO_LONG.search(rest)
+    if not span and long and (at := _STARTS.search(rest)) and at.end() <= long.start():  # "um 10 Uhr für eine Stunde"
+        n = int(long["n"]) if long["n"].isdigit() else 2 if long["n"].lower() in _TWO else 1
+        hour, minute = at[1] or at[3], at[2] or at[4]
+        rest = rest.replace(long[0], " ").replace(at[0], f" {hour}:{minute or '00'} - {(int(hour) + n - 1) % (12 if int(hour) <= 12 else 24) + 1}:{minute or '00'} ")
+        span = _FROM_TO.search(rest)
+    if not span or len(days) != 1 or re.search(r"\d", rest.replace(span[0], " ")):
+        return None
+    before, hour, minute, between, half, until, last, after = span.groups()
+    first, second = _half_of(before or between), _half_of(half or after)
+    anywhere = {h for h, words in _IN_THE.items() if re.search(words, re.sub(r"(?<!la )mañana", " ", rest), re.I)}
+    if not first and not second and len(anywhere) == 1:
+        first = second = anywhere.pop()
+    try:
+        _, start = _clock(hour, minute, first or (second if int(hour) <= int(until) else ""))
+        _, end = _clock(until, last, second or (first if int(hour) <= int(until) else ""), start)
+    except _Unclear:
+        return None
+    begins, ends = start * 60 + int(minute or 0), end * 60 + int(last or 0)
+    if not begins < ends <= begins + 10 * 60 or ends > 24 * 60:
+        return None
+    return f"{days[0]} from {start:02d}:{int(minute or 0):02d} to {end:02d}:{int(last or 0):02d}"
+
+
+def hours_of(rest: str) -> Tuple[str, bool]:
+    """ "tomorrow from 13:00 to 15:00" or "tomorrow at 10:30", and whether there is a number that was not understood."""
+    rest = _SO_MANY.sub(" ", rest)
+    if when := _day_and_hours(rest):
+        return when, False
+    days, at = _days_named(rest), _STARTS.search(rest)
+    if at and len(days) == 1 and not re.search(r"\d", rest.replace(at[0], " ")):
+        anywhere = {h for h, words in _IN_THE.items() if re.search(words, re.sub(r"(?<!la )mañana", " ", rest), re.I)}
+        try:
+            _, hour = _clock(at[1] or at[3], at[2] or at[4], anywhere.pop() if len(anywhere) == 1 else "")
+        except _Unclear:
+            return "", True
+        return f"{days[0]} at {hour:02d}:{int(at[2] or at[4] or 0):02d}", False
+    return "", bool(re.search(r"\d", rest))
+
+
+def a_booking(text: str) -> Optional[str]:
+    """ "Book W21 tomorrow from 13:00 to 15:00" for a wish in one of these languages, if its room, day and hours are all clear. Every number in it must be understood."""
+    said = _with_digits(re.sub(r"\s+", " ", _digits(text or "")).strip())
+    language = language_of(text or "")
+    codes = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9-])(?!(?<=\d )h\d\d)[A-Za-z]{1,6}-?\d{1,4}[A-Za-z]?(?![A-Za-z0-9-])", said)))
+    codes = codes or list(dict.fromkeys(re.findall(rf"(?<![A-Za-z0-9-])\d{{1,2}}-\d{{2,3}}(?![A-Za-z0-9-]|\s*{_HOUR_WORD})", said)))  # rooms like 3-17, but not "14-16 Uhr"
+    if language == "en" or len(codes) != 1 or not _WISHED.search(said):
+        return None
+    rest = said.replace(codes[0], " ")
+    many = re.search(r"\d+", people[0]) if (people := _SO_MANY.search(rest)) else None
+    rest = _SO_MANY.sub(" ", rest)
+    not_wished = re.sub(r"\bkya\b|क्या", " ", rest) if _MAY_I_HAVE.search(rest) else rest
+    when = None if _NOT_WISHED.search(not_wished) else _day_and_hours(rest)
+    return f"Book {codes[0].upper()} {when}{f' for {many[0]} people' if many else ''}" if when else None
 
 
 _SHORT_DAYS = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday"}

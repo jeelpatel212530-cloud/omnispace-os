@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import random
 import re
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from math import comb
 from pathlib import Path
-from typing import Any
+from typing import Any, List
+from unittest import mock
 
 from tests import assistant_exam as exam
 from training.check_apart import alike
@@ -28,6 +33,11 @@ def render(messages, tools=None, tokenize=False, add_generation_prompt=False) ->
 
 
 class TestTheExam(unittest.TestCase):
+    def test_an_ending_that_is_written_onto_a_number(self) -> None:
+        self.assertTrue(exam.there(r"\b46\b|৪৬", "C17 ঘরে 46টি আসন আছে"))
+        self.assertTrue(exam.there(r"\b46\b", "৪৬টি আসন"))
+        self.assertFalse(exam.there(r"\b46\b", "১৪৬টি আসন"))
+
     def test_questions_are_there_once_and_half_of_each_kind_is_sealed(self) -> None:
         self.assertEqual(len({c.ask for c in exam.CASES}), len(exam.CASES))
         kinds: dict = {}
@@ -68,6 +78,21 @@ class TestTheExam(unittest.TestCase):
                 if name != f"{exam.FORBIDDEN} 7":
                     self.assertEqual(exam.wrong_in(by[name], good, buttons[0]), [])
                 self.assertNotEqual(exam.wrong_in(by[name], bad, buttons[1]), [])
+
+    def test_a_number_may_stand_for_something_else_in_another_sentence(self) -> None:
+        with mock.patch.object(exam, "_texts", return_value=["A load of washing is 35 rupees. The walk takes 20 minutes. Repairs take three days, in January five. Late glasses cost 5 rupees a day."]):
+            for answer, number, right in (("There are 35 minutes between both.", "35", True), ("It takes 5 days in January.", "5", True), ("A load costs 35 dollars.", "35", False), ("The walk takes 20 hours.", "20", False)):
+                case = exam.Case(exam.FACT, "?", (rf"\b{number}\b",))
+                self.assertEqual(not exam.wrong_in(case, answer, ""), right, answer)
+
+    def test_every_exam_to_work_with_is_complete(self) -> None:
+        kept = (exam.OTHER, exam.DOCUMENTS, exam.ORDERS, exam.CASES, exam.WISHES)
+        try:
+            for path in sorted(Path(__file__).parent.glob("assistant_exam_*.py")):
+                exam.take(path)
+                self.assertTrue(all(hasattr(exam.OTHER, name) for name in ("OPEN", "NAME", "HOUSES", "ROOMS", "NOW", "TOMORROW")) and exam.CASES, path.name)
+        finally:
+            exam.OTHER, exam.DOCUMENTS, exam.ORDERS, exam.CASES, exam.WISHES = kept
 
     def test_luck_and_verdict(self) -> None:
         self.assertAlmostEqual(exam.chance(9, 1), 2 * (comb(10, 9) + 1) / 2**10)
@@ -529,6 +554,55 @@ class TestTheModelThatReadsPlans(unittest.TestCase):
         self.assertFalse(verdict(before, [sheet("clean", 10), sheet("poor photo", 4)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10, invents=True), sheet("poor photo", 5)])[0])
         self.assertFalse(verdict(before, [sheet("clean", 10)])[0])
+
+
+class TestSeveralModels(unittest.TestCase):
+    EXAM = """
+from tests.assistant_exam import FACT, ROOM, Case
+NAME, HOUSES, ROOMS = "A college", {"north": "North House"}, (("N1", "north", 30), ("N2", "north", 80))
+NOW, TOMORROW = ("N1", "Art"), ("N2", "Music")
+DOCUMENTS = {"Secret rules.txt": ("EVERYBODY", "Library. A book is lent for 9 days.")}
+CASES = [Case(ROOM, "How many seats does N2 have?", (r"80",)), Case(ROOM, "Is N1 free?", (r"Art",)), Case(FACT, "For how long is a book lent?", (r"9 days",)), Case(FACT, "Who is the director?", (r"Miller",))]
+WISHES, ORDERS = [], ()
+"""
+
+    def test_two_models_with_the_same_questions(self) -> None:
+        """Nobody answers at that address, so the app answers alone. After a stop only the part that is missing is asked again, and the result tells no question."""
+        from training import compare_models
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(compare_models, "PARTS", 2), contextlib.redirect_stdout(io.StringIO()) as told:
+            here, nowhere = Path(folder), "http://127.0.0.1:9"
+            exam = here / "exam.py"
+            exam.write_text(self.EXAM, encoding="utf-8")
+            models = [("small:4b", nowhere, 2), ("large:12b", nowhere, 2)]
+            compare_models.Asking(here, [exam]).everything(models)
+            files = [f for side in (compare_models.places(here, name, 1) for name, *_ in models) for some in side for f in some]
+            self.assertTrue(all(f.exists() and f.with_suffix(".whole").exists() for f in files))
+            files[0].with_suffix(".whole").unlink()
+            files[0].unlink()
+            with mock.patch.object(compare_models.subprocess, "run", side_effect=compare_models.subprocess.run) as again:
+                compare_models.Asking(here, [exam]).everything(models)
+            self.assertEqual(again.call_count, 1)
+            text, flags = compare_models.result(here, [exam], [name for name, *_ in models])
+            self.assertIn("4 of 4 parts of all", told.getvalue())
+            self.assertIn("small:4b: 2 of 4 right", text)
+            self.assertIn("Keep the one of today", text)
+            self.assertEqual(sum(f["right"] for f in flags["large:12b"].values()), 2)
+            for secret in ("director", "9 days", "N2"):
+                self.assertNotIn(secret, text + json.dumps(flags))
+
+    def test_one_model_on_two_cards(self) -> None:
+        """Every part is asked once, by whichever card is free."""
+        from training import compare_models
+
+        asked: List[Any] = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(compare_models, "PARTS", 5):
+            asking = compare_models.Asking(Path(folder), [Path("one.py"), Path("two.py")])
+            with mock.patch.object(asking, "part", side_effect=lambda name, url, *job: (time.sleep(0.01), asked.append((name, url, job)))):
+                asking.everything([("large:12b", "http://a", 2), ("large:12b", "http://b", 1)])
+        self.assertEqual(sorted(job for _, _, job in asked), [(n, k) for n in (1, 2) for k in range(1, 6)])
+        self.assertEqual({url for _, url, _ in asked}, {"http://a", "http://b"})
+        self.assertEqual(asking.all, 10)
 
 
 if __name__ == "__main__":

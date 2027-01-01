@@ -263,6 +263,34 @@ class ModelCase(KnowledgeCase):
 class TestTheModel(ModelCase):
     QUESTION = "I left my novel at home, will I be punished?"
 
+    def test_a_yes_that_a_document_forbids_is_asked_again(self) -> None:
+        self.add("Uniforms. Uniforms are not worn outside the campus. A third uniform costs 750 rupees.")
+        self.answers = [[("search_documents", {"query": "uniform outside"})], "Yes, you can go outside in your uniform.", "No, uniforms are not worn outside the campus."]
+        self.assertIn("No, uniforms", self.ask("Can I go outside in my uniform?")["response"])
+        self.assertIn("Uniforms are not worn outside the campus", self.asked[-1]["messages"][-1]["content"])
+
+    def test_a_yes_for_a_day_that_has_a_rule_of_its_own(self) -> None:
+        self.add("Hospital bus. The bus leaves at 5:35, 12:40 and 19:50. On Sundays only the first bus runs.")
+        self.answers = [[("search_documents", {"query": "bus"})], "Yes, there is a bus on Sunday evening at 19:50.", "No, on Sundays only the first bus runs, at 5:35."]
+        self.assertIn("No, on Sundays", self.ask("Is there a bus on Sunday evening?")["response"])
+        self.assertIn("On Sundays only the first bus runs", self.asked[-1]["messages"][-1]["content"])
+
+    def test_not_having_to_pay_is_an_answer(self) -> None:
+        self.add("Hospital bus. Students travel free of charge with their card, others pay 30 rupees for each trip.")
+        answer = "No, as a student you do not have to pay for the bus."
+        self.answers = [[("search_documents", {"query": "bus"})], answer, answer]
+        self.assertEqual(self.ask("Do I have to pay for the bus as a student?")["response"], answer)
+
+    def test_numbers_that_say_the_same_in_another_way(self) -> None:
+        self.add("Animal clinic. Emergencies are treated at any hour. Milk costs 58 rupees a litre. Students get 10 percent off. The bus leaves at 12:40 and takes 25 minutes. The exam has 3 tasks and takes 50 minutes.")
+        for question, answer in (("My goat is very ill and it's 2 at night. Can I come to the clinic?", "Yes, the clinic is open 24/7 for emergencies, so you can come at 2 a.m."),
+                                 ("How much is a litre of milk?", "A litre of milk costs 58 rupees. Students get 10 percent off, so they pay 52.2 rupees."),
+                                 ("When does the 12:40 bus get there?", "The bus leaves at 12:40 and takes 25 minutes, so it is there at 13:05."),
+                                 ("How much time is there for a task?", "There are 50 minutes for 3 tasks, so about 16.7 minutes for each.")):
+            with self.subTest(question):
+                self.answers = [[("search_documents", {"query": question})], answer, "It is 999."]
+                self.assertEqual(self.ask(question)["response"], answer)
+
     def test_it_uses_the_tools_and_names_the_source(self) -> None:
         self.add(LIBRARY)
         self.answers = [[("search_documents", {"query": "late book"})], "<think>hm</think>A late book costs 5 rupees a day."]
@@ -316,6 +344,13 @@ class TestTheModel(ModelCase):
             self.answers = [claim]
             self.assertNotEqual(self.ask("How much does a late book cost?")["llm_provider"], "local_llm", claim)
 
+    def test_what_no_timetable_knows_is_looked_for_in_the_documents(self) -> None:
+        self.add("The market stall. Set-up on Sundays begins at 7:15, and the market opens at 8:30.", "Market.txt")
+        right = "Set-up begins at 7:15 on Sundays."
+        self.answers = [[("ask_campus", {"question": "What is the schedule for Sunday?"})], "There are no events or bookings scheduled for Sunday. Please contact the office.", right, right]
+        said = self.ask("When do we have to start setting up on Sunday?")
+        self.assertEqual((said["response"], said["sources"]), (right, ["Market.txt"]))
+
     def test_what_a_model_asks_its_tools_is_not_written_down(self) -> None:
         self.add(LIBRARY)
         self.answers = [[("ask_campus", {"question": "A late book costs 5 rupees a day, is that so?"})], "A late book costs 5 rupees a day."]
@@ -337,10 +372,10 @@ class TestTheModel(ModelCase):
         self.add(LIBRARY)
         self.answers = ["5 days late at 5 rupees a day are 25 rupees.", "A late book costs 5 rupees a day."]
         said = self.ask("How much does a late book cost after 7 days?")
-        self.assertEqual((said["llm_provider"], said["response"]), ("local_llm", "A late book costs 5 rupees a day."))
+        self.assertEqual(said["response"], "From Library.txt: “A late book costs 5 rupees a day.” 7 days at 5 rupees each are 35 rupees.")  # the program has worked it out
         self.assertIn("25", self.asked[-1]["messages"][-1]["content"])
         self.answers = ["It costs 25 rupees.", "It costs 25 rupees."]
-        self.assertNotEqual(self.ask("How much does a late book cost after 7 days?")["llm_provider"], "local_llm")
+        self.assertNotIn("25", self.ask("How much does a late book cost after 7 days?")["response"])
         self.assertEqual(self.answers, [])
 
     def test_it_may_multiply_when_everybody_can_see_what(self) -> None:
@@ -352,7 +387,7 @@ class TestTheModel(ModelCase):
         self.assertEqual(self.ask(question)["response"], "That is 35 rupees.")
         for wrong in ("That is 45 rupees.", "5 rupees a day for 7 days, that is 45 rupees.", "7 rupees a day.", "7 rupees a day, from 9:00 on 1 desk."):
             self.answers = [wrong, wrong]
-            self.assertNotEqual(self.ask(question)["llm_provider"], "local_llm", wrong)
+            self.assertTrue(self.ask(question)["response"].endswith("7 days at 5 rupees each are 35 rupees."), wrong)
 
     def test_a_document_that_it_did_not_look_at_is_shown_to_it(self) -> None:
         self.add(LIBRARY)

@@ -325,6 +325,7 @@ class TestModel(TaskCase):
 
     def test_a_model_that_fails_or_talks_nonsense(self) -> None:
         self.assertEqual(self.ask(LocalModelError("down"), {"task": "REPORT"})["status"], "QUEUED")
+        self.assertEqual(self.ask({"REPORT": "How well do we use our rooms?"})["status"], "QUEUED")  # the name around it, as larger models write it
         self.assertEqual(self.ask(LocalModelError("down"), LocalModelError("down"))["status"], "FAILED")
         self.assertIn("I can do these", self.ask("{not json", "[]")["why"])
 
