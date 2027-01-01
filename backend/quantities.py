@@ -166,6 +166,23 @@ def attempts(question: str, sources: Sequence[str]) -> List[str]:
 _PETS = re.compile(r"\b(?:cats?|dogs?|rabbits?|hamsters?|birds?|parrots?|guinea\s+pigs?|turtles?)\b", re.I)
 
 
+def one_more(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I have eight books at home. May I take three more?", when nobody has more than ten."""
+    text = in_digits(question)
+    have = re.search(r"\b(?:have|got|borrowed|booked|sent|took|taken)\b[^.?!]{0,20}?\b(\d{1,3})\s+(?:[a-z]+\s+)?([a-z]{3,}?)s?\b", text, re.I)
+    more = re.search(r"\b(\d{1,3}|another|one)\s+(?:more|other|further|additional)\b|\b(another)\b", text, re.I)
+    if not have or not more:
+        return []
+    new = int(more[1]) if (more[1] or "").isdigit() else 1
+    noun = have[2].lower()
+    for s in sources:
+        limit = re.search(rf"\b(\d{{1,3}})\s+(?:[a-z]+\s+)?{re.escape(noun)}s?\b", in_digits(s), re.I)
+        if limit and re.search(r"\b(?:at\s+(?:a|the\s+same)\s+time|at\s+once|at\s+most|up\s+to|no\s+more\s+than|nobody|maximum|may\s+have|can\s+have|may\s+borrow|can\s+borrow)\b", s, re.I):
+            both, most = int(have[1]) + new, int(limit[1])
+            return [f"{have[1]} and {new} are {both}, and {both} is {'more' if both > most else 'not more'} than {most} {noun}s, so that is {'over' if both > most else 'within'} the limit."]
+    return []
+
+
 def counted(question: str, sources: Sequence[str]) -> List[str]:
     """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
     many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
@@ -582,9 +599,10 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         price = next((int(m[1]) for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:for|per|a|each)\s+(?:(?:each|every|a|the\s+whole)\s+)?(?:team|group|table|room|car|boat|court|hall|flat|class|family)\b", digits(s), re.I))), None)
         if len(heads) == 1 and price:
             return [f"{price} rupees shared by {heads[0]} is {price / heads[0]:g} rupees each."]
-    if several := _of_each(in_digits(question), sources) or _basket(question, sources):
-        return several
     nights = re.search(r"\b(\d{1,2})\s+nights\b", in_digits(question), re.I)
+    by_night = re.search(r"\b(?:with|including|and|plus)\s+(?:breakfast|dinner|lunch)\b", question, re.I) and nights and int(nights[1]) > 1 and any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", s, re.I) for s in sources)
+    if not by_night and (several := _of_each(in_digits(question), sources) or _basket(question, sources)):
+        return several
     if nights and int(nights[1]) > 1:  # "the trip costs 3,200 rupees, a tent 150 rupees a night"
         for s in sources:
             text = digits(s)
@@ -605,7 +623,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     cheap = price * (100 - int(less[2])) / 100
                     said = [f"{nth - 1} nights at {price} rupees are {(nth - 1) * price} rupees, {n - nth + 1} nights with {less[2]} percent off at {cheap:g} rupees are {(n - nth + 1) * cheap:g} rupees, together {(nth - 1) * price + (n - nth + 1) * cheap:g} rupees."]
                     break
-            return _with_breakfast(question, n, said[0], text)
+            return _with_breakfast(question, n, said[0], " ".join([text, *(digits(s) for s in sources if digits(s) != text and re.search(r"\bbreakfast\b|\bdinner\b|\blunch\b", s, re.I))]))
     if mixed := _students_and_others(question, sources) or _basket(question, sources):
         return mixed
     for n, unit in asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
@@ -794,7 +812,7 @@ def _with_breakfast(question: str, nights: int, said: str, text: str) -> List[st
     room = re.search(r"(\d+) rupees\.$", said)
     if not extra or not room or not re.search(rf"\b(?:with|including|and|plus)\s+{extra[1]}\b", question, re.I):
         return [said]
-    heads = next((int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:people|persons|adults|guests|of\s+us)\b", in_digits(question))), 0) or (2 if re.search(r"\bparents\b|\bdouble\b", question, re.I) else 1 if re.search(r"\bsingle\b|\balone\b", question, re.I) else 0)
+    heads = next((int(n) for n in re.findall(r"\b(\d{1,2})\s+(?:people|persons|adults|guests|of\s+us)\b", in_digits(question))), 0) or (2 if re.search(r"\bparents\b|\bdouble\b|\bboth\s+of\s+us\b|\b2\s+of\s+us\b", question, re.I) else 1 if re.search(r"\bsingle\b|\balone\b", question, re.I) else 0)
     if not heads:
         return [said]
     more = nights * heads * int(extra[2])

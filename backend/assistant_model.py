@@ -26,7 +26,7 @@ from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
-from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
+from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from backend.worked_times import at_the_end, worked_times
 
 if TYPE_CHECKING:
@@ -259,6 +259,7 @@ _APART = re.compile(r"\b(?:less|more|cheaper|dearer|expensive|differences?|diffe
 _LEFT = re.compile(r"\b(?:left|remaining|remains|remainder|balance|rest|refund(?:ed)?|(?:get|gets|given|paid)\s+back|minus|after\s+deducting|übrig|restbetrag|zurück|reste|rembours\w*|queda|resto|devuelv\w*|devolución|baki|bacha|wapas)\b|बाकी|शेष|वापस|उर्वरित|परत|બાકી|પાછ|மீதி|திரும்ப|বাকি|ফেরত", re.I)
 _ABOUT_ME = re.compile(r"\b(?:i|i'm|i've|we|my|our|me|us|ago)\b", re.I)
 _AND = re.compile(r"\b(?:and|plus|und|et|y|aur)\b|और|आणि|અને|மற்றும்|এবং|আর", re.I)
+_PARTS = {"third": 3, "quarter": 4, "fifth": 5, "tenth": 10}
 _HOURS_AND_MINUTES = re.compile(r"\b(\d{1,2})\s*(?:hours?|h)\s+(?:and\s+)?(\d{1,2})\s*min", re.I)
 _CLOCK_TIME = re.compile(r"(?<![\d:.])([01]?\d|2[0-4])[:.]([0-5]\d)(?!\d|[:.]\d|%)")
 
@@ -360,7 +361,7 @@ def ask_model(
             own = worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
             by_the_clock = worked_times(in_english or question, now, sentences) or at_the_end(in_english or question, [p.text for p in found])
-            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             in_time[:] = [size for size in sizes if "still between" in size]
@@ -474,6 +475,9 @@ def ask_model(
             for whole, unit in quantities(text):
                 if unit == "rupee" and whole in looked_up:
                     given = given.union(*(numbers_in(f"{worth:g}") | numbers_in(f"{worth:.2f}") for share in percents for worth in (int(whole) * share / 100, int(whole) * (100 - share) / 100)))
+        for part, of_all in _PARTS.items():  # "groups of 20 and more get a fifth off": 72 of 90
+            if re.search(rf"\b(?:one|an?)[ -]{part}\b", sources_said, re.I):
+                given = given.union(*(numbers_in(f"{worth:g}") for whole, unit in quantities(text) if unit == "rupee" and whole in looked_up and whole.isdigit() for worth in (int(whole) / of_all, int(whole) * (of_all - 1) / of_all)))
         if told:
             given = given | {n for n, unit in quantities(text) if (n, unit) in told}
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
@@ -721,9 +725,14 @@ def ask_model(
     if not done.tools or not fit(done.text):
         # What it said cannot be used. The sentence that is surely about the question can, word for word.
         source = next((name for close, sentence in near[:1] if close >= SURELY_CLOSE for name, text in sources.items() if _bare(sentence.split(": ", 1)[-1]) in _bare(text)), "")
+        sentence = near[0][1].split(": ", 1)[-1] if near else ""
+        if source and (used := [name for name, text in sources.items() if _used(done.text, text)]) and source not in used:  # what it said came from another document: then the sentence of that one
+            theirs = set(words(f"{question} {in_english} {done.text}"))
+            shared, other = max(((len(theirs & set(words(s))), s) for s in re.split(r"(?<=[.!?])\s+", sources[used[0]])), default=(0, ""))
+            source, sentence = (used[0], other.strip()) if shared >= 3 else ("", "")
         if not source or done.suggestion:
             return None
-        done.text, done.sources = f"From {source}: “{near[0][1].split(': ', 1)[-1]}”", [source]
+        done.text, done.sources = f"From {source}: “{sentence}”", [source]
         return done
     done.sources = [s for s, text in sources.items() if _used(done.text, text)][:3] or list(sources)[:1]
     return done

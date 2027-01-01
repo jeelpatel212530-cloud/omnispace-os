@@ -17,7 +17,7 @@ from backend.knowledge import best_sentences, for_readers
 from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.price_list import given_back
-from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, part_needed, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
+from backend.quantities import attempts, compared, counted, dates_compared, days_ahead, days_compared, full_marks, how_long, last_of_them, made_of, next_ones, one_more, part_needed, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from tests.campus_case import COLLEGE
 from tests.test_knowledge import ModelCase
 
@@ -861,6 +861,16 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         studio = ["The first hour costs 400 rupees and every further hour 250 rupees; a technician costs 180 rupees an hour more."]
         self.assertEqual(worked_out("What do three hours in the studio cost?", studio), ["3 hours cost 400 + 2 times 250 = 900 rupees."])
         self.assertEqual(worked_out("What do two hours with a technician cost?", studio), ["2 hours cost 400 + 1 times 250 + 2 times 180 = 1010 rupees."])
+
+    def test_some_more_of_what_one_has(self) -> None:
+        books = ["You may have ten books and two charts at a time."]
+        self.assertEqual(one_more("I have eight books at home. May I take three more?", books), ["8 and 3 are 11, and 11 is more than 10 books, so that is over the limit."])
+        self.assertEqual(one_more("I have one chart. Can I borrow another one?", books), ["1 and 1 are 2, and 2 is not more than 2 charts, so that is within the limit."])
+        self.assertEqual(one_more("How many books may I have?", books), [])
+
+    def test_breakfast_for_both(self) -> None:
+        rooms = ["A single room costs 550 rupees a night and a double room 820 rupees.", "Breakfast is 95 rupees for each person."]
+        self.assertIn("together 2020 rupees", worked_out("What does a double room cost for two nights with breakfast for both of us?", rooms)[0])
 
     def test_the_price_of_the_thing_that_is_named(self) -> None:
         loans = ["A violin costs 340 rupees a month, a cello 520 rupees and a flute 210 rupees."]
