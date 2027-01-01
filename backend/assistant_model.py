@@ -25,6 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
+from backend.over_time import by_time
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows
@@ -369,7 +370,7 @@ def ask_model(
                 near[:] = sorted(((close, sentence) for sentence, close in both.items()), key=lambda n: -n[0])[:2]
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             passages = [f"{re.sub(r'[.][a-z]{2,4}$', '', p.source)}. {p.text}" for p in found]
-            own = put_together(in_english or question, passages) or worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
+            own = by_time(in_english or question, passages, lambda q: put_together(q, passages) or worked_out(q, sentences) or from_the_list(q, sentences))
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
             by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found])
             left = what_is_left(in_english or question, int(re.findall(r"20\d\d", now)[0]), passages)

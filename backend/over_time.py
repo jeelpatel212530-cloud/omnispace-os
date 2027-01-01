@@ -1,0 +1,87 @@
+"""
+Prices that go by time and have a rule of their own: the first hour is free, a late fee has a highest amount, a fee for a month or half a year is asked for a
+whole year. Each says how it was worked out.
+"""
+
+import re
+from typing import Callable, List, Optional, Sequence, Tuple
+
+from backend.quantities import digits, in_digits
+
+_SENTENCES = re.compile(r"(?<=[.!?;])\s+")
+_COSTS = re.compile(r"\b(?:costs?|pay|price|how\s+much|charged?|owe|fee)\b", re.I)
+_MONTHS = {"month": 1, "half a year": 6, "half year": 6, "six months": 6, "6 months": 6, "semester": 6, "year": 12}
+
+
+def capped(lines: Sequence[str], passages: Sequence[str]) -> List[str]:
+    """ "50 days at 3 rupees each are 150 rupees", when it is "3 rupees a day, but never more than 90 rupees"."""
+    done = []
+    for line in lines:
+        sum_ = re.fullmatch(r"(.*\bat (\d+) rupees(?: each)? (?:are|is) )(\d+) rupees\.", line)
+        most = {int(n) for p in passages for s in _SENTENCES.split(digits(p)) if sum_ and re.search(rf"\b{sum_[2]}\s*rupees\b", s)
+                for n in re.findall(r"\b(?:(?:never|not|no)\s+more\s+than|at\s+most|up\s+to(?:\s+a\s+maximum\s+of)?|a\s+maximum\s+of|maximum)\s+(\d+)\s*rupees\b", s, re.I)}
+        done.append(f"{sum_[1]}{sum_[3]} rupees, but it is never more than {min(most)} rupees, so {min(most)} rupees." if sum_ and len(most) == 1 and int(sum_[3]) > min(most) else line)
+    return done
+
+
+def _free_at_first(question: str, passages: Sequence[str]) -> Optional[Tuple[int, int, str]]:
+    asked = re.search(r"\b(?:\d+|an?)\s+(hour|day|week|month|page|night)s?\b", in_digits(question), re.I)
+    if not asked:
+        return None
+    unit = asked[1].lower()
+    for p in passages:
+        text = in_digits(digits(p))
+        free = re.search(rf"\bfirst\s+(?:(\d+)\s+)?{unit}s?\s+(?:is|are)\s+free\b[^.]*?\b(?:further|more|additional|other|extra|following|next|after\s+that|then)\b[^.\d]*?(\d+)\s*rupees", text, re.I)
+        if free:
+            return int(free[1] or 1), int(free[2]), unit
+    return None
+
+
+def first_free(question: str, passages: Sequence[str]) -> Optional[List[str]]:
+    """ "What do I pay for three hours?", when the first is free and every further one costs 45 rupees. None: there is no such rule. Nothing: more is asked than this rule says."""
+    rule = _free_at_first(question, passages)
+    if not rule or not _COSTS.search(question):
+        return None
+    free, each, unit = rule
+    n = [int(x) for x in re.findall(rf"\b(\d+)\s+{unit}s?\b", in_digits(question), re.I)] or [1]
+    if len(n) != 1 or re.search(r"\b(?:late|after|lost|broken|altogether|plus|and|with|deposit|damaged)\b", question, re.I):
+        return []
+    left = n[0] - free
+    return [f"{'The first ' + unit + ' is' if free == 1 else f'The first {free} {unit}s are'} free, so it costs nothing."] if left <= 0 else [f"{'1 ' + unit + ' is' if free == 1 else f'{free} {unit}s are'} free, and {left} at {each} rupees {'is' if left == 1 else 'are'} {left * each} rupees."]
+
+
+def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What does a locker cost for a whole year?", when it is 60 rupees a month."""
+    text = in_digits(question).lower()
+    asked = re.search(r"\b(?:for\s+)?(?:(?:a|the|one|1)\s+)?(whole|full|entire)\s+(year|semester)\b|\b(?:for|in)\s+(?:(\d{1,2})\s+months|(half\s+a\s+year)|(?:a|one|1)\s+(year))\b", text)
+    if not asked or not _COSTS.search(question):
+        return []
+    wanted = int(asked[3]) if asked[3] else 6 if asked[4] else _MONTHS[asked[2] or asked[5]]
+    things = {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", text)} - {"what", "does", "cost", "whole", "year", "month", "full", "entire", "price", "much", "semest", "half", "first", "with", "have"}
+    for p in passages:
+        found = set()
+        sentences = _SENTENCES.split(digits(p))
+        for s in sentences:
+            there = things & {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", s.lower())} or (len(sentences) < 15 and re.search(r"\bfee\b", s, re.I) and things & {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", sentences[0].lower())})
+            for part in re.split(r",\s*|;\s*|\band\b", s) if there else []:
+                for price, spans in re.findall(r"\b(\d+)\s*rupees\s+(?:a|per|each|every|for\s+(?:a|one|each|every)?)\s*(month|half\s+a\s+year|half\s+year|semester|year|6\s+months|six\s+months)\b", part, re.I):
+                    found.add((int(price), _MONTHS[re.sub(r"\s+", " ", spans.lower())]))
+        if len(found) != 1:
+            continue
+        (price, span), = found
+        if wanted <= span or wanted % span:
+            return []
+        times = wanted // span
+        half = re.search(r"\b(first-year\s+students|students|members|children)\s+(?:pay|get\s+it\s+for)\s+half\b", digits(p), re.I)
+        theirs = bool(half) and bool(re.search({"f": r"\bfirst[\s-]+year\b", "s": r"\bstudents?\b|\bstudy\b", "m": r"\bmembers?\b", "c": r"\bchild\w*\b"}[half[1][0].lower()], question, re.I))  # type: ignore[index]
+        one = price / 2 if theirs else price
+        return [f"{f'Half of {price} rupees is {one:g} rupees, and ' if theirs else ''}{f'{times} months at {one:g} rupees each are' if span == 1 else f'{times} times {one:g} rupees is'} {times * one:g} rupees."]
+    return []
+
+
+def by_time(question: str, passages: Sequence[str], others: Callable[[str], List[str]]) -> List[str]:
+    """These rules first, and `others` where they have nothing to say."""
+    free = first_free(question, passages)
+    if free is not None:
+        return free
+    return capped(for_a_longer_time(question, passages) or others(question), passages)
