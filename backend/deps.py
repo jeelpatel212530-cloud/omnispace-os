@@ -111,6 +111,7 @@ from backend.stage6_hardening import (
     build_cors_origins,
 )
 from backend.storage_connectors import StorageAndOrgProvisioningEngine
+from backend.teachers import Teachers
 from backend.tenant_vault import TenantVaultEngine
 from backend.vertical_blueprints import VerticalBlueprintEngine
 from backend.voice_assistant import VoiceRecognitionEngine
@@ -357,6 +358,8 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
     return lambda ev: named(ev) or booked_by(ev)
 
 
+teachers = Teachers(store, governance_engine.members, attendance.teachers, booked_by)
+data_sources.same_names = teachers.overview
 knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
 copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
@@ -572,7 +575,7 @@ PLATFORM_MAY_CHANGE = (
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
 PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server
-PLATFORM_NEVER_SEES = "/api/v1/attendance/"  # names and attendance of students and staff, whatever an institution allows
+PLATFORM_NEVER_SEES = ("/api/v1/attendance/", "/api/v1/scheduler/teachers")  # names and attendance of students and staff, whatever an institution allows
 
 
 def platform_gate(

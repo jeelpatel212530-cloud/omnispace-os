@@ -348,8 +348,11 @@ details[open] > summary { margin-bottom: 6px; }
 .day-hours { position: relative; height: 20px; margin-left: 74px; font-size: 0.75rem; color: var(--muted); }
 .day-hours span { position: absolute; }
 .day-room { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; border-top: 1px solid #1e2d4d; }
-.day-room ol { position: relative; height: calc(var(--lines, 1) * 44px); margin: 0; padding: 0; list-style: none; }
-.day-room li { z-index: 1; position: absolute; top: calc(var(--line, 0) * 44px + 2px); height: 40px; padding-right: 2px; }
+.day-room ol { position: relative; height: calc(var(--lines, 1) * var(--high, 44px)); margin: 0; padding: 0; list-style: none; }
+.day-room li { z-index: 1; position: absolute; top: calc(var(--line, 0) * var(--high, 44px) + 2px); height: calc(var(--high, 44px) - 4px); padding-right: 2px; }
+.day.has-teachers { --high: 60px; }
+.class .teacher { color: #c9bdf5; }
+.short-name { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; align-items: center; }
 .day-room li.muted { left: 0; top: 12px; height: auto; font-size: 0.8rem; }
 .day.has-now .day-room ol::before { content: ""; position: absolute; left: var(--now); top: 0; bottom: 0; border-left: 2px solid #fca5a5; }
 .class { display: grid; align-content: center; width: 100%; height: 100%; padding: 2px 7px; overflow: hidden; background: #2e2358; color: #ece6ff; border: 1px solid #6d4fd0; border-radius: 6px; font: inherit; font-size: 0.78rem; line-height: 1.25; text-align: left; cursor: pointer; }
@@ -670,7 +673,8 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
   .day.has-now .day-room ol::before { display: none; }
   .week { grid-template-columns: minmax(0, 1fr); }
   .class { grid-template-columns: 92px minmax(0, 1fr); align-items: center; font-size: 0.88rem; padding: 5px 10px; }
-  .class > span:not(:only-child) { order: -1; }
+  .class > span:not(:only-child, .teacher) { order: -1; }
+  .class > .teacher { grid-column: 2; }
   .day-room { padding: 4px 0; }
 }
 @media (max-width: 600px) {

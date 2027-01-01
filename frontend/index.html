@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=e0b8b8738626" />
-  <link rel="stylesheet" href="/static/styles.css?v=e0b8b8738626" />
+  <link rel="stylesheet" href="/static/building_play.css?v=dd1ab1c9fcdd" />
+  <link rel="stylesheet" href="/static/styles.css?v=dd1ab1c9fcdd" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -197,6 +197,7 @@
           <button type="button" class="btn" data-act="daysOff" data-may="daysOff">Days without classes</button>
         </div>
         <h3 id="ttTitle" aria-live="polite"></h3>
+        <div id="sameNames"></div>
         <div id="timetable"></div>
         <div class="inline-actions"><button type="button" class="btn" data-act="exportIcs">Save the timetable as a calendar file</button></div>
       </div>
@@ -271,7 +272,7 @@
             <p class="muted">A weekly timetable as CSV. Names, email addresses and phone numbers in it are left out.</p>
             <form id="csvForm" class="form-grid">
               <label class="full">CSV file <input id="csvFile" type="file" accept=".csv,text/csv" /></label>
-              <label class="full">Or paste it here <textarea name="csv_text" rows="5" class="code-area" required placeholder="course_code,room_code,day,start_time,end_time,expected_headcount"></textarea></label>
+              <label class="full">Or paste it here <textarea name="csv_text" rows="5" class="code-area" required placeholder="course_code,room_code,day,start_time,end_time,expected_headcount,teacher"></textarea></label>
               <label>First day of the term <input name="first_day" type="date" required /></label>
               <label>Last day of the term <input name="last_day" type="date" required /></label>
               <div class="inline-actions full"><button type="submit" class="btn primary">Look at it first</button>
@@ -1117,56 +1118,56 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=e0b8b8738626"></script>
-  <script src="/static/ui.js?v=e0b8b8738626"></script>
-  <script src="/static/app.js?v=e0b8b8738626"></script>
-  <script src="/static/rooms.js?v=e0b8b8738626"></script>
-  <script src="/static/qr.js?v=e0b8b8738626"></script>
-  <script src="/static/bookings.js?v=e0b8b8738626"></script>
-  <script src="/static/agent.js?v=e0b8b8738626"></script>
-  <script src="/static/allocation.js?v=e0b8b8738626"></script>
-  <script src="/static/exams.js?v=e0b8b8738626"></script>
-  <script src="/static/sources.js?v=e0b8b8738626"></script>
+  <script src="/static/roles.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/ui.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/app.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/rooms.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/qr.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/bookings.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/agent.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/allocation.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/exams.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/sources.js?v=dd1ab1c9fcdd"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=e0b8b8738626"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=e0b8b8738626"></script>
-  <script src="/static/plan_view.js?v=e0b8b8738626"></script>
-  <script src="/static/places.js?v=e0b8b8738626"></script>
-  <script src="/static/buildings.js?v=e0b8b8738626"></script>
-  <script src="/static/building_plans.js?v=e0b8b8738626"></script>
-  <script src="/static/way.js?v=e0b8b8738626"></script>
-  <script src="/static/foresight.js?v=e0b8b8738626"></script>
-  <script src="/static/tasks.js?v=e0b8b8738626"></script>
-  <script src="/static/parts.js?v=e0b8b8738626"></script>
-  <script src="/static/festive.js?v=e0b8b8738626"></script>
-  <script src="/static/festive_edit.js?v=e0b8b8738626"></script>
-  <script src="/static/year.js?v=e0b8b8738626"></script>
-  <script src="/static/attendance.js?v=e0b8b8738626"></script>
-  <script src="/static/repairs.js?v=e0b8b8738626"></script>
-  <script src="/static/visitors.js?v=e0b8b8738626"></script>
-  <script src="/static/assistant.js?v=e0b8b8738626"></script>
-  <script src="/static/computers.js?v=e0b8b8738626"></script>
-  <script src="/static/branches.js?v=e0b8b8738626"></script>
-  <script src="/static/institution.js?v=e0b8b8738626"></script>
-  <script src="/static/people.js?v=e0b8b8738626"></script>
-  <script src="/static/platform.js?v=e0b8b8738626"></script>
-  <script src="/static/platform_access.js?v=e0b8b8738626"></script>
-  <script src="/static/advanced.js?v=e0b8b8738626"></script>
-  <script src="/static/workspace_spatial.js?v=e0b8b8738626"></script>
-  <script src="/static/vertical_and_upgrades.js?v=e0b8b8738626"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/plan_view.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/places.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/buildings.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/building_plans.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/way.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/foresight.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/tasks.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/parts.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/festive.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/festive_edit.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/year.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/attendance.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/repairs.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/visitors.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/assistant.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/computers.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/branches.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/institution.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/people.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/platform.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/platform_access.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/advanced.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/workspace_spatial.js?v=dd1ab1c9fcdd"></script>
+  <script src="/static/vertical_and_upgrades.js?v=dd1ab1c9fcdd"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=e0b8b8738626"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=e0b8b8738626"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=dd1ab1c9fcdd"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=dd1ab1c9fcdd"></script>
 </body>
 </html>

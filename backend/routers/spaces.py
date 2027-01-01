@@ -46,6 +46,7 @@ from backend.deps import (
     spatial_ai_engine,
     storage_engine,
     store,
+    teachers,
     tenant_vault,
     triage_engine,
     vertical_engine,
@@ -581,10 +582,18 @@ class VerticalProfileUpdateReq(Body):
 # ------------------------------------------------------------------
 # Unified State Snapshot & Phase 1-6 Space / Ops Endpoints
 # ------------------------------------------------------------------
-def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetime, me: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Part of the timetable. Students do not see the email address of whoever made a booking, except their own."""
+def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetime, request: Optional[Request]) -> List[Dict[str, Any]]:
+    """
+    Part of the timetable. Students do not see the email address of whoever made a booking, except their own. Visitors from another
+    branch of the organisation see the classes, but no name of a person.
+    """
+    me, visiting = _session_email(request), bool(request and (_current_session(request) or {}).get("visiting"))
     classes = store.classes_between(tenant_id, start, end)
+    if not visiting:
+        teachers.show(tenant_id, classes, viewer_role, me)
     for ev in classes:
+        if visiting:
+            ev["teachers"] = []
         ev["title"] = class_title(ev)
         if viewer_role not in STAFF_ROLES and ev["title"] == "Booked":
             ev["course_or_dept_code"] = "Booked"
@@ -623,7 +632,7 @@ def get_state(tenant_id: str = Query("horizon-univ"), classes: bool = Query(True
             "zones": store.list_by_tenant(store.zones, tenant_id),
             "spaces": store.get_enriched_spaces(tenant_id),
             # From yesterday to two weeks from now. Any other days: /api/v1/scheduler/classes
-            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), _session_email(request)) if classes else [],
+            "schedules": _classes_for(tenant_id, viewer_role, utc_now() - timedelta(days=1), utc_now() + timedelta(days=14), request) if classes else [],
             "assets": store.list_by_tenant(store.assets, tenant_id),
             "work_orders": [repair_shown(w) for w in store.list_by_tenant(store.work_orders, tenant_id)],
             "predictive_alerts": asset_wo_engine.alerts(tenant_id),
@@ -781,7 +790,7 @@ def get_classes(
             raise ValueError("Choose an end after the start, and at most 100 days.")
         me = _session_email(request)
         return {"classes": [
-            ev for ev in _classes_for(tenant_id, role, start, end, me)
+            ev for ev in _classes_for(tenant_id, role, start, end, request)
             if space_id in (None, ev["space_id"]) and (not mine or ev.get("created_by") == me)
         ]}
     except Exception as exc:
@@ -822,6 +831,32 @@ def remove_days_off(day_id: str, request: Request, tenant_id: str = Query(...)) 
         done = days_off.remove(tenant_id, role, day_id)
         festive.forget_entry(tenant_id, day_id)  # an animation that followed it
         return done
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class ShortNamesReq(Body):
+    tenant_id: str
+    role: str = ""
+    key: str = Field(max_length=120)
+    short: Dict[str, str] = Field(max_length=500)
+
+
+@router.get("/api/v1/scheduler/teachers")
+def same_names(request: Request, tenant_id: str = Query(...)) -> Dict[str, Any]:
+    """Names in the timetable that may belong to two teachers, for the admin and whoever looks after the timetable."""
+    try:
+        _authorize(request, tenant_id, OPS_ROLES)
+        return teachers.overview(tenant_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post("/api/v1/scheduler/teachers")
+def give_short_names(req: ShortNamesReq, request: Request) -> Dict[str, Any]:
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return teachers.save(tenant_id, role, req.key, req.short)
     except Exception as exc:
         _handle_err(exc)
 

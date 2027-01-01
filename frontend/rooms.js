@@ -320,6 +320,7 @@
     GATEPASS_SCANNED: (p) => `A visitor was checked ${p.action === "CHECK_IN" ? "in" : "out"}`,
     CALENDAR_ICS_SYNC: (p) => `A calendar file was imported (${plural(p.imported, "new class", "new classes")})`,
     TIMETABLE_CSV_IMPORTED: (p) => `A timetable was imported (${plural(p.added, "class", "classes")})`,
+    TEACHER_NAMES_CHANGED: () => "Short names of teachers were changed",
     DAYS_OFF_CHANGED: (p) => `${p.name}: ${p.added ? "no classes" : "classes take place again"}, ${dayName(p.first_day)}${p.last_day === p.first_day ? "" : ` to ${dayName(p.last_day)}`}`,
     BUILDING_CHANGED: (p) => `${p.building} was changed`,
     BUILDING_DELETED: (p) => `${p.building} was deleted`,

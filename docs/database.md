@@ -33,7 +33,7 @@ flowchart LR
 
 ## Collections in `omnispace_records`
 
-61 collections. A new one needs no migration.
+62 collections. A new one needs no migration.
 
 | Collection | Where to read more |
 |---|---|
@@ -78,6 +78,7 @@ flowchart LR
 | `tasks` | backend/supervisor.py |
 | `looks` | backend/institution_parts.py |
 | `year_events` | backend/year.py |
+| `teacher_names` | backend/teachers.py |
 | `festive` | backend/festive.py: which animations run when. The platform's own row is for the sign-in page |
 | `festive_own` | with their small pictures |
 | `foresight` | backend/foresight.py |

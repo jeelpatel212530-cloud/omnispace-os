@@ -58,11 +58,60 @@
     if (mine !== asked) return; // somebody chose something else in the meantime
     classes = answer.classes.filter((c) => c.status !== "CANCELLED" && (view.name === "mine" || !view.building || roomById(c.space_id)?.building_id === view.building));
     fill("timetable", view.name === "mine" ? myList() : view.span === "week" ? week(from) : day(from));
+    lookForSameNames();
   }
 
-  const label = (c) => `${c.title}, ${span(c.start_time, c.end_time)}, room ${roomById(c.space_id)?.code || "removed"}`;
+  // ---- two teachers with the same name ----------------------------------------------
+  let names = { same: [], to_do: 0, others: [] };
+  let namesAreOf = null; // the state they were asked for with: asked again only after something has changed
+  async function lookForSameNames() {
+    if (!may("daysOff")) return fill("sameNames", "");
+    if (namesAreOf !== state.data) {
+      const now = namesAreOf = state.data;
+      const found = await api(withRole(`/api/v1/scheduler/teachers?tenant_id=${here()}`)).catch(() => null);
+      if (namesAreOf !== now) return undefined;
+      if (found) names = found;
+      else namesAreOf = null;
+    }
+    return drawSameNames();
+  }
+  function drawSameNames() {
+    const open = names.same.filter((s) => !s.done);
+    fill("sameNames", open.length ? `<div class="notice" role="status"><strong>${open.length === 1 ? `${esc(open[0].name)} may be two teachers with the same name.` : `${open.length} names may each belong to two teachers: ${esc(open.slice(0, 4).map((s) => s.name).join(", "))}${open.length > 4 ? " and others" : ""}.`}</strong>
+        Please give each teacher a short name of their own, so that everybody can tell them apart. <button type="button" class="btn small" data-act="shortNames">Give short names</button></div>`
+      : names.same.length || names.others.length ? '<p class="muted"><button type="button" class="link" data-act="shortNames">Short names for teachers with the same name</button></p>' : "");
+  }
+  const WHY = { ACCOUNTS: "Two people have joined with this name.", SAME_TIME: "This name has two different classes at the same time.", TOLD: "You have said that these are several teachers." };
+  actions.shortNames = ({ key }) => {
+    const all = [...names.same, ...names.others];
+    const one = all.find((s) => s.key === key) || all[0];
+    if (!one) return;
+    const choice = (list, title) => (list.length ? `<optgroup label="${title}">${list.map((s) => `<option value="${esc(s.key)}" ${s === one ? "selected" : ""}>${esc(s.name)}${s.done ? ", done" : ""}</option>`).join("")}</optgroup>` : "");
+    const dialog = openDialog(`<h2>Short names for teachers</h2>
+      <label>Name <select id="sameName">${choice(names.same, "May be two teachers")}${choice(names.others, "Other names in the timetable")}</select></label>
+      <p>${one.why ? `${WHY[one.why]} ` : ""}Type a short name for each teacher, for example with their department. The timetable then shows it in place of the name.</p>
+      <p class="muted">Is it the same person on several lines? Give those lines the same short name.</p>
+      <form id="shortNameForm"><ul class="rows">${one.lines.map((l, n) => `<li><label class="short-name"><span><strong>${esc(l.what)}</strong>${l.when ? ` <span class="muted">first ${esc(l.when)}</span>` : l.account ? ' <span class="muted">account</span>' : ""}</span>
+          <input name="${n}" maxlength="16" value="${esc(l.short)}" autocomplete="off" aria-label="Short name for ${esc(one.name)}, ${esc(l.what)}" /></label></li>`).join("")}</ul>
+        <div class="inline-actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-close>Close</button></div></form>`, "Short names for teachers");
+    $("sameName").addEventListener("change", (e) => { dialog.close(); actions.shortNames({ key: e.target.value }); });
+    onSubmit("shortNameForm", async (f) => {
+      names = await send("POST", "/api/v1/scheduler/teachers", { key: one.key, short: Object.fromEntries(one.lines.map((l, n) => [l.id, f[n]])) });
+      await drawTimetable();
+      drawSameNames();
+      const left = names.same.find((s) => s.key === one.key && !s.done);
+      if (!left) { dialog.close(); toast(`Saved. ${names.to_do ? `${plural(names.to_do, "name")} left.` : "Every teacher can be told apart now."}`); return undefined; }
+      return "Saved. Some lines have no short name yet.";
+    });
+  };
+  const taughtBy = (c) => (c.teachers || []).map((t) => t.short || t.name).join(", ");
+  const taughtByInFull = (c) => (c.teachers || []).map((t) => (t.short ? `${t.name} (${t.short})` : t.name)).join(", ");
+
+  const label = (c) => `${c.title}, ${span(c.start_time, c.end_time)}, room ${roomById(c.space_id)?.code || "removed"}${c.teachers?.length ? `, ${taughtByInFull(c)}` : ""}`;
   const entry = (c, inside, style = "") => `<li ${style ? `data-style="${style}"` : ""}>
     <button type="button" class="class ${c.status === "ACTIVE" ? "" : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
+
+  const who = (c) => (taughtBy(c) ? ` <span class="teacher">${esc(taughtBy(c))}</span>` : "");
 
   /** Classes at the same time in one room would lie on top of each other: each gets the first line that is free. */
   function inLines(list) {
@@ -99,13 +148,13 @@
     for (let m = from; m < to; m += step) hours.push(m);
     const now = campusParts();
     const nowAt = date === now.date ? minutes(new Date()) : -1;
-    return `${why}<div class="day ${nowAt >= from && nowAt <= to ? "has-now" : ""}" data-style="--now:${at(nowAt)}%">
+    return `${why}<div class="day ${classes.some(taughtBy) ? "has-teachers" : ""} ${nowAt >= from && nowAt <= to ? "has-now" : ""}" data-style="--now:${at(nowAt)}%">
       <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span data-style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
       ${shown.map((s) => {
         const own = byRoom.get(s.space_id) || [];
         const { placed, lines } = inLines(own);
         return `<div class="day-room ${own.length ? "" : "is-free"}"><button type="button" class="link" data-act="openRoom" data-id="${esc(s.space_id)}">${esc(s.code)}</button>
-          <ol data-style="--lines:${lines}">${placed.map(([c, line]) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>`,
+          <ol data-style="--lines:${lines}">${placed.map(([c, line]) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>${who(c)}`,
     `--line:${line};left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`)).join("")
             || '<li class="muted">Free all day</li>'}</ol></div>`;
       }).join("")}</div>`;
@@ -117,7 +166,7 @@
       const date = addDays(from, n);
       const own = classes.filter((c) => campusParts(c.start_time).date === date);
       return `<section class="${date === today ? "is-today" : ""}"><h4>${esc(dayName(date, true))}</h4>${dayOff(date) ? `<p class="muted">${esc(dayOff(date))}, no classes</p>` : ""}
-        <ol>${own.map((c) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}`)).join("")
+        <ol>${own.map((c) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}${who(c)}`)).join("")
           || '<li class="muted">Nothing booked</li>'}</ol></section>`;
     }).join("")}</div>`;
   }
@@ -138,6 +187,7 @@
     openDialog(`<h2>${esc(c.title)}</h2>
       <dl class="facts"><dt>When</dt><dd>${esc(when(c.start_time))}–${clock(c.end_time)}</dd>
         <dt>Room</dt><dd>${esc(sp ? `${sp.code}, ${sp.name}, ${sp.building_name}` : "This room was removed")}</dd>
+        ${c.teachers?.length ? `<dt>${c.teachers.length > 1 ? "Teachers" : "Teacher"}</dt><dd>${esc(taughtByInFull(c))}</dd>` : ""}
         ${c.attendee_count ? `<dt>People</dt><dd>${esc(c.attendee_count)}</dd>` : ""}
         ${c.created_by ? `<dt>Booked by</dt><dd>${esc(c.created_by)}</dd>` : ""}
         ${c.priority_weight >= 100 ? "<dt>Important</dt><dd>Exam or board meeting, other classes make room for it</dd>" : ""}
@@ -377,7 +427,7 @@
   $("csvFile").addEventListener("change", async (e) => { if (e.target.files[0]) $("csvForm").elements.csv_text.value = await readFile(e.target.files[0]); });
   actions.csvExample = () => {
     const [a, b] = [...state.data.spaces, ...state.data.spaces];
-    saveFile(`course_code,room_code,day,start_time,end_time,expected_headcount\nPHY-101,${a.code},Mon/Wed,09:00,10:30,${Math.min(a.capacity, 40)}\nECO-201,${b.code},Friday,14:00,15:00,${Math.min(b.capacity, 25)}\n`, "timetable-example.csv", "text/csv");
+    saveFile(`course_code,room_code,day,start_time,end_time,expected_headcount,teacher\nPHY-101,${a.code},Mon/Wed,09:00,10:30,${Math.min(a.capacity, 40)},Dr. A. Example\nECO-201,${b.code},Friday,14:00,15:00,${Math.min(b.capacity, 25)},Prof. B. Example\n`, "timetable-example.csv", "text/csv");
     return "Saved timetable-example.csv.";
   };
   async function readCsv(f, apply) {
@@ -385,7 +435,7 @@
     const flagged = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => `Line ${a.line}: ${a.detail}`);
     showBox("etlOutput", { html: `<p><strong>${apply ? "Imported." : "This is what would happen:"}</strong> ${plural(r.rows_processed, "line")} read,
       ${plural(r.classes_to_add, "class", "classes")} ${apply ? "added" : "to add"}, ${r.already_there} already there${r.classes_to_change ? ` (${r.classes_to_change} ${apply ? "with corrections" : "to correct"})` : ""}, ${r.classes_to_cancel} ${apply ? "cancelled" : "to cancel"} because they are no longer in the file.${r.on_days_off ? ` ${plural(r.on_days_off, "more is", "more are")} on days without classes.` : ""}</p>
-      ${r.dropped_pii_columns.length ? `<p class="muted">Columns with personal details were left out: ${esc(r.dropped_pii_columns.join(", "))}.</p>` : ""}
+      ${r.dropped_pii_columns.length ? `<p class="muted">Columns with personal details were left out: ${esc(r.dropped_pii_columns.join(", "))}. To show who teaches, call that one column "teacher".</p>` : ""}
       ${r.notes.map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${leftOut(r.to_cancel.map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), apply ? "Cancelled" : "To be cancelled")}${leftOut(flagged(true), "Lines left out")}${leftOut(flagged(false), "Worth a look")}${overlaps(r.overlaps)}
       ${apply ? "" : '<p class="muted">Nothing has been imported yet.</p>'}` });
     $("btnApplyCsv").classList.toggle("hidden", apply || !(r.classes_to_add || r.classes_to_change || r.classes_to_cancel));

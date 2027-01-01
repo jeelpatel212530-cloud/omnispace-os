@@ -450,6 +450,20 @@ class TestAssistant(BranchCase):
         said = self.ask(self.student, "Which rooms are free in London Hall?")["response"]
         self.assertNotIn("there)", said)
 
+    def test_a_visitor_sees_the_classes_but_not_who_teaches(self) -> None:
+        self.add_class("A101", -5, 50, "Waves", teachers=["Dr. Zoya Sentinel"], sync_source="csv_timetable")
+        where = {"tenant_id": COLLEGE, "start_time": self.at(-60).isoformat(), "end_time": self.at(120).isoformat()}
+        own = self.ok(self.call("GET", "/api/v1/scheduler/classes", self.student, **where))["classes"]
+        self.assertEqual([c["teachers"] for c in own if c["course_or_dept_code"] == "Waves"], [[{"name": "Dr. Zoya Sentinel"}]])
+        seen = self.ok(self.call("GET", "/api/v1/scheduler/classes", {**self.head_there, "X-Branch": COLLEGE}, **where))["classes"]
+        self.assertEqual([c["teachers"] for c in seen if c["course_or_dept_code"] == "Waves"], [[]])
+        for method, path in api_routes():
+            if method == "GET" and "/stream" not in path and "/auth/" not in path:
+                res = self.call("GET", fill(path, COLLEGE), {**self.head_there, "X-Branch": COLLEGE}, **where)
+                self.assertNotIn("Sentinel", res.text, path)
+        for prompt in ("What is on in A101?", "Who teaches Waves in A101?"):
+            self.assertNotIn("Sentinel", self.ask(self.head_there, prompt, at=COLLEGE)["response"])
+
     def test_a_visitor_does_not_read_what_staff_typed(self) -> None:
         made = {"tenant_id": self.london, "role": "", "course_code": "Counselling Farida", "min_capacity": 1, "start_time": self.at(-5).isoformat(), "end_time": self.at(50).isoformat()}
         self.ok(self.call("POST", "/api/v1/scheduler/book", self.head_there, made))

@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-376 operations in 60 parts.
+378 operations in 60 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -531,6 +531,8 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `DELETE` | `/api/v1/scheduler/days-off/{day_id}` | Remove Days Off |
 | `DELETE` | `/api/v1/scheduler/events/{event_id}` | Cancel Booking |
 | `GET` | `/api/v1/scheduler/free-rooms` | Find Free Rooms |
+| `GET` | `/api/v1/scheduler/teachers` | Names in the timetable that may belong to two teachers, for the admin and whoever looks after the timetable. |
+| `POST` | `/api/v1/scheduler/teachers` | Give Short Names |
 
 ## Sla
 
