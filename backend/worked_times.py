@@ -118,6 +118,9 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
     for text in passages:
         begins = re.findall(rf"\b(?:at|begins?|starts?|from)\s+{_A_TIME}", text, re.I)
         lasts = _LASTS.findall(in_digits(text))
+        parts = re.findall(r"\b(\d{1,2})\s+(?:parts|papers|rounds|halves|lessons|sessions|sets|acts)\s+of\s+(\d{1,3})\s+minutes\b(?:[^.;]*?\band\s+(?:an?|1)\s+(?:break|pause|interval)\s+of\s+(\d{1,3})\s+minutes)?", in_digits(text), re.I)
+        if not lasts and len(parts) == 1:  # "four parts of 35 minutes each and a break of 15 minutes"
+            lasts = [("0", str(int(parts[0][0]) * int(parts[0][1]) + int(parts[0][2] or 0)), "0")]
         first = re.split(r"[.\n]", text.strip())[0].lower()
         if len(lasts) == 1 and begins and not re.search(rf"\b(?:to|until|till|ends?\s+at)\s+{_A_TIME}", text, re.I) and asked & set(re.findall(r"[a-z]{4,}", first)):
             start, long = 60 * int(begins[0][0]) + int(begins[0][1]), 60 * int(lasts[0][0] or 0) + int(lasts[0][1] or 0) + int(lasts[0][2] or 0)

@@ -63,7 +63,7 @@ CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}
 STILL_IN_TIME = "You said no. But this was worked out and is right: {times} Say your answer once more, and start with yes if that answers the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
-_EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
+_EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty left remain remains remaining deducted altogether together total".split())
 FREE = "No tool said that this is free of charge. If a tool gives a price for exactly this, say it. If not, say that you do not know the price."
 _COSTS_NOTHING = re.compile(r"\b(?:costs?\s+nothing|free\s+of\s+charge|for\s+free|coûte(?:nt)?\s+rien|gratuite?s?|kostenlos\w*|kosten?t?\s+nichts|gratis|cuestan?\s+nada|muft)\b|मुफ़्त|मुफ्त|निःशुल्क|મફત|मोफत|இலவச|বিনামূল্য", re.I)
 _SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:costs?|charges?|fees?)|gratis|kostenlos|gratuit\w*)\b", re.I)
@@ -165,6 +165,7 @@ _ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|h
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
 WORKED_OUT = "This was worked out from the documents and is right: {sums} Your answer has another result. Say your answer once more with this result, in one or two whole sentences."
+TO_THE_END = "Does the question need these numbers put together? Then work it out to the end, show the sum with its numbers, and say the result. If not, say your answer once more."
 TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
 _THOUSANDS = re.compile(r"(?<=\b\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))", re.I)  # "1 900 roupies" is one number
 
@@ -343,6 +344,7 @@ def ask_model(
     sources: Dict[str, str] = {}
     limits: List[str] = []  # what the program compared for the model
     sums: List[str] = []  # and what it worked out
+    left: List[str] = []  # what is missing, left or earned
     results: List[str] = []  # the price that comes out of that
     in_time: List[str] = []  # a time after midnight that is not too late
     reckons_well = bool(getattr(model, "reckons_well", False))
@@ -371,9 +373,9 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             passages = [f"{re.sub(r'[.][a-z]{2,4}$', '', p.source)}. {p.text}" for p in found]
             own = by_time(in_english or question, passages, lambda q: put_together(q, passages) or worked_out(q, sentences) or from_the_list(q, sentences))
-            results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
+            left[:] = what_is_left(in_english or question, int(re.findall(r"20\d\d", now)[0]), passages)
+            results[:] = [n for size in (own or left)[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
             by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found])
-            left = what_is_left(in_english or question, int(re.findall(r"20\d\d", now)[0]), passages)
             sizes = [*by_the_clock, *left, *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
@@ -538,7 +540,7 @@ def ask_model(
     def other_price(text: str) -> bool:
         """The program has worked out what the person pays, and the answer names other prices, neither that one nor one that it is a part of."""
         said = {n for n, unit in quantities(text) if unit == "rupee"}
-        if not results or done.suggestion or not said or _NOTHING.search(text) or not _PRICE.search(in_english or question):
+        if not results or done.suggestion or not said or _NOTHING.search(text) or not (_PRICE.search(in_english or question) or left and re.search(r"\b(?:earn\w*|get|gets|paid)\b", in_english or question, re.I)):
             return False
         prices = [float(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee"]
         return not any(abs(float(n) - float(results[0]) - more) < 0.01 for n in said for more in (0.0, *prices))
@@ -616,6 +618,8 @@ def ask_model(
             money = sorted({int(n) for n, unit in quantities(text) if unit == "rupee" and n.isdigit()})
             if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
                 again = TOGETHER
+        if not again and sources and not done.suggestion and getattr(model, "reckons_well", False) and _only_lists(text, in_english or question):
+            again = TO_THE_END
         if not again and sources and not done.suggestion and _ON_TOP.search(text) and re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b", in_english or question, re.I) and len({n for n, unit in quantities(text) if unit == "rupee"}) == 1:
             again = ON_TOP
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
@@ -824,6 +828,21 @@ _THEN = re.compile(r"[,;]\s*(?:and\s+)?then\b|\band\s+(?:also|then|tell|what|whe
 _WHO_DOES = re.compile(r"\bwho(?:'s|\s+(?:teaches|leads|runs|gives|holds|directs|manages|heads|coaches|trains|organi[sz]es|repairs|cleans|conducts|supervises|looks\s+after|is\s+(?:the|our|in\s+charge|responsible|teaching|leading|running|giving)))\b", re.I)
 _A_ROLE = re.compile(r"\b(?:dr|mr|ms|mrs|prof|professor|teachers?|chef|cook|director|principal|warden|caretaker|staff|team|office|reception\w*|council|committee|nurse|doctor|physician|vet|guard|admin\w*|manager|secretary|librarian|technicians?|instructors?|"
                      r"trainers?|coach|lecturer|assistants?|head|president|dean|captain|company|department|police|volunteers?|members?|she|he|by\s+an?)\b", re.I)
+
+
+def _only_lists(answer: str, question: str) -> bool:
+    """ "You pay 60 rupees per hour, which is 120 rupees for two hours. Shoes cost an additional 35 rupees.": two amounts that nobody has put together. Or a beginning and lengths, when the end was asked for."""
+    if re.search(r"\b(?:total|altogether|together|in\s+all|sum)\b|=", answer, re.I) or _NOTHING.search(answer):
+        return False
+    money = {int(n) for n, unit in quantities(answer) if unit == "rupee" and n.isdigit()}
+    counts = {int(n) for n in numbers_in(in_digits(f"{question} {answer}")) if n.isdigit() and 1 < int(n) < 100}
+    for a in sorted(money, reverse=True):  # 50 rupees a month, when 600 for the year is there too
+        if any(a * n in money for n in counts):
+            money.discard(a)
+    share = bool(re.search(r"\b\d{1,2}\s*(?:percent|%)\s+(?:more|less|off|extra|cheaper)\b", answer, re.I))
+    if re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b|\bearn\w*|\bget\b[^?]*\bfor\b|\bleft\b|\bowe\b", question, re.I):
+        return 2 <= len(money) <= 4 and bool(re.search(r"\b(?:and|with|for|after)\b", question, re.I)) and not any(sum(some) in money for size in (2, 3) for some in combinations(sorted(money), size)) or len(money) == 1 and share
+    return bool(re.search(r"\b(?:over|end|ends|finish\w*|until\s+when|how\s+long)\b", question, re.I)) and len(re.findall(r"\b\d{1,3}[\s-]minute", answer)) >= 1 and len(set(re.findall(r"\b\d{1,2}:\d\d\b", answer))) < 2
 
 
 def _without_a_no_it_cannot_know(answer: str, question: str, sources: Dict[str, str]) -> bool:

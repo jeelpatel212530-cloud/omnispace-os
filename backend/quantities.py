@@ -117,6 +117,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     "20 days is more than 15 days", for a question like "The term began 20 days ago, may I still change?". A small model takes 20 for less than 15 now
     and then. `sources`: sentences, the ones closest to the question first; the first with the same unit counts.
     """
+    question = re.sub(r"\b(?:on|in|for|each|every)\s+(?:one|a\s+single|1)\s+(?:day|evening|week)\b(?=[^.?!]*\b(?:hours?|minutes?)\b|(?<=[a-z]))", " ", question, flags=re.I) if re.search(r"\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:hours?|minutes?)\s+(?:on|in)\s+(?:one|a\s+single|1)\s+(?:day|week|evening)\b", question, re.I) else question  # "6 hours on one day": that is about 6 hours
     said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
     side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None

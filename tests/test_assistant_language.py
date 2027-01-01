@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from backend import deps
+from backend.assistant_model import _only_lists
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
@@ -207,6 +208,22 @@ class TestWithAModel(ModelCase):
         said = "No, there is no swimming pool at the college. There is a library, but no swimming pool is mentioned."
         self.answers = [said] * 4
         self.assertNotIn("there is no swimming pool", self.ask("Is there a swimming pool for students?")["response"])
+
+    def test_a_sum_is_worked_out_to_the_end(self) -> None:
+        """A larger model named the parts and stopped before the last sum; "left" in the question was a word that no source has."""
+        self.add("The ice rink costs 50 rupees an hour for students. Skates are rented for 25 rupees. Helpers earn 80 rupees an hour; lunch for 30 rupees is deducted each day.", "Ice rink.txt")
+        small = deps.copilot_agent.local_model
+        self.use(LocalModel("http://model/v1", "large:12b", "", transport=small._line._transport))
+        whole = "Two hours are 100 rupees and the skates are 25 rupees: 100 + 25 = 125 rupees."
+        self.answers = ["As a student you pay 50 rupees an hour, which is 100 rupees for two hours. Skates cost another 25 rupees.", whole]
+        self.assertEqual(self.ask("What do I pay as a student for two hours on the ice rink with rented skates?")["response"], whole)
+        lists, asks = "You pay 50 rupees an hour, which is 100 rupees for two hours. Skates cost another 25 rupees.", "What do I pay for two hours with rented skates?"
+        self.assertTrue(_only_lists(lists, asks))
+        for said, question in ((lists, "What does an hour cost?"), ("Two hours are 100 rupees and the skates 25, 125 rupees in total.", asks), ("You pay 100 rupees for two hours with skates.", asks)):
+            self.assertFalse(_only_lists(said, question), said)
+        left = "Helpers earn 80 rupees an hour, so 5 hours are 400 rupees. Without the 30 rupees for lunch, 370 rupees remain."
+        self.answers = [left, left, "I do not know that."]
+        self.assertEqual(self.ask("I work 5 hours on one day as a helper at the ice rink. What is left after lunch is deducted?")["response"], left)
 
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""

@@ -8,6 +8,10 @@ NOW = "Monday, 4 January 2027, 10:00"
 
 
 class TestWorkedTimes(unittest.TestCase):
+    def test_parts_and_a_break(self) -> None:
+        exam = "Sign language exam. It starts at 10:15. There are three parts of 40 minutes each and a break of 20 minutes."
+        self.assertEqual(at_the_end("When is the sign language exam over?", [exam]), ["10:15 and 2 hours and 20 minutes are 12:35."])
+
     def test_when_somebody_arrives(self) -> None:
         self.assertEqual(arrival("When am I at the hospital if I take the bus at 12:40?", BUS), ["12:40 and 25 minutes are 13:05."])
         self.assertEqual(arrival("What time do we arrive with the bus at 7:50 pm?", BUS), ["19:50 and 25 minutes are 20:15."])
