@@ -9,7 +9,7 @@ import difflib
 import functools
 import itertools
 import re
-from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -85,12 +85,19 @@ def area(text: str) -> float:
     return float(m[1].replace(",", "."))
 
 
-def labels(seen: Sequence[Seen], kind_of: Callable[[str], str], measured: bool = False) -> List[Label]:
+def labels(seen: Sequence[Seen], kind_of: Callable[[str], str], measured: bool = False, rooms: Sequence[List[Box]] = ()) -> List[Label]:
     """
     The names of rooms: lines with a word for a kind of room, and what belongs to them above and below. `kind_of`: the kind that words speak of, or nothing.
-    `measured`: the plan is full of measures, so a number below a name is a piece of one and no room number.
+    `measured`: the plan is full of measures, so a number below a name is a piece of one and no room number. `rooms`: as far as they are known. What stands in two rooms is never one name.
     """
     lines = [s._replace(text=spelled(s.text)) for s in seen]
+    if rooms:
+        lines = [piece for s in lines for piece in _in_their_rooms(s, rooms, kind_of)]
+    home = {s: next((n for n, room in enumerate(rooms) if _within(s, room)), -1) for s in lines}
+
+    def one_name(a: Seen, b: Seen, high: float = 0.6) -> bool:
+        return (home[a] == home[b] or min(home[a], home[b]) < 0) and _belongs(a, b, high)
+
     often: Dict[str, int] = {}
     for s in lines:
         often[s.text] = often.get(s.text, 0) + 1
@@ -99,7 +106,7 @@ def labels(seen: Sequence[Seen], kind_of: Callable[[str], str], measured: bool =
     numbers = [s for s in upright if re.fullmatch(r"[A-Z]{0,3}[-. ]?\d{2,4}[A-Z]?", s.text) and often[s.text] == 1]
     groups: List[List[Seen]] = []
     for s in sorted(names, key=lambda s: (s.y, s.x)):
-        near = [g for g in groups if any(_belongs(s, o) for o in g)]
+        near = [g for g in groups if any(one_name(s, o) for o in g)]
         joined = [s, *itertools.chain.from_iterable(near)]
         groups = [g for g in groups if not any(g is n for n in near)] + [joined]
     found = []
@@ -114,12 +121,36 @@ def labels(seen: Sequence[Seen], kind_of: Callable[[str], str], measured: bool =
         if len(own) < len(g) and kind_of("\n".join(s.text for s in own)) == kind:
             g = own
         if not re.search(r"\d", "".join(s.text for s in g)):
-            g += [n for n in numbers if any(_belongs(n, o, 0.8) for o in g) and not (measured and n.y > g[0].y)]
+            g += [n for n in numbers if any(one_name(n, o, 0.8) for o in g) and not (measured and n.y > g[0].y)]
         g.sort(key=lambda s: (s.y, s.x))
         x0, y0, x1, y1 = min(s.x - s.w / 2 for s in g), min(s.y - s.h / 2 for s in g), max(s.x + s.w / 2 for s in g), max(s.y + s.h / 2 for s in g)
         below = [s for s in lines if area(s.text) and -0.5 * s.h < s.y - y0 < y1 - y0 + 3 * s.h and abs(s.x - (x0 + x1) / 2) < (x1 - x0) / 2 + s.h]
         found.append(Label("\n".join(s.text for s in g), kind, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, min(s.sure for s in g), area(below[0].text) if below else 0.0))
     return found
+
+
+def _in_their_rooms(s: Seen, rooms: Sequence[List[Box]], kind_of: Callable[[str], str]) -> List[Seen]:
+    """The names of small rooms beside each other nearly touch, and are read as one line. It is cut at the walls, when each piece is the name or the number of a room."""
+    left, right = s.x - s.w / 2, s.x + s.w / 2
+    spans = []
+    for room in rooms:
+        here = [(max(left, x), min(right, x + w)) for x, y, w, d in room if y <= s.y <= y + d and min(right, x + w) - max(left, x) > 1.5 * s.h]
+        if here:
+            spans.append((min(a for a, _ in here), max(b for _, b in here)))
+    spans.sort()
+    joints = [i for i in range(1, len(s.text)) if s.text[i] == " " or s.text[i - 1].islower() and s.text[i].isupper()]
+    if s.h > s.w or len(spans) < 2 or len(joints) < len(spans) - 1:
+        return [s]
+    cuts = [0]
+    for (_, end), (start, _) in itertools.pairwise(spans):
+        at = ((end + start) / 2 - left) / s.w * len(s.text)
+        cuts.append(min(joints, key=lambda i: abs(i - at)))
+        if abs(cuts[-1] - at) > 3:
+            return [s]
+    words = [s.text[i:j].strip() for i, j in itertools.pairwise([*cuts, len(s.text)])]
+    if not all(re.fullmatch(r"[A-Z]?\d{2,4}[A-Z]?", w) or kind_of(w) for w in words):
+        return [s]
+    return [s._replace(text=w, x=(a + b) / 2, w=b - a) for w, (a, b) in zip(words, spans, strict=True)]
 
 
 def _belongs(a: Seen, b: Seen, high: float = 0.6) -> bool:
@@ -143,7 +174,8 @@ def read_and_used(picture: np.ndarray, fine: Optional[np.ndarray], rooms: List[L
         return rooms, {}, 0.0
     ink = plan_sight.ink_of(picture)
     metre = metre_from_measures(ink, seen)
-    found = labels(seen, lambda words: understood(words).kind, bool(metre))
+    found = labels(seen, lambda words: understood(words).kind, bool(metre), rooms)
+    metre = metre or metre_from_the_whole(seen, rooms, wall)
     sure = [s for s in found if s.sure >= TRUSTED and not _FIXTURE.match(s.words)]
     homes = [next((n for n, room in enumerate(rooms) if _within(s, room)), -1) for s in sure]
     if len(set(homes)) < len(homes) or -1 in homes:
@@ -157,10 +189,14 @@ def read_and_used(picture: np.ndarray, fine: Optional[np.ndarray], rooms: List[L
         n = next((n for n, room in enumerate(rooms) if _within(s, room)), None)
         if n is not None and not _FIXTURE.match(s.words):
             said[n] = s.words, s.sure
+    for one in seen:  # sizes that are written in the rooms tell how large everything is
+        n = next((n for n, room in enumerate(rooms) if _within(one, room)), -1)
+        if n in said and understood(one.text).size[0] and not understood(said[n][0]).size[0]:
+            said[n] = f"{said[n][0]}\n{one.text}", said[n][1]
     return rooms, said, metre
 
 
-def _within(s: Label, room: List[Box]) -> bool:
+def _within(s: Union[Label, Seen], room: List[Box]) -> bool:
     return any(x <= s.x <= x + w and y <= s.y <= y + d for x, y, w, d in room)
 
 
@@ -304,6 +340,33 @@ def _best_box(s: Label, worth: np.ndarray, taken: np.ndarray, firm: np.ndarray, 
 
 
 # ---- the size from the measures ------------------------------------------------------------------------------------------------
+def metre_from_the_whole(seen: Iterable[Seen], rooms: List[List[Box]], wall: float) -> float:
+    """Pixels for a metre from the one measure of the whole building: it stands beside the building, in the middle of its length or its depth. 0: there is none, or it cannot be true."""
+    boxes = [b for room in rooms for b in room]
+    if not boxes:
+        return 0.0
+    sides = [(min(b[i] for b in boxes) - wall / 2, max(b[i] + b[i + 2] for b in boxes) + wall / 2) for i in (0, 1)]
+    longest: Dict[int, Tuple[float, float]] = {}  # along x or y -> metres, and pixels for one of them
+    for s in seen:
+        if m := re.fullmatch(r"(\d{1,3})[.,](\d{1,2}) ?m", s.text.strip()):
+            metres = float(f"{m[1]}.{m[2]}")
+        elif m := re.fullmatch(r"(\d{1,3})[., ]?(\d{3})(?: ?mm)?", s.text.strip()):
+            metres = int(m[1] + m[2]) / 1000
+        else:
+            continue
+        way = int(s.h > 1.3 * s.w)
+        (start, end), (near, far) = sides[way], sides[1 - way]
+        at, beside = (s.y, s.x) if way else (s.x, s.y)
+        if not near < beside < far and abs(at - (start + end) / 2) < 0.02 * (end - start) and metres > longest.get(way, (4.0, 0.0))[0]:
+            longest[way] = metres, (end - start) / metres
+    fits = [by for _, by in longest.values()]
+    if not fits or max(fits) > 1.08 * min(fits):
+        return 0.0
+    by = sum(fits) / len(fits)
+    sizes = sorted(sum(b[2] * b[3] for b in room) / by ** 2 for room in rooms)
+    return by if 4 < sizes[len(sizes) // 2] < 400 else 0.0
+
+
 def metre_from_measures(ink: np.ndarray, seen: Iterable[Seen]) -> float:
     """
     Pixels for a metre from the measures in millimetres that stand on their lines: with the right one, each line has its two end strokes just where the number says. 0: too few

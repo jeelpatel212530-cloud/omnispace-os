@@ -218,12 +218,11 @@ def too_blurred(sheet: Dict[str, Any], enough: float = 0.62) -> bool:
     finds 25 of 28, and none of the 56 clean drawings, scans and ordinary photos, on which it reads nearly all.
     """
     from backend import pictures
-    from backend.plan_sight import SIDE
 
     if sheet.get("texts"):  # the drawing holds its words itself
         return False
     picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
-    times = max(picture.shape) / SIDE if max(picture.shape) > 1.1 * SIDE else 1.0
+    times = picture.shape[1] / sheet["size"][0]
     clear = []
     for room in sheet["rooms"][:30]:
         x, y, w, d = (v * times for v in max(room, key=lambda b: b[2] * b[3]))
@@ -252,10 +251,9 @@ def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     import numpy as np
 
     from backend import pictures
-    from backend.plan_sight import SIDE
 
     picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
-    times = max(picture.shape) / SIDE if max(picture.shape) > 1.1 * SIDE else 1.0  # a large photo is kept larger than the rooms were looked for in
+    times = picture.shape[1] / sheet["size"][0]  # a large photo is kept larger than the rooms were looked for in, and a small picture smaller
     across, w, h, head = 3, 440, 330, 44
     rows = (len(numbers) + across - 1) // across
     table = np.full((rows * (h + head), across * w), 255, np.uint8)
