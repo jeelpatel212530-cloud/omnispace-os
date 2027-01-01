@@ -615,7 +615,7 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
     "What do I pay for the camp if I need a sleeping bag for three nights?", when the camp costs 4,800 rupees and a sleeping bag 45 rupees a night: two
     things that are both in the question, each with a price of its own.
     """
-    asks = re.sub(r"\bblack\s+and\s+white\b", " ", in_digits(question).lower())
+    asks = re.sub(r"\bexams?\b", "examination", re.sub(r"\bblack\s+and\s+white\b", " ", in_digits(question).lower()))
     if not re.search(r"\b(?:and|with|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|rent|take|borrow))\b", asks) or re.search(r"\b(?:or|than|cheaper|difference|instead|without|discount|late|how\s+many)\b|\band\s+(?:what|how|when|where|who|do|does|can|may|is|are)\b", asks):
         return []
     named = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", asks)} - _NO_THING

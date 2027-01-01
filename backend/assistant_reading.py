@@ -532,7 +532,7 @@ def is_conditional(text: str, change: str) -> bool:
     return bool(CONDITION.search(order))
 
 
-_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?=(?:\w+\s+)?[a-z]+)")
+_THING_WILL_NOT = re.compile(r"(?<!\bi )(?<!\bwe )(?<!\byou )\b(?:(?:will|can)\s+not|cannot|won'?t|can'?t|does\s+not|doesn'?t)\s+(?:stop\s+|cease\s+)?(?=(?:\w+\s+)?[a-z]+)")
 
 
 def is_refused(text: str) -> bool:

@@ -111,6 +111,7 @@ _HOURS_OF = re.compile(r"\b(?:until|till|when|how\s+(?:late|long|early)|(?:at|fr
 _OPENING = re.compile(r"\bopen(?:s|ing)?\b|\bclos(?:e|es|ed|ing)\b|\b(?:hours|timings?)\b")
 _ABOUT_PLACE = re.compile(rf"{DIRECTIONS.pattern}|{_OPENING.pattern}|\b(?:where|which|what|how\s+many|how\s+much|is\s+there|are\s+there|do\s+(?:we|you)\s+have|does|tell\s+me|list|show)\b")
 _MINE = re.compile(rf"(?<!for )\bmy\b.*\b(?:{reading._BOOKED_THING}|schedule|timetable|rooms?)\b|\b(?:do\s+i\s+have(?!\s+to\b)|have\s+i\s+booked|did\s+i\s+book|am\s+i\s+teaching|i\s+booked)\b")
+_HOLD_MINE = re.compile(r"\b(?:to|will|i'll|can\s+i|could\s+i|may\s+i|let\s+me)\s+(?:hold|give|have|teach|do|run|host|put|move)\s+my\b")  # "I'd like to hold my seminar in B30 tomorrow": a room is wanted
 _REPAIRS = re.compile(r"\b(?:repairs?(?![\s-]+(?:caf[eé]|shops?|workshops?|kits?|courses?|class(?:es)?|clubs?|corner|day|guide|evening|stations?)\b)|(?:^|(?:open|late|overdue|pending|new|repair|fault|service|maintenance|facility|my|our|your|the|these|those|all|any|many|of|on|list|show|assigned|urgent|which|what)\s+)tickets?(?!\s+(?:cost|price|fee|kitne|kitni|to|for\s+the)s?\b)|work\s+orders?|faults?|maintenance)\b")
 _HOW_REPAIRS_GO = re.compile(r"\bhow\s+(?:long|much|quick\w*|fast|soon|do|can)\b|\bdo(?:es)?\s+(?:the\s+)?(?:campus|college|university|school|institute|you|we)\b|\bwho\s+(?:does|do|pays?|repairs?)\b|\bcosts?\b")
 _SUMMARY = re.compile(
@@ -1368,7 +1369,7 @@ class AICopilotAgent:
             return Answer(self._about_room(a, named[0], text, None), "room_status", args={"rooms": [named[0]["code"]]})
         if DIRECTIONS.search(text) and not (_MINE.search(text) or _FREE.search(text) and not named):
             return self._directions(a, rooms, text)
-        if _MINE.search(text):
+        if _MINE.search(text) and not (_HOLD_MINE.search(text) and when and len(named) == 1):
             return self._my_bookings(a, when)
         if re.search(r"\b(?:ghost|no[\s-]?shows?)\b", text):
             return self._unattended(a)

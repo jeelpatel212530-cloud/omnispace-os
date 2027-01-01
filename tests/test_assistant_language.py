@@ -542,6 +542,13 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "At 17:20. Do you want to know more?"]
         self.assertEqual(self.ask("When does the last boat go out?")["response"], "At 17:20. Do you want to know more?")
 
+    def test_a_thing_that_does_not_stop_and_a_class_to_be_held(self) -> None:
+        for question in ("The tap in A101 doesn't stop dripping", "The fan in A101 won't stop squeaking"):
+            self.assertIn("A101", self.ask(question)["response"], question)
+        self.assertIn("nothing was changed", self.ask("stop")["response"])
+        self.assertIn("A103 is free", self.ask("I'd like to hold my seminar in A103 tomorrow, half past two to four")["response"])
+        self.assertIn("no bookings of your own", self.ask("When is my seminar tomorrow?")["response"])
+
     def test_how_large_a_room_is_and_whether_it_is_free(self) -> None:
         for question in ("How many people fit in S102 and is it free now?", "Is S102 free tomorrow at 10 and how many seats does it have?"):
             said = self.ask(question)["response"]
