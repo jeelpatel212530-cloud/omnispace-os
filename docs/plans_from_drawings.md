@@ -75,6 +75,9 @@ On 1 January 2027 the reader was asked about 128 new drawings of eight kinds, as
 | Old buildings | 112 of 116 | 126 of 130 |
 | **Together** | **933 of 954 (98 %)** | **984 of 1,003 (98 %)** |
 
+After that, dark photos, pale plans in a black frame and the looks at clean pictures were corrected. On 256 more new drawings, eight kinds as clean pictures, scans, photos and poor photos (seeds 36000 to 36003 and 37000 to 37003, each counted once), 3,772 of 3,826 rooms were at the right place (98.6 %). 31 of these 32 kinds were above 95 %.
+The one below it, old buildings on clean pictures, had 106 of 114 (93 %). Clean pictures are looked at more than once since then: the same ones have 111 of 114, and eight new ones (seeds 38000 to 38007) 129 of 133 (97 %). A clean picture takes about 10 seconds now, before it took 3.
+
 These programs were written by the same hand as the reader, so real plans of a campus are the test that counts.
 
 **Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
