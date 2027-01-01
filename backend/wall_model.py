@@ -60,6 +60,7 @@ class Seen(NamedTuple):
     sure: List[float]  # for each room
     wall: float  # thickness in pixels
     zoom: float  # the net's pixels for one pixel of the picture
+    doubt: float  # on how much of what is not plainly outside the net cannot decide what it is
 
 
 @functools.cache
@@ -113,6 +114,8 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     closed = share[WALL] + share[DOOR] + share[WINDOW] + share[BORDER]
     inside = share[ROOM] + share[STAIRS]
     what = share[:KINDS].argmax(0)
+    drawn = share[OUTSIDE] < 0.9
+    doubt = float((share[:KINDS].max(0)[drawn] < 0.7).mean()) if drawn.any() else 0.0
     wall = _thickness(what == WALL)
     shut = _without_specks(closed > SHUT, wall)
     door = _usual_door(what == DOOR, wall)
@@ -135,7 +138,7 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
         as_given(rooms), as_given(core), as_given(_buildings(what, core, wall)), count,
         [o._replace(a=(o.a[0] * across, o.a[1] * down), b=(o.b[0] * across, o.b[1] * down)) for o in openings],
         {pair: long * (across + down) / 2 for pair, long in _beside(rooms).items()},
-        stairs, things, sure, wall * (across + down) / 2, 2 / (across + down),
+        stairs, things, sure, wall * (across + down) / 2, 2 / (across + down), doubt,
     )
 
 

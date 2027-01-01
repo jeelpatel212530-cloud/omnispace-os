@@ -1,10 +1,12 @@
 """What follows from what the net sees: rooms, openings, neighbours, buildings, and the doors of a plan. The net itself is not needed: its answer is drawn here."""
 
 import unittest
+from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 
-from backend import plan_geometry, wall_model
+from backend import plan_geometry, plan_sight, wall_model
 from backend.plan_reading import finished, floor_parts
 from backend.wall_model import BORDER, DOOR, KINDS, OUTSIDE, ROOM, STAIRS, WALL, WINDOW
 
@@ -77,6 +79,30 @@ class TestWhatTheNetSees(unittest.TestCase):
     def test_an_empty_sheet(self) -> None:
         seen = wall_model.understood(sure(np.zeros((320, 320), np.uint8)), (320, 320))
         self.assertEqual((seen.count, seen.openings, seen.stairs), (0, [], []))
+
+
+class TestWhenTheNetIsAsked(unittest.TestCase):
+    """A sketch by hand on a large empty sheet: the net saw the lines, but not whether a room or nothing is between them. Then the rules decide, which need only closed lines."""
+
+    def by_the_net(self, what: np.ndarray, by: float = 0.9) -> Any:
+        sheet = np.full(what.shape, 255, np.uint8)
+        with patch.object(wall_model, "shares", return_value=sure(what, by)):
+            return plan_sight.by_the_net(sheet)
+
+    def test_sure_or_in_doubt(self) -> None:
+        plan = two_rooms_and_a_hall()
+        self.assertEqual(len(self.by_the_net(plan)[0].rooms), 3)
+        self.assertLess(wall_model.understood(sure(plan), plan.shape).doubt, 0.05)
+        self.assertGreater(wall_model.understood(sure(plan, 0.6), plan.shape).doubt, 0.9)
+        self.assertIsNone(self.by_the_net(plan, 0.6))
+
+    def test_one_room_is_no_building(self) -> None:
+        """Noise on a photo became one room, and the person was told to draw the inner walls instead of sending a plan."""
+        plan = np.full((200, 300), OUTSIDE)
+        plan[40:160, 60:240] = WALL
+        plan[46:154, 66:234] = ROOM
+        self.assertEqual(wall_model.understood(sure(plan), plan.shape).count, 1)
+        self.assertIsNone(self.by_the_net(plan))
 
 
 class TestDoorsOfTheDrawing(unittest.TestCase):

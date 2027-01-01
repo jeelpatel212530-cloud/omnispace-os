@@ -27,6 +27,7 @@ SIDE = 1600  # pixels of the longer side that are looked at
 FINE = 2600  # and what is kept to read the names in, when the picture is that large
 FINER = 1900  # and the same in the look that sees fine lines better
 MANY_MORE = 1.6  # times as many rooms as the net sees, and the rules are no longer asked: on tidy drawings no attempt of theirs finds more than the net
+DOUBT = 0.4  # from here on the net is not asked: it was undecided on 60 to 72 % of two sketches by hand, and on 1 to 22 % of 40 real plans
 ENOUGH = 45.0  # seconds after which no further look is begun: backend/plan_files.py stops everything after 75
 BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
 
@@ -737,9 +738,9 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
 
 
 def by_the_net(big: Grey) -> Optional[List[Found]]:
-    """The same, from what our own net sees (backend/wall_model.py). None: it is not there, or it sees no building."""
+    """The same, from what our own net sees (backend/wall_model.py). None: it is not there, it sees no building with rooms, or it is in doubt about most of the sheet."""
     seen = wall_model.look(big)
-    if seen is None or not seen.count:
+    if seen is None or seen.count < 2 or seen.doubt > DOUBT:
         return None
     found = []
     for n in range(1, int(seen.building.max()) + 1):
@@ -765,7 +766,7 @@ def by_the_net(big: Grey) -> Optional[List[Found]]:
         stairs = [((x - x0) * zoom, (y - y0) * zoom, w * zoom, d * zoom) for x, y, w, d in seen.stairs if here[min(int(y + d / 2), here.shape[0] - 1), min(int(x + w / 2), here.shape[1] - 1)]]
         fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else own if max(own.shape) < SIDE else None  # letters of a small picture are not enlarged twice
         found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs, [seen.things[k] for k in kept]))
-    return found or None
+    return found if sum(len(one.rooms) for one in found) > 1 else None
 
 
 def _within_filled_walls(big: Grey, whole: Tuple[int, int, int, int], usual: List[Found]) -> Optional[List[Found]]:
