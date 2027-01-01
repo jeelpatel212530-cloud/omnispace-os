@@ -43,7 +43,7 @@ class TestWhatTheNetSees(unittest.TestCase):
         self.assertEqual(wall_model.understood(sure(what), (640, 640)).count, 2)
         share = sure(what)
         share[:, 48:156, 154:166] = 0
-        share[ROOM, 48:156, 154:166], share[BORDER, 48:156, 154:166] = 0.55, 0.45  # nobody can be as sure of it as of a wall
+        share[ROOM, 48:156, 154:166], share[BORDER, 48:156, 154:166] = 0.45, 0.55  # nobody can be as sure of it as of a wall
         seen = wall_model.understood(share, (640, 640))
         self.assertEqual(seen.count, 3)
         left, right = (int(seen.inner[200, x]) for x in (200, 440))
@@ -97,6 +97,18 @@ class TestDoorsOfTheDrawing(unittest.TestCase):
         layout = self.layout([[3, 60.0, 200.0, 96.0, 200.0, 0.9], [3, 240.0, 40.0, 240.0, 76.0, 0.3]])  # the second one is too unsure
         self.assertFalse(layout["parts"][1]["doors"])
         self.assertTrue(any("shows no door to" in p["text"] and p["parts"] == [layout["parts"][1]["id"]] for p in plan_geometry.problems(layout)))
+
+    def test_a_room_with_a_corner_keeps_its_other_part(self) -> None:
+        """One rectangle for each room: the dining place of an L-shaped living room was a hole in the building, and the bedrooms beside it had no door to anywhere."""
+        sheet = {"rooms": [[(2.0, 2.0, 236.0, 196.0), (2.0, 202.0, 116.0, 116.0)], [(122.0, 202.0, 276.0, 116.0)], [(242.0, 2.0, 156.0, 196.0)]], "wall": 4.0, "size": [400, 320], "texts": [],
+                 "openings": [[3, 120.0, 230.0, 120.0, 266.0, 0.9]], "stairs": []}
+        parts, _ = floor_parts(sheet, {0: ("Living room", ""), 1: ("Bedroom", ""), 2: ("Kitchen", "")}, 1, 40.0, set())
+        layout = finished(parts, 1)
+        living, rest, bedroom, kitchen = layout["parts"]
+        self.assertEqual((rest["name"], rest["kind"], rest["w"], rest["d"], rest["seen"]), ("Living room, other part", "corridor", 3.0, 3.0, [2, 198, 118, 118]))
+        ways = {(a, b) for a, b, how in plan_geometry.neighbours(layout) if how == "door"}
+        self.assertEqual(ways, {(living["id"], rest["id"]), (rest["id"], bedroom["id"])})
+        self.assertFalse(any(plan_geometry.overlap(a, b) for a in layout["parts"] for b in layout["parts"] if a is not b))
 
     def test_without_a_look_for_doors_each_room_gets_one_to_the_corridor(self) -> None:
         layout = self.layout([])

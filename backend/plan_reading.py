@@ -480,7 +480,7 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
         elif not said.kind and not seen:
             seen, named = _kind_by_furniture(sheet.get("things", {}).get(str(n), {}))
         kind = said.kind or seen or _guessed_kind(boxes, rooms)
-        more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here; the rest of its corners is lost
+        more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here
         for k, (x, y, w, d) in enumerate([max(boxes, key=lambda b: b[2] * b[3])] if kind not in WALKS else boxes):
             px, py, pw, pd = sheet["rooms"][n][min(k, len(sheet["rooms"][n]) - 1)] if kind in WALKS else max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
             part: Dict[str, Any] = {"id": "", "floor": floor, "kind": kind, "name": TITLES[kind], "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d,
@@ -493,10 +493,33 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
             if more:
                 part["unsure"] = [*part.get("unsure", []), "shape"]
             parts.append(part)
+            if more and sheet.get("openings") is not None:
+                parts += _other_parts(part, boxes)
     # What lies inside of another room, a cupboard for example, would only overlap.
     parts = [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)]
     _doors_of_the_drawing(sheet, parts, corner, metre)
     return parts, corner
+
+
+def _other_parts(room: Dict[str, Any], boxes: List[Box]) -> List[Dict[str, Any]]:
+    """The rest of a room with corners, as far as somebody can stand there: places to walk, open to the room. Without them there would be a hole in the building."""
+    found: List[Dict[str, Any]] = []
+    least = max(2.5, 0.1 * sum(b[2] * b[3] for b in boxes))
+    for x, y, w, d in sorted(boxes, key=lambda b: -b[2] * b[3])[1:]:
+        part = {"id": "", "floor": room["floor"], "kind": "corridor", "name": f"{room['name'][:80]}, other part", "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d, "unsure": ["kind"]}
+        if min(w, d) < 1.2 or w * d < least or any(geometry.overlap(part, other) for other in (room, *found)):
+            continue
+        if not (edge := geometry._shared(room, part)) and not any(geometry._shared(other, part) for other in found):
+            continue
+        if edge:
+            side, start, end = edge
+            room["doors"].append({"side": side, "at": geometry._r(start - room["x" if side in "NS" else "y"]), "w": geometry._r(end - start), "drawn": True})
+        # where it is in the picture: as it lies in the room there
+        px, py, pw, pd = room["seen"]
+        by = pw / room["w"], pd / room["d"]
+        part["seen"] = [round(px + (x - room["x"]) * by[0]), round(py + (y - room["y"]) * by[1]), round(w * by[0]), round(d * by[1])]
+        found.append(part)
+    return found
 
 
 def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:
