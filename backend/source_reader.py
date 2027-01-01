@@ -1,7 +1,7 @@
 """
 Reads rooms and timetables from where an institution already keeps them: Excel, CSV, PostgreSQL, MySQL, SQL Server.
 
-It only reads, only the columns that were chosen, and never columns about people. The result is plain lines that the
+It only reads, only the columns that were chosen, and never columns about people, except the name of the teacher if the admin chose it. The result is plain lines that the
 timetable import understands. This file needs nothing else from OmniSpace, because the program that runs inside a
 campus uses it too. See docs/connect_your_data.md.
 """
@@ -99,6 +99,28 @@ def about_people(column: str) -> bool:
     return bool(ABOUT_PEOPLE.search(_short(column))) and not A_COUNT.search(_short(column))
 
 
+# The one column about people that a timetable may name, and only if the admin chooses it: who teaches the class. Never an address or a number.
+NAMES_A_TEACHER = re.compile(r"(?:name(?:s)?of(?:the)?)?(?:faculty|teacher|professor|prof|instructor|lecturer|staff|teachingstaff)s?(?:member)?(?:full|short)?(?:names?|initials?|incharge|assigned|allotted)?|taughtby|teachernames?")
+WITH_TITLE = re.compile(r"^\W*(?:(?:dr|prof|professor|mr|mrs|ms|miss|shri|smt|er)\b\.?\s*)+[^\W\d_][^\d@]{1,60}$", re.I)  # "Dr. Rao" in a cell of a drawn week
+
+
+def may_name_a_teacher(column: str) -> bool:
+    return bool(NAMES_A_TEACHER.fullmatch(_short(column)))
+
+
+def teacher_column(table: "Table") -> str:
+    """Where the teachers of a timetable are, or ''. In a drawn week they stand in the cell of the class, and only a name with a title is sure to be one."""
+    if table.grid:
+        place = table.columns.index("class")
+        return "class" if any(teachers_in_a_cell(text_of(row[place])) for row in table.rows) else ""
+    found = [c for c in table.columns if c and may_name_a_teacher(c)]
+    return min(found, key=lambda c: ("name" not in _short(c), "short" in _short(c) or "initial" in _short(c)), default="")
+
+
+def teachers_in_a_cell(text: str) -> str:
+    return " / ".join(line.strip(" ()[],") for line in re.split(r"[\n|]+", text) if WITH_TITLE.match(line.strip(" ()[],")))
+
+
 def _may_be_read(short: str, column: str, what: str) -> bool:
     if what == "STUDENTS":
         return not OF_THE_FAMILY.search(short)
@@ -161,9 +183,11 @@ def links(table: Table, tables: Sequence[Table]) -> Dict[str, Dict[str, str]]:
 
 def check_columns(chosen: Dict[str, str], available: Sequence[str], person: bool = False) -> None:
     """`person`: the number of a person may be read, for the list of an attendance machine. A name never."""
-    for column in chosen.values():
-        if NOT_FROM_A_MACHINE.search(_short(column)) if person else about_people(column):
+    for meaning, column in chosen.items():
+        if NOT_FROM_A_MACHINE.search(_short(column)) if person else about_people(column) and not (meaning == "teacher" and may_name_a_teacher(column)):
             raise SourceProblem(f"The column '{column}' looks personal. OmniSpace does not read names, email addresses or phone numbers.")
+        if meaning == "teacher" and not may_name_a_teacher(column) and column != "class":
+            raise SourceProblem(f"The column '{column}' does not look like the names of teachers.")
         if column not in available:
             raise SourceProblem(f"There is no column '{column}' in this table.")
 
@@ -198,6 +222,8 @@ def text_of(value: Any) -> str:
 
 def _minutes(hour: str, minute: Optional[str], half: Optional[str]) -> Optional[int]:
     h, m = int(hour), int(minute or 0)
+    if (h, m) == (24, 0) and not half:
+        return 24 * 60  # the end of a day
     if half:
         if not 1 <= h <= 12:
             return None
@@ -283,16 +309,41 @@ def _day_numbers(text: str) -> List[int]:
     return sorted(set(days))
 
 
-def _date(value: Any) -> str:
-    text = text_of(value)
-    if re.match(r"\d{4}-\d{2}-\d{2}", text):
-        return text[:10]
-    for form in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%d-%b-%y"):  # the day first, as in India
+_DATE_WORDS = ("%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%d-%b-%y", "%d %b %y", "%b %d %Y", "%B %d %Y")
+_DATE_NUMBERS = re.compile(r"(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?: 00:00(?::00)?)?")
+MONTH_FIRST = "Dates like 01/25/2027 are read with the month first, because some of them have no other meaning."
+DAY_FIRST = "Dates like 05/01/2027 are read with the day first: {day}."
+
+
+def read_the_dates(lines: List[Dict[str, Any]]) -> List[str]:
+    """
+    Write `date` of the lines like 2027-01-05. Numbers have the day first, as in India, unless one of them can only have the month
+    first: then all of them do, because one list is written in one way. What is no date stays as it is.
+    """
+    numbers = [(line, match) for line in lines if (match := _DATE_NUMBERS.fullmatch(str(line.get("date") or "").strip()))]
+    month_first = any(int(m[3]) > 12 >= int(m[1]) for _, m in numbers) and not any(int(m[1]) > 12 for _, m in numbers)
+    unsure = ""
+    for line, m in numbers:
+        day, month = (int(m[3]), int(m[1])) if month_first else (int(m[1]), int(m[3]))
         try:
-            return dt.datetime.strptime(text, form).date().isoformat()
+            on = dt.date(int(m[4]) + (2000 if len(m[4]) == 2 else 0), month, day)
         except ValueError:
             continue
-    return text
+        line["date"] = on.isoformat()
+        if day <= 12 and day != month:
+            unsure = unsure or f"{m[0]} is {on.day} {on:%B %Y}"
+    for line in lines:
+        text = " ".join(str(line.get("date") or "").replace(",", " ").split())
+        if re.match(r"\d{4}-\d{2}-\d{2}[ T]", text):
+            line["date"] = text[:10]
+        elif re.search(r"[A-Za-z]", text):
+            for form in _DATE_WORDS:
+                try:
+                    line["date"] = dt.datetime.strptime(text, form).date().isoformat()
+                    break
+                except ValueError:
+                    continue
+    return [MONTH_FIRST] if month_first else [DAY_FIRST.format(day=unsure)] if unsure and not any(int(m[1]) > 12 for _, m in numbers) else []
 
 
 # ----------------------------------------------------------------------------
@@ -328,10 +379,12 @@ def timetable_lines(
         clocks: List[Tuple[str, int, str]] = []
         if "group" in place or table.group:
             line["group"] = said("group") if "group" in place else table.group
+        if "teacher" in place:
+            line["teacher"] = teachers_in_a_cell(text_of(cell("teacher"))) if table.grid else said("teacher")
         if table.grid:
             line["line"] = row[table.columns.index("line")]
         if "date" in place:
-            line["date"] = _date(cell("date"))
+            line["date"] = text_of(cell("date"))
         elif "day" in place:
             day = said("day")
             line["day"] = WEEK[(int(day) - monday) % 7] if re.fullmatch(r"\d", day) else "/".join(WEEK[d][:3] for d in _day_numbers(day)) if re.fullmatch(r"[A-Za-z]{1,2}|(?:Th|Tu|Sa|Su|M|T|W|F){2,}", day) else day
@@ -359,13 +412,16 @@ def timetable_lines(
         for meaning in ("expected_headcount", "building"):
             if meaning in place:
                 line[meaning] = said(meaning)
-        for course, room in _cells_of_a_grid(line["course_code"], rooms, table) if table.grid else [(line["course_code"], line["room_code"])]:
+        here = _cells_of_a_grid(line["course_code"], rooms, table) if table.grid else [(line["course_code"], line["room_code"])]
+        if len({course for course, _ in here}) > 1:
+            line.pop("teacher", None)  # several classes in one cell: it does not say who teaches which
+        for course, room in here:
             lines.append({**line, "course_code": course, "room_code": room})
             times += [(lines[-1], *clock_time) for clock_time in clocks]
 
-    afternoon = _read_the_clock(times)
-    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group", "building")
-    return [{k: line[k] for k in order if k in line} for line in lines], ([AFTERNOON] if afternoon else [])
+    afternoon, dates = _read_the_clock(times), read_the_dates(lines)
+    order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group", "building", "teacher")
+    return [{k: line[k] for k in order if k in line} for line in lines], [*([AFTERNOON] if afternoon else []), *dates]
 
 
 ALL_SHEETS = "*"  # instead of the name of one table: all that belong together
@@ -790,16 +846,16 @@ class Database:
             return "[" + name.replace("]", "]]") + "]"
         return '"' + name.replace('"', '""') + '"'
 
-    def read(self, table_name: str, columns: Sequence[str], *, since: Optional[Tuple[str, Any]] = None, person: bool = False) -> Table:
+    def read(self, table_name: str, columns: Sequence[str], *, since: Optional[Tuple[str, Any]] = None, person: bool = False, teacher: str = "") -> Table:
         """
         These columns of this table. Both must be in the list of tables, so nothing else ever gets into the statement.
-        `since`: (column, moment), only lines from then on.
+        `since`: (column, moment), only lines from then on. `teacher`: the one of them that the admin chose as the teacher's.
         """
         known = next((t for t in self.tables() if t.name == table_name), None)
         if known is None:
             raise SourceProblem(f"There is no table '{table_name}' any more, or this login may not read it.")
         wanted = list(dict.fromkeys(columns))
-        check_columns({c: c for c in [*wanted, *([since[0]] if since else [])]}, known.columns, person)
+        check_columns({"teacher" if c == teacher else c: c for c in [*wanted, *([since[0]] if since else [])]}, known.columns, person)
         names = ", ".join(self._quoted(c) for c in wanted)
         place = ".".join(self._quoted(part) for part in table_name.split(".", 1))
         top, limit = (f"TOP {MOST_ROWS + 1} ", "") if self.kind == "SQL_SERVER" else ("", f" LIMIT {MOST_ROWS + 1}")

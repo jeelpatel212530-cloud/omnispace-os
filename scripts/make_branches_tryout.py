@@ -79,7 +79,7 @@ def answers() -> Dict[str, Any]:
         admin, said = worldwide.Person("institution-owner"), {}
         everywhere = (MAIN, *branches.values())
         for tenant in everywhere:
-            for path in (f"/api/v1/state?tenant_id={tenant}", f"/api/v1/animations/{tenant}", f"/api/v1/branches/{tenant}", f"/api/v1/institution/{tenant}/look", f"/api/v1/org/{tenant}/vertical-profile", f"/api/v1/platform-access/{tenant}?role=CENTRAL_ADMIN"):
+            for path in (f"/api/v1/state?classes=false&tenant_id={tenant}", f"/api/v1/animations/{tenant}", f"/api/v1/branches/{tenant}", f"/api/v1/institution/{tenant}/look", f"/api/v1/org/{tenant}/vertical-profile", f"/api/v1/platform-access/{tenant}?role=CENTRAL_ADMIN"):
                 said[path] = admin.ask("GET", path, None, tenant)[0]
         for path in ("/api/auth/me", "/api/v1/governance/badges"):
             said[path] = admin.ask("GET", path)[0]

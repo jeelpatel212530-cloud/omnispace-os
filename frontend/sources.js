@@ -38,14 +38,22 @@
     }).join(""));
     $("sourceList").classList.toggle("hidden", !sources.length);
     const saved = sources.filter((s) => s.kind !== "CAMPUS_PROGRAM").map((s) => [`SAVED:${s.source_id}`, `The same place as "${s.name}"`]);
-    fillSelect(form("sourceWhere").kind, [...Object.entries(WHERE), ...saved]);
+    const kind = form("sourceWhere").kind;
+    const chosen = kind.value;
+    fillSelect(kind, [...Object.entries(WHERE), ...saved]);
+    if (kind.value !== chosen) askWhere(); // otherwise somebody may be busy with the form: the list may arrive late
+  }
+
+  /** The form can be used before the list of connected places has arrived. */
+  function firstKinds() {
+    fillSelect(form("sourceWhere").kind, Object.entries(WHERE));
     askWhere();
   }
 
   const howToInstall = (s) => `<ol class="steps"><li><button type="button" class="link" data-act="campusProgram">Save the program</button> on a computer inside the campus that is always on. It needs Python.</li>
     <li>Make a key for it under <button type="button" class="link" data-act="openSensors">Room sensors</button>. Choose <em>Timetable and other lists</em>.</li>
     <li>Run <code>python omnispace_campus.py --setup</code>. It asks for: institution <code>${esc(s.tenant_id)}</code> and source <code>${esc(s.source_id)}</code>.</li></ol>
-    <p class="muted">The password of the database stays on that computer. Only courses, rooms and times are sent, never a name.</p>`;
+    <p class="muted">The password of the database stays on that computer. Only courses, rooms and times are sent, never a name of a teacher or a student.</p>`;
   actions.campusProgram = () => download(withRole(address("/campus-program.py")), "omnispace_campus.py");
   actions.openSensors = () => document.querySelector('#phaseTabs [data-tab="tab-telemetry"]').click();
 
@@ -89,8 +97,15 @@
     $("btnFindData").textContent = kind === "CAMPUS_PROGRAM" ? "Prepare it" : "Find my data";
     startAgain();
   }
+  let turn = 0; // the number of the latest look or change: an answer about something older is not shown
+  function forgetPreview() {
+    plan = null;
+    turn += 1;
+    ["sourceConnect", "sourceOutput"].forEach((id) => $(id).classList.add("hidden"));
+  }
   function startAgain() {
-    given = plan = null;
+    forgetPreview();
+    given = null;
     ["sourceColumns", "sourceConnect"].forEach((id) => $(id).classList.add("hidden"));
     showBox("sourceOutput", "");
     $("sourceOutput").classList.add("hidden");
@@ -104,19 +119,23 @@
     const what = f.what;
     if (f.kind === "CAMPUS_PROGRAM") {
       const made = await send("POST", address("/connect"), { name: f.name || "Our database", given: { kind: f.kind }, plan: { what, first_day: f.first_day, last_day: f.last_day } });
+      startAgain();
       await draw();
       return `${made.source.name} is prepared. Follow the three steps above.`;
     }
+    const mine = turn;
     const [kind, sourceId] = f.kind.split(":");
-    given = { kind, source_id: sourceId };
+    const asked = { kind, source_id: sourceId };
     if (kind === "FILE") {
       const file = form("sourceWhere").file.files[0];
-      Object.assign(given, { file_name: file.name, file_base64: await readFile(file, "readAsDataURL") });
+      Object.assign(asked, { file_name: file.name, file_base64: await readFile(file, "readAsDataURL") });
     } else {
-      for (const name of ["url", "host", "port", "database", "user", "password"]) if (f[name]) given[name] = name === "port" ? Number(f[name]) : f[name];
-      given.own_certificate = f.own_certificate === "on";
+      for (const name of ["url", "host", "port", "database", "user", "password"]) if (f[name]) asked[name] = name === "port" ? Number(f[name]) : f[name];
+      asked.own_certificate = f.own_certificate === "on";
     }
-    const found = await send("POST", address("/look"), { what, given });
+    const found = await send("POST", address("/look"), { what, given: asked });
+    if (mine !== turn) return undefined;
+    given = asked;
     tables = found.tables;
     fillSelect(form("sourceColumns").table, tables.map((t) => [t.name, t.sheets ? `All ${t.sheets.length} sheets together` : t.grid ? `${t.name} (drawn as a week)` : t.name]));
     form("sourceColumns").table.value = tables[0].name;
@@ -132,10 +151,13 @@
     const f = form("sourceColumns");
     const t = tables.find((x) => x.name === f.table.value);
     const choices = t.columns.filter((c) => !c.personal);
-    const personal = t.columns.filter((c) => c.personal).map((c) => c.name);
+    const personal = t.columns.filter((c) => c.personal && !t.teachers?.includes(c.name)).map((c) => c.name);
     const note = t.sheets ? `These sheets are read together, each for its own ${what === "ROOMS" ? "building or floor" : "section, room or day"}: ${esc(t.sheets.slice(0, 20).join(", "))}${t.sheets.length > 20 ? ` and ${t.sheets.length - 20} more` : ""}. To read only one, choose it above.`
       : t.grid ? "This sheet is drawn as a week, with days on one side and times on the other. OmniSpace reads it as it is." : "Please check what OmniSpace guessed.";
     fill("sourceMeaning", `<p class="muted full">${note}${personal.length ? ` Not read, because it is personal: ${esc(personal.join(", "))}.` : ""}</p>
+      ${what !== "TIMETABLE" || !t.teachers?.length ? "" : t.grid
+        ? '<label class="check full"><input type="checkbox" name="col_teacher" value="class" checked /> Also read who teaches: names in the cells with Dr., Prof., Mr., Ms. or Mrs. Everybody who can open the timetable sees them.</label>'
+        : `<label>Teacher. Everybody who can open the timetable sees the names. <select name="col_teacher">${t.teachers.map((c) => `<option>${esc(c)}</option>`).join("")}<option value="">Do not read it</option></select></label>`}
       ${t.grid ? "" : COLUMNS[what].map(([name, label]) => `<label>${label} <select name="col_${name}"><option value="">Not there</option>${choices.map((c) => `<option ${t.suggested[name] === c.name ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`).join("")}
       ${what === "ROOMS" ? `<label id="wholeBuilding" class="full">In which building are these rooms? <input name="building" maxlength="120" value="${esc(t.building || "")}" placeholder="${t.sheets ? "Leave it empty if the sheets are called like the buildings" : "Block C"}" /></label>` : ""}
       ${Object.entries(t.links).map(([column, l]) => `<label class="check full"><input type="checkbox" name="link_${esc(column)}" checked /> ${esc(column)} is only a number. Take the text from ${esc(l.table)}, column ${esc(l.text)}.</label>`).join("")}`);
@@ -153,8 +175,7 @@
     $("wholeBuilding")?.classList.toggle("hidden", Boolean(f.col_building?.value));
     const everyDate = Boolean(f.col_date?.value);
     ["first_day", "last_day"].forEach((name) => { f[name].required = !everyDate && !f[name].disabled; });
-    plan = null;
-    $("sourceConnect").classList.add("hidden");
+    forgetPreview();
   }
   form("sourceColumns").table.addEventListener("change", chooseTable);
   $("sourceColumns").addEventListener("input", checkColumns);
@@ -168,7 +189,7 @@
     const list = (left) => r.anomalies_flagged.filter((a) => a.left_out === left).map((a) => (a.line ? `Line ${a.line}: ${a.detail}` : a.detail));
     const part = (items, title) => (items.length ? `<h4>${title} (${items.length})</h4><ul>${items.slice(0, 30).map((l) => `<li>${esc(l)}</li>`).join("")}${items.length > 30 ? `<li>and ${items.length - 30} more</li>` : ""}</ul>` : "");
     const seen = what === "TIMETABLE" && !r.applied ? r.sanitized_preview.filter((l) => l.mapped_space_id).slice(0, 4) : [];
-    return `${seen.length ? `<p class="muted">For example: ${esc(seen.map((l) => `${l.course_code} in ${l.room_code}, ${l.day || l.date} ${l.start_time} to ${l.end_time}${l.group ? `, ${l.group}` : ""}`).join("; "))}.</p>` : ""}
+    return `${seen.length ? `<p class="muted">For example: ${esc(seen.map((l) => `${l.course_code} in ${l.room_code}, ${l.day || l.date} ${l.start_time} to ${l.end_time}${l.end_time <= l.start_time ? " on the next day" : ""}${l.group ? `, ${l.group}` : ""}${l.teacher ? `, ${l.teacher}` : ""}`).join("; "))}.</p>` : ""}
       ${(r.notes || []).map((n) => `<p class="muted">${esc(n)}</p>`).join("")}${what === "ROOMS" && r.new_buildings.length ? `<p class="muted">New buildings: ${esc(r.new_buildings.join(", "))}.</p>` : ""}
       ${part((r.to_cancel || []).map((c) => `${c.course} in ${c.room_code}, ${c.times === 1 ? "once" : `${c.times} times`}`), r.applied ? "Cancelled, because they are no longer there" : "To be cancelled, because they are no longer there")}
       ${part(list(true), "Lines left out")}${part(list(false), "Worth a look")}${part((r.overlaps || []).map((o) => `${o.room_code}: ${o.classes.join(" and ")}, first ${when(o.first_time)}${o.times > 1 ? `, ${o.times} times` : ""}`), "Classes at the same time in one room")}`;
@@ -177,13 +198,15 @@
   onSubmit("sourceColumns", async (f) => {
     const what = form("sourceWhere").what.value;
     const t = tables.find((x) => x.name === f.table);
-    const columns = t.grid ? t.suggested : Object.fromEntries(COLUMNS[what].map(([name]) => [name, f[`col_${name}`]]).filter(([, column]) => column));
+    const columns = { ...(t.grid ? t.suggested : Object.fromEntries(COLUMNS[what].map(([name]) => [name, f[`col_${name}`]]).filter(([, column]) => column))), ...(what === "TIMETABLE" && f.col_teacher ? { teacher: f.col_teacher } : {}) };
     const periods = Object.fromEntries((f.periods || "").split("\n").map((l) => l.match(/^\s*(.+?)\s*[=:]?\s+(\d{1,2}[:.]\d{2})\s*(?:-|–|to)\s*(\d{1,2}[:.]\d{2})\s*$/)).filter(Boolean).map((m) => [m[1], [m[2], m[3]]]));
     const next = {
       what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null, same_number: f.same_number || null, building: columns.building ? "" : f.building || "",
       links: Object.fromEntries(Object.entries(t.links).filter(([column]) => f[`link_${column}`] && Object.values(columns).includes(column))),
     };
+    const mine = turn += 1;
     const r = await send("POST", address("/preview"), { given, plan: next });
+    if (mine !== turn) return;
     plan = next;
     $("sameNumber").classList.toggle("hidden", !r.elsewhere);
     if (r.elsewhere) form("sourceColumns").same_number.value = r.elsewhere.as;
@@ -201,11 +224,13 @@
     const done = await send("POST", address("/connect"), { name: f.name || "", given, plan, every_hours: Number(f.every_hours) });
     const r = done.result;
     $("sourceWhere").reset();
+    askWhere();
     await draw();
     showBox("sourceOutput", { html: `<p><strong>Imported.</strong> ${summary(r, what, true)}</p>${details(r, what)}` });
     return changed(what === "ROOMS" ? "The rooms are imported." : "The timetable is imported.");
   });
 
   document.addEventListener("click", (e) => { if (e.target.closest('#bookingViews [data-view="import"]')) draw().catch((err) => toast(err.message, true)); });
-  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); });
+  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); firstKinds(); });
+  firstKinds();
 })();

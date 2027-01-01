@@ -22,8 +22,6 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from backend import file_reading, outbound, source_reader  # noqa: F401 (file_reading puts its own reader for Excel files into source_reader)
 from backend.core import (
-    HARD_EXCLUDED_SPACE_TYPES,
-    MAX_CAPACITY,
     OmniSpaceStore,
     PermissionDeniedError,
     TenantIsolationError,
@@ -37,7 +35,7 @@ from backend.engines import SanitizedETLWorker
 from backend.room_import import RoomImport
 from backend.room_names import RoomNames, building_of_a_list
 from backend.source_reader import SourceProblem, Table
-from backend.spatial_ai import SpatialAIEngine, resolve_floor_level
+from backend.spatial_ai import SpatialAIEngine
 from backend.tenant_vault import TenantVaultEngine
 
 LARGEST_FILE = 15_000_000
@@ -62,11 +60,11 @@ class _Loaded:
     def tables(self) -> List[Table]:
         return self._tables
 
-    def read(self, name: str, columns: Sequence[str]) -> Table:
+    def read(self, name: str, columns: Sequence[str], *, teacher: str = "") -> Table:
         found = next((t for t in self._tables if t.name == name), None)
         if found is None:
             raise SourceProblem(f"There is no table or sheet '{name}' any more.")
-        source_reader.check_columns({c: c for c in columns}, found.columns)
+        source_reader.check_columns({"teacher" if c == teacher else c: c for c in columns}, found.columns)
         return found
 
 
@@ -76,6 +74,7 @@ class DataSources:
         tell: Callable[[str, str, str], Any],
     ) -> None:
         self.store, self.vault, self.timetable, self.campus = store, vault, timetable, campus
+        self.same_names: Callable[[str], Dict[str, Any]] = lambda _tenant: {"same": []}  # backend/teachers.py, set in backend/deps.py
         self.tell = tell  # (institution, title, message) to the people who get messages
 
     # -- where the data is -------------------------------------------------
@@ -114,6 +113,7 @@ class DataSources:
                 **({"building": ""} if what == "ROOMS" else {}),
                 "name": source_reader.ALL_SHEETS, "sheets": [t.name for t in many], "grid": many[0].grid, "suggested": _suggested(many[0], what), "links": {},
                 "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in many[0].columns],
+                **_teacher(many, what),
             }] if many else []
             return {
                 "count": len(tables),
@@ -123,6 +123,7 @@ class DataSources:
                     **building(t),
                     "columns": [{"name": c, "personal": source_reader.about_people(c)} for c in t.columns],
                     "suggested": _suggested(t, what),
+                    **_teacher([t], what),
                     "links": source_reader.links(t, tables) if what == "TIMETABLE" else {},
                 } for t in shown],
             }
@@ -205,7 +206,7 @@ class DataSources:
     def _shown(source: Dict[str, Any]) -> Dict[str, Any]:
         waiting = source.get("waiting")
         return {
-            **{k: v for k, v in source.items() if k != "secret"}, "password_saved": bool(source.get("secret")),
+            **{k: v for k, v in source.items() if k not in ("secret", "same_names")}, "password_saved": bool(source.get("secret")),
             "waiting": {k: waiting[k] for k in ("id", "since")} if waiting else None,
         }
 
@@ -243,6 +244,7 @@ class DataSources:
     # -- inside ----------------------------------------------------------------
     def _read(self, tenant_id: str, given: Dict[str, Any], plan: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str]]:
         columns = {meaning: column for meaning, column in plan["columns"].items() if column}
+        teacher = {"teacher": columns["teacher"]} if "teacher" in columns else {}
         with self._open(tenant_id, given) as source:
             if plan["what"] == "ROOMS":
                 named = plan.get("building") or ""
@@ -262,8 +264,8 @@ class DataSources:
                 "rooms": RoomNames(self.store, tenant_id).spellings(), "periods": plan.get("periods"),
                 "first_day_number": plan.get("first_day_number") or "MONDAY_1", "names": names}
             if plan["table"] == source_reader.ALL_SHEETS:
-                return source_reader.lines_together([source.read(t.name, list(columns.values())) for t in self._sheets(source, "TIMETABLE")], columns, **more)
-            return source_reader.timetable_lines(source.read(plan["table"], list(columns.values())), columns, **more)
+                return source_reader.lines_together([source.read(t.name, list(columns.values()), **teacher) for t in self._sheets(source, "TIMETABLE")], columns, **more)
+            return source_reader.timetable_lines(source.read(plan["table"], list(columns.values()), **teacher), columns, **more)
 
     @staticmethod
     def _sheets(source: Any, what: str) -> List[Table]:
@@ -306,12 +308,22 @@ class DataSources:
         source.update(state="OK", problem="", waiting=None, last_result={
             k: result[k] for k in ("rows_processed", "classes_to_add", "already_there", "classes_to_change", "classes_to_cancel", "rooms_to_add", "rooms_to_change", "buildings_to_add") if k in result
         } | {"left_out": sum(a["left_out"] for a in result["anomalies_flagged"])})
+        if ask:
+            self._names_that_are_new(source)
         if ask and result.get("over_bookings"):  # nobody is looking when it is read by itself, so say it
             source["problem"] = "The new timetable needs a room that somebody else has booked: " + "; ".join(
                 f"{o['room_code']}, {' and '.join(o['classes'])}, first {campus_when(o['first_time'], o['first_time'], self.store.organizations[tenant_id]).partition(' to ')[0]}" for o in result["over_bookings"][:5]
             ) + ". Please move or cancel one of them."
             self._needs_you(source)
         return result
+
+    def _names_that_are_new(self, source: Dict[str, Any]) -> None:
+        """Nobody is looking when it is read by itself, so the admin gets a message about teachers with the same name, once for each name."""
+        waiting = [s["name"] for s in self.same_names(source["tenant_id"])["same"] if not s["done"]]
+        new = [name for name in waiting if name not in source.get("same_names", [])]
+        source["same_names"] = waiting
+        if new:
+            self.tell(source["tenant_id"], "Teachers with the same name", f"{', '.join(new[:10])}: this may be two teachers with one name. Please give each a short name of their own, under Timetable and booking.")
 
     def _wait_for_a_yes(self, source: Dict[str, Any], lines: List[Dict[str, Any]], before: Dict[str, Any]) -> None:
         gone, had, new = before["classes_to_cancel"], before["classes_from_here"], before["classes_to_add"]
@@ -335,6 +347,15 @@ class DataSources:
 def _building_on_the_tab(name: str) -> str:
     """One sheet for each building. Not when the sheets are floors, or only 'Sheet1'."""
     return "" if source_reader.floor_of_sheet(name) or re.fullmatch(r"(?:sheet|table|tab|rooms?|list|page)?[\s_-]*\d*", name.strip(), re.I) else name
+
+
+def _teacher(tables: List[Table], what: str) -> Dict[str, Any]:
+    """Which columns may be read as the teacher, the likeliest one first. Nothing of them is read before the admin has said so."""
+    if what != "TIMETABLE":
+        return {}
+    likely = next(filter(None, map(source_reader.teacher_column, tables)), "")
+    more = [] if tables[0].grid else [c for c in tables[0].columns if c and c != likely and source_reader.may_name_a_teacher(c)]
+    return {"teachers": ([likely] if likely else []) + more}
 
 
 def _suggested(table: Table, what: str) -> Dict[str, str]:

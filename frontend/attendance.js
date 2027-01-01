@@ -27,7 +27,7 @@
     return PARTS[view.name]();
   }
   const draw = () => show(view.name);
-  actions.attendanceView = ({ view: name }) => show(name);
+  actions.attendanceView = ({ view: name }) => { changedHere.clear(); return show(name); };
 
   // ---- today: I am here ------------------------------------------------------------
   async function drawToday() {
@@ -419,13 +419,15 @@
 
   // ---- a list from a file ------------------------------------------------------------------------------------
   const forgetFile = () => { file = null; $("btnSaveStudents").classList.add("hidden"); };
-  $("studentsForm").addEventListener("input", (e) => { forgetFile(); if (e.target.name === "file") { fill("studentColumns", ""); $("studentsOutput").classList.add("hidden"); } });
+  const lookAtStudents = untilChanged("studentsForm", (e) => { forgetFile(); $("studentsOutput").classList.add("hidden"); if (e.target.name === "file") fill("studentColumns", ""); });
   onSubmit("studentsForm", async (f, form) => {
     forgetFile();
+    const still = lookAtStudents();
     const chosen = form.elements.file.files[0];
     const columns = Object.fromEntries(["roll", "name", "email", "group"].map((c) => [c, f[`col_${c}`]]).filter(([, column]) => column));
     const body = { file_name: chosen.name, file_base64: await readFile(chosen, "readAsDataURL"), group: f.group, columns };
     const r = await send("POST", address("/students"), body);
+    if (!still()) return;
     if (!r.columns.roll) {
       fill("studentColumns", `<p class="full">OmniSpace did not find the roll numbers. Which column is what?</p>${[["roll", "Roll number"], ["name", "Name"], ["email", "Email"], ["group", "Section or batch"]].map(([c, label]) => `<label>${label} <select name="col_${c}"><option value="">Not there</option>${r.all_columns.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>`).join("")}`);
       showBox("studentsOutput", "Choose the columns above and look again.", true);
@@ -458,11 +460,13 @@
   };
 
   // ---- settings --------------------------------------------------------------------------------------------------
+  const changedHere = new Set(); // fields somebody has changed and not saved yet: an answer that arrives now leaves them alone
+  $("attendanceSettings").addEventListener("input", (e) => changedHere.add(e.target.name));
   async function drawSettings() {
     const s = await api(address("/settings"));
     const f = $("attendanceSettings").elements;
-    for (const name of ["students", "staff", "by_itself"]) f[name].checked = s[name];
-    for (const name of ["late_after", "enough", "keep_days", "term_first", "term_last"]) f[name].value = s[name];
+    for (const name of ["students", "staff", "by_itself"]) if (!changedHere.has(name)) f[name].checked = s[name];
+    for (const name of ["late_after", "enough", "keep_days", "term_first", "term_last"]) if (!changedHere.has(name)) f[name].value = s[name];
     $("machineInstitution").textContent = state.tenantId;
     $("machineAddress").textContent = `${location.origin}/api/v1/connectors/${state.tenantId}/attendance`;
     $("machineExample").textContent = `{"events": [{"person": "21CS045", "at": "${today()}T09:03:00", "room": "${state.data.spaces[0]?.code || "A101"}"}]}`;
@@ -470,6 +474,7 @@
   onSubmit("attendanceSettings", async (f) => {
     await send("PUT", address("/settings"), {
       students: f.students === "on", staff: f.staff === "on", by_itself: f.by_itself === "on", late_after: Number(f.late_after), enough: Number(f.enough), keep_days: Number(f.keep_days), term_first: f.term_first, term_last: f.term_last });
+    changedHere.clear();
     view.name = "settings";
     return changed(f.students === "on" ? "Saved. Next: the groups of students." : "Saved.");
   });
@@ -482,6 +487,7 @@
   const PARTS = { today: drawToday, staff: drawStaff, reports: drawReports, insights: drawInsights, compare: drawCompare, groups: drawGroups, settings: drawSettings };
   sections[TAB] = () => { countAlerts(); return draw(); };
   document.addEventListener("institution-changed", () => {
+    changedHere.clear();
     Object.assign(view, { name: "", day: "", staffDay: "" });
     open = file = null;
     classes = groups = courses = teachers = people = [];

@@ -39,6 +39,7 @@ from backend.auth import (
 from backend.campus_computers import computers
 from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
+from backend.day_plan import DayPlan
 from backend.days_off import DaysOff
 from backend.festive import Festive
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
@@ -75,6 +76,7 @@ from backend.engines import (
 from backend.building_plans import BuildingPlans
 from backend.exam_seats import ExamSeats
 from backend.foresight import Foresight
+from backend.subject_colours import SubjectColours
 from backend.supervisor import Supervisor, recognised
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
@@ -111,6 +113,7 @@ from backend.stage6_hardening import (
     build_cors_origins,
 )
 from backend.storage_connectors import StorageAndOrgProvisioningEngine
+from backend.teachers import Teachers
 from backend.tenant_vault import TenantVaultEngine
 from backend.vertical_blueprints import VerticalBlueprintEngine
 from backend.voice_assistant import VoiceRecognitionEngine
@@ -167,6 +170,8 @@ grid_engine = GridBuilderNormalizer(store, rbac)
 etl_engine = SanitizedETLWorker(store)
 scheduler_engine = PriorityPreemptionScheduler(store, rbac)
 days_off = DaysOff(store)
+day_plan = DayPlan(store)
+subject_colours = SubjectColours(store)
 festive = Festive(store)
 year = Year(store, days_off, festive)
 telemetry_engine = TelemetryAndGhostRoomEngine(store, rbac)
@@ -357,6 +362,8 @@ def _teachers_of(tenant_id: str) -> Callable[[Dict[str, Any]], List[str]]:
     return lambda ev: named(ev) or booked_by(ev)
 
 
+teachers = Teachers(store, governance_engine.members, attendance.teachers, booked_by)
+data_sources.same_names = teachers.overview
 knowledge = Knowledge(store, tenant_vault, LocalModel.from_env())
 copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
@@ -572,7 +579,7 @@ PLATFORM_MAY_CHANGE = (
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
 PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server
-PLATFORM_NEVER_SEES = "/api/v1/attendance/"  # names and attendance of students and staff, whatever an institution allows
+PLATFORM_NEVER_SEES = ("/api/v1/attendance/", "/api/v1/scheduler/teachers")  # names and attendance of students and staff, whatever an institution allows
 
 
 def platform_gate(
@@ -646,7 +653,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "DAYS_OFF_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "DAY_PLAN_CHANGED", "SUBJECT_COLOUR_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

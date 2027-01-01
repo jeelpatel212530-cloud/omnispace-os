@@ -1097,11 +1097,11 @@ class KioskActionEngine:
         }
 
     def _booking(self, summary: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        """The whole class for the tablet, without the email address of whoever booked it."""
+        """The whole class for the tablet, without the email address of whoever booked it and without the teacher: everybody in the corridor reads it."""
         if summary is None:
             return None
         hidden = {"course_or_dept_code": "Booked"} if summary["title"] == "Booked" else {}
-        return {**{k: v for k, v in self.store.schedules[summary["event_id"]].items() if k != "created_by"}, "title": summary["title"], **hidden}
+        return {**{k: v for k, v in self.store.schedules[summary["event_id"]].items() if k not in ("created_by", "teachers")}, "title": summary["title"], **hidden}
 
     def _next_change(self, sp: Dict[str, Any]) -> Optional[str]:
         """The next moment this room shows something else by itself: a class or a check-in begins or ends."""

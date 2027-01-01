@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from pydantic import Field
 
-from backend.deps import _authorize, _handle_err, _session_email, exam_planner, require_access
+from backend.deps import _authorize, _handle_err, _session_email, exam_planner, require_access, subject_colours
 from backend.routers.body import Body, FileText
 
 router = APIRouter(tags=["exams"], dependencies=[Depends(require_access)])
@@ -80,7 +80,9 @@ def _who(request: Request, tenant_id: str) -> tuple[str, Optional[str]]:
 @router.get(BASE)
 def list_plans(target_tenant_id: str, request: Request) -> Dict[str, Any]:
     try:
-        return exam_planner.plans(target_tenant_id, *_who(request, target_tenant_id))
+        found = exam_planner.plans(target_tenant_id, *_who(request, target_tenant_id))
+        subject_colours.show_exams(target_tenant_id, found["plans"])
+        return found
     except Exception as exc:
         _handle_err(exc)
 
