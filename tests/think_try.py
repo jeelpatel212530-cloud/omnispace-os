@@ -22,8 +22,11 @@ def ask(question: str, documents: str, think: bool) -> dict:
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"{documents}\n\nQuestion: {question}"}]}
     request = urllib.request.Request("http://127.0.0.1:11434/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     begun = monotonic()
-    with urllib.request.urlopen(request, timeout=1500) as reply:
-        said = json.load(reply)
+    try:
+        with urllib.request.urlopen(request, timeout=1500) as reply:
+            said = json.load(reply)
+    except OSError as exc:
+        return {"text": f"PROBLEM {exc} {getattr(exc, 'read', lambda: b'')()[:200]!r}", "tokens": 0, "seconds": monotonic() - begun}
     return {"text": said["message"]["content"].strip(), "tokens": said.get("eval_count", 0), "seconds": monotonic() - begun}
 
 
