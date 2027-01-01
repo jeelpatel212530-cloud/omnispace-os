@@ -89,5 +89,21 @@ class TestDoorsOfTheDrawing(unittest.TestCase):
         self.assertEqual([len([d for d in p["doors"] if not d.get("out")]) for p in layout["parts"]], [1, 1, 0])
 
 
+class TestWhatStandsThere(unittest.TestCase):
+    """A room without a word is named by its furniture, and stays a guess. Words win, except for the store under the stairs."""
+    def parts(self, words: dict, things: dict, stairs: list) -> dict:
+        sheet = {"rooms": [[(2.0, 2.0, 236.0, 196.0)], [(242.0, 2.0, 156.0, 196.0)], [(2.0, 202.0, 396.0, 116.0)]], "wall": 4.0, "size": [400, 320], "texts": [], "openings": [], "stairs": stairs, "things": things}
+        parts, _ = floor_parts(sheet, words, 1, 40.0, set())
+        return {p["seen"][0] + p["seen"][1]: p for p in parts}
+
+    def test_furniture(self) -> None:
+        parts = self.parts({2: ("Corridor", "")}, {"0": {"desks": 0.3}, "1": {"bath": 0.15, "cupboard": 0.1}}, [])
+        self.assertEqual([(parts[k]["kind"], "kind" in parts[k]["unsure"]) for k in (4, 244)], [("classroom", True), ("washroom", True)])
+
+    def test_words_win(self) -> None:
+        parts = self.parts({0: ("Library", ""), 1: ("Store", "")}, {"0": {"desks": 0.3}}, [[246.0, 6.0, 140.0, 180.0]])
+        self.assertEqual([parts[k]["kind"] for k in (4, 244)], ["library", "stairs"])
+
+
 if __name__ == "__main__":
     unittest.main()

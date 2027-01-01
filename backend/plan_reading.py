@@ -453,6 +453,15 @@ def _guessed_kind(boxes: List[Box], everywhere: List[List[Box]]) -> str:
     return "storage_room" if area < 9 else "office" if area < 28 else "classroom"
 
 
+def _kind_by_furniture(things: Dict[str, float]) -> Tuple[str, str]:
+    """(kind, name) from what was seen standing in a room. `things`: what, and how much of the room it takes."""
+    for thing, least, kind, name in (("bath", 0.04, "washroom", "Bathroom"), ("desks", 0.1, "classroom", ""), ("bed", 0.08, "hostel_room", "Bedroom"), ("kitchen", 0.06, "canteen", "Kitchen"),
+                                     ("seats", 0.05, "study_room", "Living room"), ("table", 0.1, "boardroom", "Room with a table")):
+        if things.get(thing, 0.0) >= least:
+            return kind, name
+    return "", ""
+
+
 def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor: int, metre: float, codes: set[str]) -> Tuple[List[Dict[str, Any]], Tuple[float, float]]:
     """The parts of one floor of a plan. What was guessed is in "unsure", and "seen" is where the room is in the picture."""
     rooms, corner = in_metres(sheet, metre)
@@ -464,8 +473,11 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
         words, seen = names.get(n, ("", ""))
         said = understood(words)
         steps = sum(_part_of((float(x), float(y), float(w), float(d)), b) * w * d for x, y, w, d in sheet.get("stairs") or () for b in sheet["rooms"][n])
-        if not seen and steps > 0.5 * sum(b[2] * b[3] for b in sheet["rooms"][n]):
-            seen = "stairs"
+        named = ""
+        if steps > 0.5 * sum(b[2] * b[3] for b in sheet["rooms"][n]) and said.kind in ("", "storage_room"):  # the store under the stairs is written where the stairs are
+            seen, said = "stairs", understood("")
+        elif not said.kind and not seen:
+            seen, named = _kind_by_furniture(sheet.get("things", {}).get(str(n), {}))
         kind = said.kind or seen or _guessed_kind(boxes, rooms)
         more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here; the rest of its corners is lost
         for k, (x, y, w, d) in enumerate([max(boxes, key=lambda b: b[2] * b[3])] if kind not in WALKS else boxes):
@@ -473,6 +485,8 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
             part: Dict[str, Any] = {"id": "", "floor": floor, "kind": kind, "name": TITLES[kind], "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d,
                                     "seen": [round(px), round(py), round(pw), round(pd)]}
             describe(part, said, seen, codes, written)
+            if named and not said.name:
+                part["name"] = named
             if sheet.get("read", {}).get(str(n), ("", 1.0))[1] < SURELY_READ:  # a language model looks at it as well, or a person
                 part["unsure"] = [*part.get("unsure", []), *({"kind", "words"} - set(part.get("unsure", [])))]
             if more:

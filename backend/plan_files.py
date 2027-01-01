@@ -87,7 +87,18 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
         if not flat and len(plan.rooms) > 1 and time.monotonic() - began < TIME_FOR_WORDS:  # a picture has no words of its own: they are read
             rooms, said, large = read_and_used(plan.picture, plan.fine, plan.rooms, plan.wall, plan.words)
             sheets[-1].update(rooms=rooms, read={str(n): [words, round(sure, 2)] for n, (words, sure) in said.items()}, metre=round(large, 3), metre_from="measures" if large else "")
+        if plan.things:
+            sheets[-1]["things"] = _what_stands_where(plan.rooms, plan.things, sheets[-1]["rooms"])
     return sheets
+
+
+def _what_stands_where(seen: List[Any], things: List[Dict[str, float]], rooms: List[Any]) -> Dict[str, Dict[str, float]]:
+    """What stands in each room, also after names have added rooms. Not for a space that was cut in two: nobody knows in which part it stands."""
+    def same(a: Any, b: Any) -> bool:
+        both = sum(max(0.0, min(x + w, u + p) - max(x, u)) * max(0.0, min(y + d, v + q) - max(y, v)) for x, y, w, d in a for u, v, p, q in b)
+        return bool(both > 0.7 * max(sum(w * d for _, _, w, d in a), sum(w * d for _, _, w, d in b)))
+
+    return {str(n): stands for n, room in enumerate(rooms) for old, stands in zip(seen, things, strict=True) if stands and same(room, old)}
 
 
 def _nearest(boxes: List[Any], x: float, y: float) -> int:

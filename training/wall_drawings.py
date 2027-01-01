@@ -1,5 +1,5 @@
 """
-Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door, window or stairs.
+Floor plans that never existed, drawn in the many ways of real ones, with the answer for each pixel: outside, room, wall, door, window or stairs, and what stands there.
 backend/wall_model.py learns from them (training/train_walls.py). Nothing here comes from anybody's drawing: the layouts are thrown with dice.
 
     python -m training.wall_drawings 12 sheet.png       a look at twelve of them
@@ -17,6 +17,8 @@ import numpy as np
 
 OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
 KINDS = 6
+NOTHING, BATH, KITCHEN, BED, SEATS, TABLE, DESKS, CUPBOARD = range(8)  # what stands in a room tells what it is for
+THINGS = 8
 Ink = int
 CELL = 0.1  # metres: all layouts stand on this grid
 NAMES = """BEDROOM;BED ROOM;MASTER BEDROOM;LIVING ROOM;DRAWING;HALL;KITCHEN;DINING;TOILET;WC;BATH;BATHROOM;STORE;STUDY;OFFICE;LOBBY;PASSAGE;FOYER;ENTRANCE;PUJA;UTILITY;WASH;BALCONY;TERRACE;PORCH;VERANDAH;
@@ -138,9 +140,13 @@ class Sheet:
     def __init__(self, high: int, wide: int, px: float, luck: random.Random) -> None:
         self.ink = np.full((high, wide), 255, np.uint8)
         self.steps = np.zeros((high, wide), np.uint8)  # where stairs are
+        self.things = np.zeros((high, wide), np.uint8)
         self.px, self.luck = px, luck  # pixels for a metre
         self.thin = max(1, round(px * luck.uniform(0.012, 0.03)))
         self.shade = luck.choice((0, 0, 0, 30, 60, 90))
+
+    def mark(self, thing: int, x: float, y: float, w: float, d: float) -> None:
+        cv2.rectangle(self.things, (round(x), round(y)), (round(x + w), round(y + d)), thing, -1)
 
     def line(self, a: Tuple[float, float], b: Tuple[float, float], ink: Optional[int] = None, wide: Optional[int] = None) -> None:
         cv2.line(self.ink, (round(a[0]), round(a[1])), (round(b[0]), round(b[1])), self.shade if ink is None else ink, wide or self.thin, cv2.LINE_AA)
@@ -195,6 +201,7 @@ def _bed(s: Sheet, x: float, y: float, w: float, d: float) -> None:
         return
     bx, by = luck.choice((x, x + w - bw, x + (w - bw) / 2)), luck.choice((y, y + d - bd))
     s.box(bx, by, bw, bd, fill=luck.choice((None, 255, 235)))
+    s.mark(BED, bx, by, bw, bd)
     n = 1 if min(bw, bd) < 1.2 * m else 2
     for k in range(n):  # pillows
         if turned:
@@ -213,6 +220,7 @@ def _table(s: Sheet, x: float, y: float, w: float, d: float) -> None:
     if tw + 1.2 * m > w or td + 1.2 * m > d:
         return
     cx, cy = luck.uniform(x + tw / 2 + 0.5 * m, x + w - tw / 2 - 0.5 * m), luck.uniform(y + td / 2 + 0.5 * m, y + d - td / 2 - 0.5 * m)
+    s.mark(TABLE, cx - tw / 2 - 0.1 * m, cy - td / 2 - 0.4 * m, tw + 0.2 * m, td + 0.8 * m)
     if luck.random() < 0.3:
         s.oval(cx, cy, td / 2, td / 2)
     else:
@@ -230,6 +238,7 @@ def _sofa(s: Sheet, x: float, y: float, w: float, d: float) -> None:
         return
     a, b = luck.uniform(x, x + w - long), luck.choice((y + 0.05 * m, y + d - 0.9 * m))
     s.box(a, b, long, 0.85 * m)
+    s.mark(SEATS, a, b, long, 0.85 * m)
     s.box(a + 0.15 * m, b + 0.2 * m, long - 0.3 * m, 0.6 * m)
     for k in range(1, 3):
         s.line((a + long * k / 3, b + 0.2 * m), (a + long * k / 3, b + 0.8 * m))
@@ -248,6 +257,7 @@ def _cupboards(s: Sheet, x: float, y: float, w: float, d: float) -> None:
     start = luck.choice((0.0, long - count * 0.6 * m))
     dashed = luck.random() < 0.25
     look = luck.choice(("", "", "x", "/", "N"))
+    s.mark(CUPBOARD, *(((x + w - deep if far else x), y + start, deep, count * 0.6 * m) if upright else (x + start, (y + d - deep if far else y), count * 0.6 * m, deep)))
     for k in range(count):
         t = start + k * 0.6 * m
         bx, by, bw, bd = ((x + w - deep if far else x), y + t, deep, 0.6 * m) if upright else (x + t, (y + d - deep if far else y), 0.6 * m, deep)
@@ -271,6 +281,7 @@ def _kitchen(s: Sheet, x: float, y: float, w: float, d: float) -> None:
         return
     deep, by = 0.6 * m, luck.choice((y, y + d - 0.6 * m))
     s.box(x, by, w, deep)
+    s.mark(KITCHEN, x, by, w, deep)
     hob = luck.uniform(x, x + w - 1.3 * m)
     for a in (0.15, 0.45):
         for b in (0.15, 0.45):
@@ -289,14 +300,18 @@ def _bath(s: Sheet, x: float, y: float, w: float, d: float) -> None:
     a = luck.uniform(x + 0.05 * m, x + w - 0.5 * m)
     top = luck.random() < 0.5
     s.box(a, y if top else y + d - 0.2 * m, 0.4 * m, 0.2 * m)
+    s.mark(BATH, a, y if top else y + d - 0.68 * m, 0.4 * m, 0.68 * m)
     s.oval(a + 0.2 * m, y + 0.42 * m if top else y + d - 0.42 * m, 0.18 * m, 0.25 * m)
     b = luck.uniform(y, y + d - 0.5 * m)
     left = luck.random() < 0.5
     s.box(x if left else x + w - 0.4 * m, b, 0.4 * m, 0.5 * m)
+    s.mark(BATH, x if left else x + w - 0.4 * m, b, 0.4 * m, 0.5 * m)
     s.oval(x + 0.2 * m if left else x + w - 0.2 * m, b + 0.25 * m, 0.14 * m, 0.17 * m)
     if w > 1.5 * m and d > 1.5 * m:
         sx, sy = luck.choice((x, x + w - 0.9 * m)), luck.choice((y, y + d - 0.9 * m))
         how = luck.random()
+        if how < 0.6:
+            s.mark(BATH, sx, sy, 0.9 * m, 0.9 * m)
         if how < 0.4:
             s.box(sx, sy, 0.9 * m, 0.9 * m)
             s.line((sx, sy), (sx + 0.9 * m, sy + 0.9 * m))
@@ -306,6 +321,7 @@ def _bath(s: Sheet, x: float, y: float, w: float, d: float) -> None:
                 s.dashed(p, q, 0.1 * m, 0.06 * m)
         elif min(w, d) > 1.6 * m:
             s.box(x, y, 1.6 * m, 0.7 * m)
+            s.mark(BATH, x, y, 1.6 * m, 0.7 * m)
             s.oval(x + 0.8 * m, y + 0.35 * m, 0.7 * m, 0.27 * m)
 
 
@@ -363,6 +379,7 @@ def _desks(s: Sheet, x: float, y: float, w: float, d: float) -> None:
     for a in np.arange(x + 0.5 * m, x + w - dw - 0.3 * m, dw + luck.choice((0.0, 0.5, 0.8)) * m):
         for b in np.arange(y + 0.9 * m, y + d - dd - 0.3 * m, dd + gap):
             s.box(a, b, dw, dd)
+            s.mark(DESKS, a, b, dw, dd + (0.35 * m if gap > 0.5 * m else 0))
             if gap > 0.5 * m:
                 s.box(a + dw * 0.3, b + dd + 0.05 * m, 0.35 * m, 0.3 * m)
 
@@ -531,6 +548,7 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         (_door if h.kind == DOOR else _window)(s, here, t, look)
 
     _around(s, place, spans, edges, (ox, oy), k, kinds)
+    answer[answer == ROOM] += 8 * s.things[answer == ROOM]  # kind of place + 8 x what stands there
     ink = s.ink
     if luck.random() < 0.3:  # only a part of a larger plan: the walls go on past the edge of the picture
         high, wide = ink.shape
@@ -858,9 +876,11 @@ def _worse(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np
 
 def smaller(answer: np.ndarray, size: Tuple[int, int]) -> np.ndarray:
     """Thin walls stay when the picture gets smaller: a place is wall when a good part of it is."""
-    parts = np.stack([cv2.resize((answer == k).astype(np.float32), size, interpolation=cv2.INTER_AREA if size[0] < answer.shape[1] else cv2.INTER_LINEAR) for k in range(KINDS)])
+    way = cv2.INTER_AREA if size[0] < answer.shape[1] else cv2.INTER_LINEAR
+    parts = np.stack([cv2.resize((answer % 8 == k).astype(np.float32), size, interpolation=way) for k in range(KINDS)])
     parts[2:5] *= 1.9
-    return parts.argmax(0).astype(np.uint8)
+    kinds = parts.argmax(0).astype(np.uint8)
+    return kinds + 8 * cv2.resize(answer // 8, size, interpolation=cv2.INTER_NEAREST) * (kinds == ROOM)
 
 
 def main() -> None:
@@ -871,7 +891,8 @@ def main() -> None:
     for seed in range(first, first + count):
         ink, answer = drawing(seed)
         pair = []
-        for im in (cv2.cvtColor(ink, cv2.COLOR_GRAY2BGR), colours[answer]):
+        stands = np.array([[225, 245, 225], [230, 200, 60], [60, 200, 250], [200, 160, 250], [120, 220, 120], [80, 160, 200], [250, 120, 120], [170, 170, 170]], np.uint8)[answer // 8]
+        for im in (cv2.cvtColor(ink, cv2.COLOR_GRAY2BGR), np.where((answer >= 8)[..., None], stands, colours[answer % 8])):
             z = 440 / max(im.shape[:2])
             cell = np.full((450, 450, 3), 200, np.uint8)
             im = cv2.resize(im, None, fx=z, fy=z, interpolation=cv2.INTER_AREA)

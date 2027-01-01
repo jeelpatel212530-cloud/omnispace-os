@@ -22,6 +22,8 @@ from backend.plan_files import CORES
 Grey = np.ndarray
 Mask = np.ndarray
 OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
+KINDS = 6
+THINGS = ("", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")  # what stands in a room tells what it is for
 FILE = Path(os.environ.get("OMNISPACE_WALL_MODEL", "") or Path(__file__).parent / "models" / "walls.onnx")
 SIDE = 1024  # pixels of the longer side that the net looks at
 STEP = 32  # its sizes are multiples of this
@@ -29,7 +31,8 @@ TURNS = tuple(int(t) for t in os.environ.get("OMNISPACE_TURNS", "0"))
 LEAST_ROOM = 0.0012  # of the whole picture
 SHUT = float(os.environ.get("SHUT", 0.5))  # from here on a place is part of a wall, a door or a window
 NECK = float(os.environ.get("NECK", 0.45))  # of a usual door: what hangs together only through something narrower than twice that is two rooms
-FAINT = float(os.environ.get("FAINT", 0.15))  # less than that between two pieces, and they are one room
+FAINT = float(os.environ.get("FAINT", 0.1))  # less than that between two pieces, and they are one room
+OPEN = float(os.environ.get("OPEN", 0.35))  # of the edge of a room
 LEAST_OPENING = float(os.environ.get("LEAST_OPENING", 0.4))  # of a usual door
 SPECK = float(os.environ.get("SPECK", 3))  # thicknesses of a wall: shorter pieces that stand alone are no walls
 JOIN = float(os.environ.get("JOIN", 0.35))  # of a usual door: gaps in an opening that are closed
@@ -52,6 +55,7 @@ class Seen(NamedTuple):
     openings: List[Opening]
     beside: Dict[Tuple[int, int], float]  # two rooms with a wall between them: how long it is, in pixels
     stairs: List[Tuple[float, float, float, float]]  # x, y, w, d
+    things: List[Dict[str, float]]  # for each room, how much of it each of THINGS takes
     sure: List[float]  # for each room
     wall: float  # thickness in pixels
     zoom: float  # the net's pixels for one pixel of the picture
@@ -83,11 +87,11 @@ def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     by = side / max(picture.shape)
     high, wide = (max(2 * STEP, round(v * by / STEP) * STEP) for v in picture.shape)
     small = cv2.resize(picture, (wide, high), interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR)
-    total = np.zeros((6, high, wide), np.float32)
+    total: np.ndarray = np.zeros(())
     for turn in TURNS:  # the same plan from several sides: what it sees each time is so, and the rest was chance
         said = net.run(None, {"ink": np.ascontiguousarray(np.rot90(small, turn))[None, None].astype(np.float32) / 255})[0][0]
-        said = np.exp(said - said.max(0))
-        total += np.rot90(said / said.sum(0), -turn, (1, 2))
+        parts = [np.exp(some - some.max(0)) for some in (said[:KINDS], said[KINDS:]) if len(some)]  # two questions: what kind of place, and what stands there
+        total = total + np.rot90(np.concatenate([some / some.sum(0) for some in parts]), -turn, (1, 2))
     return total / len(TURNS)
 
 
@@ -102,14 +106,17 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     across, down = shape[1] / wide, shape[0] / high  # pixels of the picture for one of the net's
     closed = share[WALL] + share[DOOR] + share[WINDOW]
     inside = share[ROOM] + share[STAIRS]
-    what = share.argmax(0)
+    what = share[:KINDS].argmax(0)
     wall = _thickness(what == WALL)
     shut = _without_specks(closed > SHUT, wall)
     door = _usual_door(what == DOOR, wall)
     free = ~shut & (inside + closed > share[OUTSIDE])
     core, count = _parted(free, closed, NECK * door, LEAST_ROOM * free.size)
+    core, count = _closed_in(core, count, what == OUTSIDE, wall)
     rooms = _to_the_middle(core, what == OUTSIDE, 0.75 * wall + 3)
     openings = [o for kind in (DOOR, WINDOW) for o in _openings(_joined(what == kind, wall, door), kind, core, share, wall) if max(abs(o.a[0] - o.b[0]), abs(o.a[1] - o.b[1])) > LEAST_OPENING * door]
+    stands = share[KINDS:].argmax(0) if len(share) > KINDS else np.zeros_like(what)
+    things = [{THINGS[k]: round(n / max(1, int((core == room).sum())), 3) for k, n in enumerate(np.bincount(stands[core == room], minlength=len(THINGS)).tolist()) if k and n} for room in range(count)]
     sure = [float(inside[core == n].mean()) for n in range(count)]
     steps = (share[STAIRS] > 0.5).astype(np.uint8)
     n_steps, _, facts, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(steps, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), connectivity=4)
@@ -122,7 +129,7 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
         as_given(rooms), as_given(core), as_given(_buildings(what, core, wall)), count,
         [o._replace(a=(o.a[0] * across, o.a[1] * down), b=(o.b[0] * across, o.b[1] * down)) for o in openings],
         {pair: long * (across + down) / 2 for pair, long in _beside(rooms).items()},
-        stairs, sure, wall * (across + down) / 2, 2 / (across + down),
+        stairs, things, sure, wall * (across + down) / 2, 2 / (across + down),
     )
 
 
@@ -197,6 +204,21 @@ def _one_again(rooms: np.ndarray, closed: np.ndarray) -> np.ndarray:
         if float(np.mean(much)) < FAINT:
             of[of == of[b]] = of[a]
     return np.asarray(of[rooms])
+
+
+def _closed_in(core: np.ndarray, count: int, outside: Mask, wall: float) -> Tuple[np.ndarray, int]:
+    """Only what has walls around it. A place whose edge lies open to the outside for a good part is a yard, or the space between two measures."""
+    if not count or not outside.any():
+        return core, count
+    near = cv2.dilate(outside.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    inner = cv2.erode(np.pad((core >= 0).astype(np.uint8), 1), np.ones((3, 3), np.uint8))[1:-1, 1:-1] > 0
+    edge = (core >= 0) & ~inner
+    all_of_it = np.bincount(core[edge], minlength=count)
+    open_ = np.bincount(core[edge & near], minlength=count)
+    kept = np.flatnonzero(open_ < OPEN * np.maximum(1, all_of_it))
+    of = np.full(count + 1, -1, np.int32)  # the last one is for -1
+    of[kept] = np.arange(len(kept))
+    return np.asarray(of[core]), len(kept)
 
 
 def _buildings(what: np.ndarray, core: np.ndarray, wall: float) -> np.ndarray:

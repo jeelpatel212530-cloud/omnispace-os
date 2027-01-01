@@ -24,7 +24,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from training.wall_drawings import KINDS, drawing, smaller
+from training.wall_drawings import KINDS, THINGS, drawing, smaller
 
 CROP, BATCH = 512, 8
 PIECES = 3  # of each drawing
@@ -43,7 +43,7 @@ class Net(nn.Module):
         last = widths[-1]
         self.around = nn.ModuleList([nn.Sequential(nn.Conv2d(last, last // 4, 3, padding=r, dilation=r, bias=False), nn.BatchNorm2d(last // 4), nn.ReLU(True)) for r in (1, 3, 6, 10)])
         self.up = nn.ModuleList([_two(widths[n] + widths[n - 1], widths[n - 1]) for n in range(len(widths) - 1, 0, -1)])
-        self.out = nn.Conv2d(widths[0], KINDS * 4, 1)
+        self.out = nn.Conv2d(widths[0], (KINDS + THINGS) * 4, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = F.pixel_unshuffle(x, 2)  # four neighbours become one place with four numbers: a quarter of the work, and nothing is lost
@@ -88,8 +88,12 @@ class Drawings(torch.utils.data.IterableDataset):  # type: ignore[type-arg]
                 yield waiting.pop(mix.randrange(len(waiting)))
 
 
-def loss_of(said: torch.Tensor, right: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-    plain = F.cross_entropy(said, right, weight=weight)
+def loss_of(said: torch.Tensor, both_answers: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    right, stands = both_answers % 8, both_answers // 8
+    here = right != 0  # nobody asks what stands outside
+    things = (F.cross_entropy(said[:, KINDS:], stands, reduction="none") * here * (1 + 2 * (stands > 0))).sum() / (here.sum() + 1)
+    said = said[:, :KINDS]
+    plain = F.cross_entropy(said, right, weight=weight) + 0.4 * things
     share = said.softmax(1)
     wanted = F.one_hot(right, KINDS).permute(0, 3, 1, 2).to(share.dtype)
     both, all_of_it = (share * wanted).sum((0, 2, 3)), (share + wanted).sum((0, 2, 3))
@@ -103,6 +107,13 @@ def learn(file: Path, hours: float, workers: int, steps: int, rate: float) -> No
     mean = {k: v.clone().float() if v.is_floating_point() else v.clone() for k, v in (kept.get("mean") or net.state_dict()).items()}
     optimizer = torch.optim.AdamW(net.parameters(), rate, weight_decay=0.01)
     if kept:
+        if len(kept["net"]["out.bias"]) < len(net.out.bias):  # it learned fewer things until now: they get new places, and the rest stays
+            own = {k: v.cpu() for k, v in net.state_dict().items()}
+            for some in (kept["net"], mean):
+                for name in ("out.weight", "out.bias"):
+                    some[name] = torch.cat([some[name], 0.1 * own[name][len(some[name]):]])
+            last = [n for n, (name, _) in enumerate(net.named_parameters()) if name.startswith("out.")]
+            kept["optimizer"]["state"] = {k: v for k, v in kept["optimizer"]["state"].items() if k not in last}
         net.load_state_dict(kept["net"])
         optimizer.load_state_dict(kept["optimizer"])
     mean = {k: v.to(device) for k, v in mean.items()}
@@ -152,18 +163,21 @@ def loaded(file: Path) -> Net:
 def check(file: Path, count: int) -> None:
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     net = loaded(file).to(device)
-    both, either = np.zeros(KINDS), np.zeros(KINDS)
+    both, either = np.zeros(KINDS + THINGS), np.zeros(KINDS + THINGS)
     for seed in range(HIDDEN, HIDDEN + count):
         ink, answer = drawing(seed)
         zoom = 1024 / max(ink.shape)
         size = round(ink.shape[1] * zoom / 32) * 32, round(ink.shape[0] * zoom / 32) * 32
         answer = smaller(answer, size)
         with torch.no_grad():
-            said = net(torch.from_numpy(cv2.resize(ink, size, interpolation=cv2.INTER_AREA))[None, None].to(device).float() / 255)[0].argmax(0).cpu().numpy()
-        for k in range(KINDS):
-            both[k] += ((said == k) & (answer == k)).sum()
-            either[k] += ((said == k) | (answer == k)).sum()
-    print("the same of both:", {name: round(float(a / max(1, b)), 3) for name, a, b in zip(("outside", "room", "wall", "door", "window", "stairs"), both, either)})
+            said = net(torch.from_numpy(cv2.resize(ink, size, interpolation=cv2.INTER_AREA))[None, None].to(device).float() / 255)[0]
+        kinds, things = said[:KINDS].argmax(0).cpu().numpy(), said[KINDS:].argmax(0).cpu().numpy()
+        for k in range(KINDS + THINGS):
+            a, b = (kinds == k, answer % 8 == k) if k < KINDS else ((things == k - KINDS) & (answer % 8 != 0), (answer // 8 == k - KINDS) & (answer % 8 != 0))
+            both[k] += (a & b).sum()
+            either[k] += (a | b).sum()
+    names = ("outside", "room", "wall", "door", "window", "stairs", "nothing", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")
+    print("the same of both:", {name: round(float(a / max(1, b)), 3) for name, a, b in zip(names, both, either)})
 
 
 def to_onnx(file: Path, out: Path) -> None:

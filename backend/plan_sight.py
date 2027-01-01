@@ -8,7 +8,6 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 from __future__ import annotations
 
 import itertools
-import os
 import time
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -40,6 +39,7 @@ class Found(NamedTuple):
     words: Optional[List[Seen]] = None  # what is written in it, in its pixels, when that had to be read already
     openings: Optional[List[Tuple[int, float, float, float, float, float]]] = None  # doors and windows: kind, from x, y to x, y, and how sure. None: nobody looked for them
     stairs: Optional[List[Box]] = None
+    things: Optional[List[Dict[str, float]]] = None  # for each room what stands in it, and how much of the room it takes
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
@@ -695,7 +695,7 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     if not is_flat:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
-    if not is_flat and os.environ.get("OMNISPACE_ROOMS") == "net" and (clear := by_the_net(big)):
+    if not is_flat and (clear := by_the_net(big)):  # the rules below are for drawings made by a program, and for where the net is missing
         return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in clear]
     whole = (0, 0, big.shape[1], big.shape[0])
     shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
@@ -750,7 +750,7 @@ def by_the_net(big: Grey) -> Optional[List[Found]]:
         doors = sorted(max(abs(o[3] - o[1]), abs(o[4] - o[2])) for o in openings if o[0] == wall_model.DOOR and o[5] > 0.6)
         stairs = [((x - x0) * zoom, (y - y0) * zoom, w * zoom, d * zoom) for x, y, w, d in seen.stairs if here[min(int(y + d / 2), here.shape[0] - 1), min(int(x + w / 2), here.shape[1] - 1)]]
         fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
-        found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs))
+        found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs, [seen.things[k] for k in kept]))
     return found or None
 
 
