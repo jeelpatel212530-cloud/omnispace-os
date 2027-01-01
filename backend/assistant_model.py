@@ -85,7 +85,7 @@ _ASKS_BACK = re.compile(r"\b(?:depends\s+on\s+what\s+you|need\s+to\s+know\s+(?:w
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
-_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have(?!\s+to\b)|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
+_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have(?!\s+to\b)|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b|\bno\b[^.;]{1,40}\b(?:is|are) (?:mentioned|listed|stated)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
 
 

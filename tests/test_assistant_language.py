@@ -202,6 +202,12 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Is S102 free the day after tomorrow from 11:00 to 12:00?")["suggestion"], "")  # a student may not
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
+    def test_what_no_source_mentions_is_not_denied(self) -> None:
+        self.add("The library is open on weekdays until 19:00.", "Library.txt")
+        said = "No, there is no swimming pool at the college. There is a library, but no swimming pool is mentioned."
+        self.answers = [said] * 4
+        self.assertNotIn("there is no swimming pool", self.ask("Is there a swimming pool for students?")["response"])
+
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""
         self.add("The library is open on weekdays until 19:00.", "Library.txt")

@@ -132,12 +132,15 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", question)], _on_days(question)
     if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(question) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []
-    at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return"}
+    at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
     theirs = [(len(asks & _stems(text)), text) for text in passages if _HOURS.search(text)]
     best = max((n for n, _ in theirs), default=0)
     if not best or sum(n == best for n, _ in theirs) != 1:
         return []
-    parts = [(found, _on_days(part)) for s in _SENTENCES.split(next(text for n, text in theirs if n == best)) for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
+    lines = _SENTENCES.split(next(text for n, text in theirs if n == best))
+    if any(_HOURS.search(s) and re.search(r"\b(?:emergenc\w*|closed|breaks?|except|only\s+(?:for|with))\b", s, re.I) for s in lines):  # hours with a condition
+        return []
+    parts = [(found, _on_days(part)) for s in lines for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
     hours = [h for h, on in parts if days <= on] if days else [h for h, _ in parts]
     if len(hours) != 1 or days and len(parts) > 1 and not all(on for _, on in parts):
         return []

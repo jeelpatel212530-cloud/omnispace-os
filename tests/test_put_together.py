@@ -39,6 +39,11 @@ class TestPutTogether(unittest.TestCase):
         self.assertEqual(put_together("What do 6 cups cost?", [cups]), ["3 at 50 rupees are 150 rupees, the other 3 at 40 rupees are 120 rupees, together 270 rupees."])
         self.assertEqual(put_together("What do 2 cups cost?", [cups]), ["2 times 50 rupees is 100 rupees."])
 
+    def test_hours_of_the_thing_that_is_meant(self) -> None:
+        bikes, tea = "Bike loans. Bike loans. Helmets are free. Fetch and bring back only between 14:30 and 16:10.", "Tea room. Tea room. Two kinds of cake. Open from 8:30 to 11:00."
+        self.assertEqual(within_the_hours("Can I fetch a helmet at half past one in the afternoon?", [bikes, tea]), ["13:30 is before 14:30, so that is too early."])
+        self.assertEqual(within_the_hours("Can I come to the vet at 1:30 pm?", ["Vet. Vet. From 13:00 to 14:00 only for emergencies."]), [])
+
     def test_what_a_group_pays(self) -> None:
         zoo = "Zoo. Zoo. A ticket costs 80 rupees, for students 50 rupees. Groups of 10 and more get a quarter off."
         for question, said in (("What does each of us pay if 12 visitors come?", "80 rupees with a quarter off are 60 rupees for each."), ("What do 12 visitors pay?", "80 rupees with a quarter off are 60 rupees, and 12 times 60 rupees is 720 rupees."),
