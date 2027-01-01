@@ -683,26 +683,45 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     zoom = big.shape[1] / picture.shape[1]
     whole = (0, 0, big.shape[1], big.shape[0])
     shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
-    looks, begun = [], time.monotonic()
-    clean = is_flat or _has_no_grain(picture)
-    for way in ("",) if clean else ("most", "soft", "finer"):
-        found = _look(big, whole, 0, way=way)
-        looks.append(_with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found)
-        if time.monotonic() - begun > ENOUGH * len(looks) / (len(looks) + 1):  # a large sheet with several plans: what was seen so far has to do
-            break
-    found = looks[0] if clean else _agreed(looks)
+    looks: Dict[str, List[Found]] = {}
+    begun = time.monotonic()
+
+    def look(way: str) -> List[Found]:
+        if way not in looks:
+            found = _look(big, whole, 0, way=way)
+            looks[way] = _with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found
+        return looks[way]
+
+    if is_flat or _has_no_grain(picture) and _same(look(""), look("most")):  # two looks at a clean picture that see the same are enough
+        found = look("")
+    else:
+        three: List[List[Found]] = []
+        for way in ("most", "soft", "finer"):
+            three.append(look(way))
+            if time.monotonic() - begun > ENOUGH * len(three) / (len(three) + 1):  # a large sheet with several plans: what was seen so far has to do
+                break
+        found = _agreed(three)
     return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in found]
 
 
 def _has_no_grain(picture: Grey) -> bool:
-    """Drawn by a program and never on paper: nearly all of the sheet has one and the same colour, and one look at it is enough."""
+    """Drawn by a program and never on paper: nearly all of the sheet has one and the same colour."""
     count = np.bincount(picture[::2, ::2].astype(np.uint8).ravel(), minlength=256)
     most = int(count.argmax())
     return bool(count[max(0, most - 2):most + 3].sum() > 0.6 * count.sum())
 
 
+def _same(one: List[Found], two: List[Found]) -> bool:
+    """Whether two looks see the same plans with the same rooms."""
+    def rooms(plan: Found) -> List[List[Box]]:
+        x0, y0, zoom = plan.place
+        return [[(x / zoom + x0, y / zoom + y0, w / zoom, h / zoom) for x, y, w, h in room] for room in plan.rooms]
+
+    return len(one) == len(two) and all(len(a.rooms) == len(b.rooms) and all(any(_alike(room, other) > 0.6 for other in rooms(b)) for room in rooms(a)) for a, b in zip(one, two, strict=True))
+
+
 def _agreed(looks: List[List[Found]]) -> List[Found]:
-    """A scan or a photo is looked at in three ways, and each of them goes wrong in another place. What most of them see comes first, then what one alone sees where nothing is yet."""
+    """A picture is looked at in three ways, and each of them goes wrong in another place. What most of them see comes first, then what one alone sees where nothing is yet."""
     count = sorted(len(look) for look in looks)[len(looks) // 2]
     looks = [look for look in looks if len(look) == count]
     plans = []

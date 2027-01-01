@@ -3,7 +3,7 @@
 import unittest
 
 from backend.quantities import counted
-from backend.what_is_left import what_is_left
+from backend.what_is_left import in_these_months, what_is_left
 
 POOL = "Swimming badge. The badge needs 40 points. At most 12 people may be in the water. Nobody swims more than an hour; members may come up to 8 times a month. The course starts on 3 May and lasts 4 weeks. The exam is on 20 June, and you sign up 10 days before."
 KIOSK = "Kiosk job. Helpers earn 80 rupees an hour and work at most 15 hours a week. After 20:00 they get 50 percent more."
@@ -67,6 +67,25 @@ class TestWhatIsLeft(unittest.TestCase):
         for question in ("Is the pool open at 10 pm?", "Is the pool open on 15 February?"):
             self.assertEqual(counted(question, ["At most 12 people may be in the water."]), [], question)
         self.assertTrue(counted("Can 15 of us come?", ["At most 12 people may be in the water."]))
+
+    def test_kinds_from_the_college_in_the_mountains(self) -> None:
+        for question, text, said in (
+            ("When is the rescue training after the next one?", "Rescue training. The training is every second Saturday from 8:30 to 13:00, next on 9 January.", "is 23 January."),
+            ("On which date does the avalanche course end?", "Avalanche course. The course lasts three days and starts on 29 January at 9:15.", "the last one is 31 January."),
+            ("I had 30 right answers in the avalanche test. Did I pass?", "Avalanche course. The test has 40 questions, and 32 right answers are needed.", "that is not enough."),
+            ("I had 33 right answers in the avalanche test. Did I pass?", "Avalanche course. The test has 40 questions, and 32 right answers are needed.", "that is enough."),
+        ):
+            self.assertTrue(what_is_left(question, 2027, [text])[0].endswith(said), question)
+        flats = ["Student flats. Heating is included from November to February; in other months it costs 20 rupees an hour."]
+        self.assertEqual(in_these_months("Do I pay for heating in January?", flats), ["January is one of the months from November to February."])
+        self.assertEqual(in_these_months("What does the heating cost in April?", flats), ["April is not among the months from November to February."])
+        self.assertEqual(in_these_months("Is there a bus in April?", flats), [])
+
+    def test_until_when_one_pays_after_giving_notice(self) -> None:
+        rule = ["Student flats. Whoever wants to leave gives notice by the 15th for the end of the next month."]
+        for day, until in (("20 March", "31 May"), ("10 March", "30 April"), ("20 December", "29 February"), ("15 December", "31 January")):
+            self.assertIn(f"until {until}.", what_is_left(f"I give notice for my flat on {day}. Until when do I pay?", 2027, rule)[0])
+        self.assertEqual(what_is_left("I give notice on 20 March. Until when do I pay?", 2027, ["Notice is given six weeks before."]), [])
 
 
 if __name__ == "__main__":

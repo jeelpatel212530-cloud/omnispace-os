@@ -55,6 +55,9 @@ def there_before(question: str, sources: Sequence[str]) -> List[str]:
 def still_valid(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """ "I got my certificate in January 2024. Is it still valid?", with a time of two years. `now` as in Monday, 4 January 2027, 10:00."""
     today = re.search(r"\b(?:\d{1,2}\s+)?([A-Z][a-z]+)\s+(20\d\d)\b", now)
+    later = re.search(r"\b(?:still\s+)?(?:valid|good)\s+(?:in|until|on)\s+(?:\d{1,2}\s+)?([A-Z][a-z]+)\s+(20\d\d)\b", question)  # "Is it still valid in March 2027?"
+    if later and later[1].lower() in _MONTHS:
+        today, question = later, question[:later.start()] + "still valid?"
     if not today or today[1].lower() not in _MONTHS or not re.search(r"\b(?:still|valid|expired?|run\s+out|renew\w*|good)\b", question, re.I):
         return []
     until = next((m for s in years_on(question, sources) for m in [re.search(r"is\s+(?:\d{1,2}\s+)?(?:([A-Z][a-z]+)\s+)?(20\d\d)\.$", s)] if m), None)
@@ -65,7 +68,7 @@ def still_valid(question: str, now: str, sources: Sequence[str]) -> List[str]:
         return []
     over = ends < this
     name = f"{until[1] + ' ' if until[1] else ''}{until[2]}"
-    return [f"It was valid until {name}, and now it is {today[1]} {today[2]}, so that is too late: it is not valid any more." if over else f"It is valid until {name}, and now it is {today[1]} {today[2]}, so it is still valid."]
+    return [f"It was valid until {name}, and now it is {today[1]} {today[2]}, so that is too late: it is not valid any more." if over and not later else f"It is valid until {name}, and {today[1]} {today[2]} is after that, so that is too late: it is not valid then." if over else f"It is valid until {name}, and now it is {today[1]} {today[2]}, so it is still valid."]
 
 
 def there_and_back(question: str, sources: Sequence[str]) -> List[str]:
@@ -79,6 +82,10 @@ def there_and_back(question: str, sources: Sequence[str]) -> List[str]:
     if len(each) != 1:
         return []
     price = each.pop()
+    people = re.search(r"\bfor\s+(\d{1,2})\s+(?:people|persons|friends|adults|visitors|guests|of\s+us)\b|\b(\d{1,2})\s+of\s+us\b|\bwe\s+are\s+(\d{1,2})\b", in_digits(question), re.I)
+    many = int(next(filter(None, people.groups()))) if people else 1
+    if many > 1:
+        return [f"2 trips at {price:g} rupees each are {2 * price:g} rupees, and for {many} people {many} times {2 * price:g} = {many * 2 * price:g} rupees."]
     return [f"2 trips at {price:g} rupees each are {2 * price:g} rupees."]
 
 
@@ -110,6 +117,25 @@ _OVER = re.compile(r"\b(?:over|ends?|ending|finish\w*|done|last\s+until|go(?:es)
 _LASTS = re.compile(r"\b(?:lasts?|takes?|duration(?:\s+(?:is|of))?|goes\s+on\s+for|runs?\s+for)\s+(?:about\s+)?(?:(\d{1,2})\s+hours?(?:\s+(?:and\s+)?(\d{1,2})\s+minutes?)?|(\d{1,3})\s+minutes?)\b", re.I)
 
 
+_SO_LONG = r"(\d{1,2})(\s+and\s+a\s+half)?(?:\s+(hours?|minutes?))?(\s+and\s+a\s+half)?"
+
+
+def up_and_down(question: str, passages: Sequence[str]) -> List[str]:
+    """ "How long is the walk up to the hut and back down?", when it takes four hours, and back down two and a half."""
+    if not re.search(r"\bhow\s+(?:long|many\s+(?:hours|minutes))\b", question, re.I) or not re.search(r"\b(?:and|there)\s+(?:[a-z]+\s+){0,2}?back\b|\bboth\s+ways\b|\breturn\s+trip\b", question, re.I):
+        return []
+    asked = {w for w in re.findall(r"[a-z]{4,}", question.lower())} - {"long", "back", "down", "many", "hours", "minutes", "both", "ways", "take", "takes", "does"}
+    for text in passages:
+        for s in re.split(r"(?<=[.!?;])\s+", in_digits(text)):
+            two = re.search(rf"\btakes?\s+(?:about\s+)?{_SO_LONG}\b[^.;\d]*?\bback\b[^.;\d]*?{_SO_LONG}", s, re.I)
+            if two and (two[3] or two[7]) and len(asked & set(re.findall(r"[a-z]{4,}", s.lower()))) >= min(2, len(asked)):
+                unit = (two[3] or two[7]).rstrip("s").lower(), (two[7] or two[3]).rstrip("s").lower()
+                up, down = (int(n) * (60 if u == "hour" else 1) + (30 if half and u == "hour" else 0) for n, half, u in ((two[1], two[2] or two[4], unit[0]), (two[5], two[6] or two[8], unit[1])))
+                both = up + down
+                return [f"There and back is {up} and {down} minutes, together {both} minutes" + (f", that is {both // 60} hours" + (f" and {both % 60} minutes" if both % 60 else "") if both >= 60 else "") + "."]
+    return []
+
+
 def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
     """ "When is the concert over?", when it begins at 18:30 and lasts 2 hours and 10 minutes. `passages`: each of them about one thing."""
     if not _WHEN.search(question) and not re.search(r"\b(?:until\s+when|how\s+late)\b", question, re.I) or not _OVER.search(question) or _minute(question):
@@ -131,6 +157,12 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
         if len(lasts) == 1 and begins and not re.search(rf"\b(?:to|until|till|ends?\s+at)\s+{_A_TIME}", text, re.I) and asked & set(re.findall(r"[a-z]{4,}", first)):
             start, long = 60 * int(begins[0][0]) + int(begins[0][1]), 60 * int(lasts[0][0] or 0) + int(lasts[0][1] or 0) + int(lasts[0][2] or 0)
             return [f"{_clock(start)} and {f'{long // 60} hours and {long % 60}' if long >= 60 and long % 60 else long // 60 if long >= 60 else long} {'hours' if long >= 60 and not long % 60 else 'minutes'} are {_clock(start + long)}."]
+    for text in passages:  # "Beginners have an introduction of 45 minutes on Tuesdays at 17:30", among other things in the same document
+        for sentence in re.split(r"(?<=[.!?;])\s+", in_digits(text)):
+            one = re.search(rf"\b([a-z]{{4,}})\s+of\s+(\d{{1,3}})\s+minutes\b(?:(?!\b(?:before|after|until|to)\b)[^.;\d])*?\bat\s+{_A_TIME}", sentence, re.I)
+            if one and one[1].lower() in asked and len(re.findall(_A_TIME, sentence)) == 1:
+                start = 60 * int(one[3]) + int(one[4])
+                return [f"{_clock(start)} and {one[2]} minutes are {_clock(start + int(one[2]))}."]
     return []
 
 

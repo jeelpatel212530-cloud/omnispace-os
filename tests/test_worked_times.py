@@ -1,13 +1,24 @@
 import unittest
 
 from backend.quantities import in_digits
-from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, with_renewals, worked_times
+from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_renewals, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
 NOW = "Monday, 4 January 2027, 10:00"
 
 
 class TestWorkedTimes(unittest.TestCase):
+    def test_for_two_people_and_in_a_later_year(self) -> None:
+        self.assertIn("= 180 rupees", there_and_back("What does the bus to the trailhead cost there and back for two people?", ["A seat costs 45 rupees each way."])[0])
+        course = ["The certificate has to be renewed every two years."]
+        for question, end in (("My avalanche certificate is from January 2025. Is it still valid in March 2027?", "not valid then."), ("My avalanche certificate is from January 2026. Is it still valid in March 2027?", "still valid.")):
+            self.assertTrue(still_valid(question, "Friday, 1 January 2027, 10:00", course)[0].endswith(end), question)
+
+    def test_up_to_the_hut_and_back_down(self) -> None:
+        hut = ["Mountain huts. The walk to the Cloud Hut takes four hours, back down two and a half. A bed costs 150 rupees."]
+        self.assertIn("6 hours and 30 minutes", up_and_down("How long is the walk up to the Cloud Hut and back down?", hut)[0])
+        self.assertEqual(up_and_down("How long is the walk up to the Cloud Hut?", hut), [])
+
     def test_parts_and_a_break(self) -> None:
         exam = "Sign language exam. It starts at 10:15. There are three parts of 40 minutes each and a break of 20 minutes."
         self.assertEqual(at_the_end("When is the sign language exam over?", [exam]), ["10:15 and 2 hours and 20 minutes are 12:35."])
@@ -48,6 +59,9 @@ class TestWorkedTimes(unittest.TestCase):
         concert = ["Spring concert. The concert is on 19 March at 18:30 in B40. Doors open 40 minutes before. It lasts 2 hours and 10 minutes with the break."]
         self.assertEqual(at_the_end("At what time is the spring concert over?", concert), ["18:30 and 2 hours and 10 minutes are 20:40."])
         self.assertEqual(at_the_end("When does the concert begin?", concert), [])
+        wall = ["Climbing wall. Beginners have an introduction of 45 minutes on Tuesdays at 17:30, which is free. Children under 12 climb only with an adult."]
+        self.assertEqual(at_the_end("When is the introduction for beginners at the climbing wall over?", wall), ["17:30 and 45 minutes are 18:15."])
+        self.assertEqual(at_the_end("When is the training at the climbing wall over?", wall), [])
         self.assertEqual(at_the_end("When is the exam over?", concert), [])
         self.assertEqual(at_the_end("When does the film end?", ["The film is shown at 17:00 and takes 90 minutes."]), ["17:00 and 1 hours and 30 minutes are 18:30."])
 

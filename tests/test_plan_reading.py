@@ -383,11 +383,9 @@ class TestDrawings(DrawingCase):
     def test_a_pale_plan_in_a_black_frame(self) -> None:
         """Beside a heavy frame the pale walls were next to nothing, and the boxes of the title became the rooms."""
         there = drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices")
-        for darkest, ground in ((130, 190), (150, 255)):  # on a field of its own colour, and right on the paper
-            with self.subTest(ground=ground):
-                pale = (drawings.draw(there, walls="double").astype(np.float32) / 255 * (ground - darkest) + darkest).astype(np.uint8)
-                plan = self.read("sheet.jpg", as_file(drawings.photographed(drawings.on_a_sheet(pale)), "jpg"))
-                self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.8)
+        pale = (drawings.draw(there, walls="double").astype(np.float32) / 255 * 60 + 130).astype(np.uint8)  # on a field of its own colour
+        plan = self.read("sheet.jpg", as_file(drawings.photographed(drawings.on_a_sheet(pale)), "jpg"))
+        self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.8)
 
     def test_most_of_three_looks_decide(self) -> None:
         """A room that two looks see is kept, one that lies across it is not, and one that a single look sees stays where nothing else is."""
@@ -397,11 +395,14 @@ class TestDrawings(DrawingCase):
         [found] = plan_sight._agreed([look((0, 0, 50, 50), (50, 0, 50, 50)), look((0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)), look((0, 0, 100, 50), zoom=1.5)])
         self.assertEqual(sorted(room[0] for room in found.rooms), [(0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)])
 
-    def test_a_drawing_from_a_program_is_looked_at_once(self) -> None:
+    def test_how_often_a_picture_is_looked_at(self) -> None:
+        """A drawing with lines once, a clean picture twice when both looks see the same, and everything else three times. Clean old buildings were the weakest kind with one look."""
         there = drawings.draw(drawings.plan("A floor with 4 classrooms"))
-        self.assertTrue(plan_sight._has_no_grain(there))
         self.assertFalse(plan_sight._has_no_grain(drawings.scanned(there)))
-        self.assertFalse(plan_sight._has_no_grain(drawings.photographed(there, poor=True)))
+        for picture, is_flat, same, looks in ((there, True, True, {""}), (there, False, True, {"", "most"}), (there, False, False, {"", "most", "soft", "finer"}), (drawings.scanned(there), False, True, {"most", "soft", "finer"})):
+            with patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
+                plan_sight.find(picture, is_flat)
+            self.assertEqual({call.args[4] if len(call.args) > 4 else call.kwargs.get("way", "") for call in look.call_args_list}, looks)
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

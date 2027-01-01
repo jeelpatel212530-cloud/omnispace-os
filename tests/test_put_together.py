@@ -5,7 +5,8 @@ from __future__ import annotations
 import unittest
 
 from backend.put_together import in_the_time_before, put_together, right_end, within_the_hours
-from backend.quantities import worked_out
+from backend.quantities import dates_compared, worked_out
+from backend.what_is_left import what_is_left
 
 CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
 BIKES = "Bicycle loans. Bicycle loans. A bicycle costs 40 rupees a day. A broken lamp costs 210 rupees. A late return costs 60 rupees a day. A deposit of 800 rupees is paid."
@@ -90,6 +91,31 @@ class TestTheSameForEach(unittest.TestCase):
         lunch = ["The menu costs 180 rupees with two courses and 240 rupees with three.", "Drinks are 35 rupees."]
         for question, total in (("Three of us have the menu with three courses and one drink each. What does it cost?", 825), ("Two of us take the menu with two courses and a drink each. What do we pay?", 430)):
             self.assertIn(f"= {total} rupees", worked_out(question, lunch)[0])
+        self.assertEqual(put_together("How much does one entry to the climbing wall cost with the card?", ["Climbing wall. An entry costs 70 rupees, a card for 12 entries 720 rupees."]), ["720 rupees for 12 are 60 rupees."])
+        wall = ["Climbing wall. An entry costs 70 rupees, a card for 12 entries 720 rupees.", "Shoes are 25 rupees extra."]
+        self.assertIn("= 285 rupees", worked_out("I climb three times and need shoes each time. What do I pay without a card?", wall)[0])
+        self.assertIn("are 930 rupees", worked_out("Three friends from another college and I, a student here, sleep one night in the Cloud Hut. What do we pay together?", ["A bed costs 150 rupees a night for members of the college and 260 rupees for others."])[0])
+        maps = ["Map library. The reading room opens at 9:40 and closes at 17:20, on Wednesdays already at 13:00."]
+        self.assertTrue(within_the_hours("Is the reading room open on Wednesday at 2 pm?", maps)[0].endswith("too late."))
+        self.assertIn("still between", within_the_hours("Is the reading room open on Wednesday at 11 am?", maps)[0])
+        self.assertTrue(within_the_hours("It is Wednesday, 2 pm. Is the reading room with the maps still open?", maps)[0].endswith("too late."))
+        for question, text, total in (
+            ("How much is tea if I bring my own cup?", "Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees.", "15 rupees."),
+            ("How much cheaper is half of a flat than a single room?", "A flat for two costs 8,400 rupees a month together, a single room 5,000 rupees.", "800 rupees more."),
+        ):
+            self.assertTrue(worked_out(question, [text])[0].endswith(total), question)
+        store = ["Tents are lent for 80 rupees a night, sleeping mats for 15 rupees a night.", "Students pay half for tents."]
+        club = ["It costs 2,400 rupees, for members of the alpine club a quarter less."]
+        for question, sources, total in (
+            ("I'm a student. What does a tent cost me for three nights?", store, "120 rupees."), ("I'm in the alpine club. What does the avalanche course cost me?", club, "1800 rupees."),
+            ("I'm a student. What does a sleeping mat cost me for three nights?", store, "45 rupees."),
+        ):
+            self.assertTrue((worked_out(question, sources) or [""])[0].endswith(total), question)
+        self.assertEqual(worked_out("How much is tea?", ["Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees."]), [])
+        camp = ["High camp. The camp takes place from 17 to 24 May.", "Whoever withdraws before 1 May gets everything back, after that only half."]
+        self.assertIn("after 1 May", dates_compared("I withdraw from the high camp on 5 May. How much do I get back?", camp)[0])  # not "before 24 May, so that is in time"
+        self.assertEqual(dates_compared("My certificate is from 2 March. Is it good enough for the camp?", camp[:1]), [])
+        self.assertIn("19 and 4 are 23", what_is_left("19 people are climbing. Can four more join?", 2027, ["Climbing wall. No more than 22 people climb at the same time."])[0])
         for question in ("Three of us have the menu with three courses and two drinks each. What does it cost?", "Three of us have the menu and a drink each. What does it cost?"):
             self.assertFalse(any("one person" in said for said in worked_out(question, lunch)))
 

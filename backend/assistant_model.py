@@ -30,8 +30,8 @@ from backend.price_list import from_the_list, limits_of_things, waited_long_enou
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
 from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
-from backend.what_is_left import on_which_date, what_is_left
-from backend.worked_times import at_the_end, worked_times
+from backend.what_is_left import in_these_months, notice_until, on_which_date, what_is_left
+from backend.worked_times import at_the_end, up_and_down, worked_times
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -167,7 +167,7 @@ _ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|h
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
 WORKED_OUT = "This was worked out from the documents and is right: {sums} Your answer has another result. Say your answer once more with this result, in one or two whole sentences."
-TO_THE_END = "You named the parts. The person wants to know what it comes to for them: put together what counts in their case, show the calculation like 40 + 15 = 55, and end with the one result. Only if the question does not need that, say your answer once more."
+TO_THE_END = "You named the parts. The person wants to know what it comes to for them. They asked: {question} Put together what counts in their case, show the calculation like 40 + 15 = 55, and end with the one result. Only if the question does not need that, say your answer once more."
 TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
 _THOUSANDS = re.compile(r"(?<=\b\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))", re.I)  # "1 900 roupies" is one number
 
@@ -379,13 +379,13 @@ def ask_model(
             year = int(re.findall(r"20\d\d", now)[0])
             left[:] = what_is_left(in_english or question, year, passages)
             results[:] = [n for size in (own or left)[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found])
-            sizes = [*by_the_clock, *left, *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
+            by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found]) or up_and_down(in_english or question, passages)
+            sizes = [*by_the_clock, *left, *in_these_months(in_english or question, passages), *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             limits[:] = [size for size in limits if not _has_an_exception(size, sentences)]
             in_time[:] = [size for size in sizes if "still between" in size]
-            moments[:] = [size for size in [*at_the_end(in_english or question, [p.text for p in found]), *on_which_date(in_english or question, year, passages)] if size in sizes]
+            moments[:] = [size for size in [*at_the_end(in_english or question, [p.text for p in found]), *on_which_date(in_english or question, year, passages), *notice_until(in_english or question, year, passages)] if size in sizes]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
@@ -631,7 +631,7 @@ def ask_model(
             if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
                 again = TOGETHER
         if not again and sources and not done.suggestion and getattr(model, "reckons_well", False) and not says_when(text) and _only_lists(text, in_english or question):
-            again = TO_THE_END
+            again = TO_THE_END.format(question=(in_english or question).strip()[:200])
         if not again and sources and not done.suggestion and _ON_TOP.search(text) and re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b", in_english or question, re.I) and len({n for n, unit in quantities(text) if unit == "rupee"}) == 1:
             again = ON_TOP
         by_weight = _BY_WEIGHT.search(in_english or question)  # "How much is a kilo of cheese?", when only the trip to the cheese dairy has a price
@@ -895,6 +895,8 @@ def _only_lists(answer: str, question: str) -> bool:
     for a in sorted(money, reverse=True):  # 50 rupees a month, when 600 for the year is there too
         if any(a * n in money for n in counts):
             money.discard(a)
+    if re.search(r"\bhow\s+many\b[^?]*\b(?:together|altogether|in\s+all|in\s+total)\b", question, re.I) and not money:  # "16 places, and the waiting list has room for eight"
+        return len(counts) >= 2 and not any(sum(some) in counts for size in (2, 3) for some in combinations(sorted(counts)[:8], size))
     share = bool(re.search(r"\b\d{1,2}\s*(?:percent|%)\s+(?:more|less|off|extra|cheaper)\b", answer, re.I))
     if re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b|\bearn\w*|\bget\b[^?]*\bfor\b|\bleft\b|\bowe\b", question, re.I):
         return 2 <= len(money) <= 4 and bool(re.search(r"\b(?:and|with|for|after)\b", question, re.I) or re.search(r"\b(?:back|off|extra|additional(?:ly)?|plus|on\s+top|in\s+addition|deducted)\b", answer, re.I)) and not any(sum(some) in money for size in (2, 3) for some in combinations(sorted(money), size)) or len(money) == 1 and share

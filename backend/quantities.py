@@ -10,7 +10,7 @@ import re
 import unicodedata
 from calendar import monthrange
 from datetime import date, timedelta
-from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 _UNITS: Tuple[Tuple[str, str], ...] = (
     ("percent", r"%|per\s?cent\b|prozent\b|pour\s?cent\b|por\s?ciento\b|प्रतिशत|फ़ीसदी|फीसदी|टक्के|ટકા|சதவீத|சதவிகித|শতাংশ|parsent\b"),
@@ -271,7 +271,7 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
         if month and year and int(month[1]) * 12 != int(year[1]):
             twelve = int(month[1]) * 12
             return [f"12 months at {month[1]} rupees each are {twelve} rupees, and {year[1]} rupees a year is {abs(twelve - int(year[1]))} rupees {'less' if int(year[1]) < twelve else 'more'}."]
-    for sentence in sources:
+    for sentence in sources if not re.search(r"\bhalf\b", question, re.I) else ():
         text = quantities(in_digits(sentence))
         prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]
         for one, n, together in ((p, n, q) for p in prices for n in counts for q in prices):
@@ -485,8 +485,11 @@ def dates_compared(question: str, sources: Sequence[str]) -> List[str]:
     def written(d: Tuple[int, int]) -> str:
         return f"{d[1]} {list(_MONTHS)[d[0] - 1].title()}"
 
-    for sentence in sources:
-        theirs, ours = ({re.sub(r"(?:ed|ing|s)$", "", w) for w in re.findall(r"[a-z]{3,}", t.lower())} - _MONTHS.keys() - _SMALL for t in (sentence, question))
+    def stems(text: str) -> Set[str]:
+        return {re.sub(r"(?:ed|ing|s)$", "", w) for w in re.findall(r"[a-z]{3,}", text.lower())} - _MONTHS.keys() - _SMALL
+
+    for sentence in sorted(sources, key=lambda s: -len(stems(s) & stems(question))):  # "I withdraw on 5 May": not the days of the camp, but until when one can
+        theirs, ours = stems(sentence), stems(question)
         if not theirs & ours or asked[0] in _dates(sentence):
             continue
         for words, late in ((r"\bbefore\s+(?:the\s+)?", True), (r"\b(?:until|till|by|to|and|no\s+later\s+than|at\s+the\s+latest\s+on|ends?\s+on|closes?\s+on)\s+(?:the\s+)?", True), (r"\b(?:from|after|since|between|begins?\s+on|starts?\s+on|opens?\s+on)\s+(?:the\s+)?", False)):
@@ -494,7 +497,7 @@ def dates_compared(question: str, sources: Sequence[str]) -> List[str]:
                 apart = after(asked[0], limit)
                 if apart and (apart > 0) == late:
                     return [f"{written(asked[0])} is {'after' if late else 'before'} {written(limit)}, so that is too {'late' if late else 'early'}."]
-                if apart and late and re.search(words + _A_DATE, sentence, re.I) and not _dates(sentence, r"\b(?:from|after|since|between)\s+(?:the\s+)?"):
+                if apart and late and re.search(words + _A_DATE, sentence, re.I) and not _dates(sentence, r"\b(?:from|after|since|between)\s+(?:the\s+)?") and not re.search(r"\b(?:from|between)\s+(?:the\s+)?\d{1,2}\s+(?:to|and|until|till)\b", sentence, re.I):
                     return [f"{written(asked[0])} is before {written(limit)}, so that is in time."]
     return []
 
@@ -596,6 +599,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
     sets, and "60 rupees for every 15 minutes" for 30 minutes.
     """
+    if mine := _less_for_me(question, sources):
+        return mine
     if not _PRICE.search(question) or re.search(r"\b(?:get|money|paid)\s+back\b|\brefund", question, re.I):
         return []
     question = re.sub(rf"{_A_DATE}|\b\d+D\b", " ", re.sub(r"\bboth\b", "2", question, flags=re.I), flags=re.I)  # the 5 October is no number of things, and 3D no three
@@ -637,7 +642,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     said = [f"{nth - 1} nights at {price} rupees are {(nth - 1) * price} rupees, {n - nth + 1} nights with {less[2]} percent off at {cheap:g} rupees are {(n - nth + 1) * cheap:g} rupees, together {(nth - 1) * price + (n - nth + 1) * cheap:g} rupees."]
                     break
             return _with_breakfast(question, n, said[0], " ".join([text, *(digits(s) for s in sources if digits(s) != text and re.search(r"\bbreakfast\b|\bdinner\b|\blunch\b", s, re.I))]))
-    if mixed := _students_and_others(question, sources) or _the_same_for_each(question, sources) or _basket(question, sources):
+    if mixed := _students_and_others(question, sources) or _the_same_for_each(question, sources) or _each_time(question, sources) or _less_for_it(question, sources) or _half_of_it(question, sources) or _basket(question, sources):
         return mixed
     in_days = []  # "a week late", when it costs something for each day
     if "late" in question.lower() and (weeks := re.search(r"\b(\d{1,2})\s+weeks?\s+(?:too\s+)?late\b", _ONE_OF.sub(r"\1 1 \2", re.sub(r"\b(?:a|one)\s+week\b", "1 week", in_digits(question), flags=re.I)), re.I)) and not any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+week\b", digits(s), re.I) for s in sources):
@@ -723,6 +728,76 @@ def _price_of_what_is_named(question: str, text: str, price: str) -> str:
 
 
 _FAMILY = {"mother": 1, "father": 1, "brother": 1, "sister": 1, "uncle": 1, "aunt": 1, "wife": 1, "husband": 1, "friend": 1, "guest": 1, "visitor": 1, "teacher": 1, "professor": 1, "parents": 2, "grandparents": 2}
+
+
+_A_SHARE = {"half": 2, "third": 3, "quarter": 4, "fifth": 5, "sixth": 6, "tenth": 10}
+
+
+def _less_for_me(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I'm a student. What does a tent cost me for three nights?", when tents are 80 rupees a night and students pay half for them; "for members of the club a quarter less"."""
+    asks = in_digits(question).lower()
+    who = "students?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+)?student\b|\bi\s+study\s+here\b", asks) else "members?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+member|in\s+the\s+(?:[a-z]+\s+){0,2}club)\b", asks) else ""
+    if not who or not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", asks) or re.search(r"\b(?:we|us|both|together|friends?|and)\b", asks):
+        return []
+    for s in sources:
+        text = digits(s)
+        less = re.search(rf"\b{who}\b[^.;,\d]{{0,40}}?(?:\b(?:pay|only)\s+(half)(?:\s+(?:the\s+price\s+)?for\s+([a-z]{{3,}}?)s?)?\b|\b(?:a|one)\s+(half|third|quarter|fifth|sixth|tenth)\s+(?:less|off|cheaper)\b)|\b{who}\b[^.;,\d]{{0,40}}?(\d{{1,2}})\s*(?:percent|%)\s+(?:less|off|cheaper)\b", text, re.I)
+        if not less:
+            continue
+        prices: List[Tuple[str, str]] = re.findall(r"(\d+)\s*rupees(?:\s+(?:an?|per|each)\s+(night|day|hour|week|month))?\b", text[:less.start()], re.I)
+        if less[2]:
+            prices = [found for other in sources for found in re.findall(rf"\b{less[2].lower()}s?\b[^.;,\d]{{0,30}}?(\d+)\s*rupees(?:\s+(?:an?|per|each)\s+(night|day|hour|week|month))?\b", digits(other), re.I)] if re.search(rf"\b{less[2]}s?\b", asks, re.I) else []
+        if len(set(prices)) != 1:
+            return []
+        price, unit = prices[0]
+        often = re.search(rf"\b(\d{{1,2}})\s+{unit}s?\b", asks) if unit else None
+        share = 1 - int(less[4]) / 100 if less[4] else 1 - 1 / _A_SHARE[(less[1] or less[3]).lower()]
+        mine = round(int(price) * share, 2)
+        said = f"{price} rupees with {'half off' if less[1] else f'a {less[3]} less' if less[3] else f'{less[4]} percent less'} are {mine:g} rupees"
+        return [said + (f" a {unit}, and {often[1]} {unit}s are {int(often[1]) * mine:g} rupees." if often and int(often[1]) > 1 else f" a {unit}." if unit else ".")]
+    return []
+
+
+def _less_for_it(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How much is tea if I bring my own cup?", when whoever brings one pays 5 rupees less for tea, which costs 20 rupees."""
+    for s in sources:
+        less = re.search(r"\b(?:who(?:ever)?|those\s+who|if\s+you|anybody\s+who)\b([^.;]*?)\bpays?\s+(\d+)\s*rupees\s+less\s+for\s+(?:an?\s+|the\s+)?([a-z]{3,}),\s+which\s+costs?\s+(\d+)\s*rupees", digits(s), re.I)
+        if less and re.search(rf"\b{less[3]}", question, re.I) and {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", less[1].lower())} & {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", question.lower())} - _NO_THING:
+            return [f"{less[4]} rupees less {less[2]} rupees are {int(less[4]) - int(less[2])} rupees."]
+    return []
+
+
+def _half_of_it(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How much cheaper is half of a flat than a single room?", when a flat for two costs 8,400 rupees and a single room 5,000."""
+    asked = re.search(r"\bhalf\s+(?:of\s+)?(?:an?|the)\s+(?:shared\s+|double\s+)?([a-z]{3,})\b(?:[^?]*?\bthan\s+an?\s+([a-z]+\s+)?([a-z]{3,})\b)?", question, re.I)
+    if not asked:
+        return []
+    for s in sources:
+        whole = re.search(rf"\b{asked[1]}\b[^.;,\d]{{0,20}}?\bcosts?\s+(\d+)\s*rupees", digits(s), re.I)
+        if whole and int(whole[1]) % 2 == 0:
+            half = int(whole[1]) // 2
+            other = re.search(rf"\b{(asked[2] or '').strip()}\s*{asked[3]}\b(?:\s+costs?)?\s+(\d+)\s*rupees", digits(s), re.I) if asked[3] else None
+            if asked[3] and not other:
+                return []
+            return [f"Half of {whole[1]} rupees are {half} rupees" + (f", and {other[1]} rupees are {abs(int(other[1]) - half)} rupees {'more' if int(other[1]) > half else 'less'}." if other else ".")]
+    return []
+
+
+def _each_time(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I climb three times and need shoes each time. What do I pay?", when an entry costs 70 rupees and shoes are 25 rupees extra."""
+    asks = in_digits(question).lower()
+    often = re.search(r"\b(\d{1,2})\s+times\b[^.?!]*?\band\s+(?:i\s+|we\s+)?(?:need|want|rent|take|borrow|use)\s+(?:an?\s+|the\s+)?([a-z]{3,}?)s?\s+(?:each|every)\s+time\b", asks)
+    if not often or not 1 < int(often[1]) < 40 or not re.search(r"\b(?:pay|costs?|price|how\s+much)\b", asks):
+        return []
+    for s in sources:
+        more = re.search(rf"\b{often[2]}s?\s+(?:are|is|costs?)\s+(\d+)\s*rupees\s+(?:extra|more|on\s+top)\b", digits(s), re.I)
+        if more:  # "extra" means: on top of the one price for going in, and that stands nearby
+            once = {int(m[1]) for t in sources if not re.search(r"\b(?:lost|late|deposit)\b", t, re.I) for m in re.finditer(r"\b(?:an?|one|each|the|single)\s+(?:single\s+)?(?:entry|visit|ticket|session|ride|game|lesson)\s+(?:costs?|is)\s+(\d+)\s*rupees\b", digits(t), re.I)}
+            if len(once) == 1:
+                one = once.pop()
+                both = one + int(more[1])
+                return [f"{one} + {more[1]} = {both} rupees each time, and {often[1]} times {both} = {int(often[1]) * both} rupees."]
+    return []
 
 
 def _the_same_for_each(question: str, sources: Sequence[str]) -> List[str]:
@@ -881,7 +956,7 @@ def _with_breakfast(question: str, nights: int, said: str, text: str) -> List[st
 def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     """ "We are 4 students and my mother": when a menu costs 260 rupees, for students 140 rupees."""
     asks = in_digits(question).lower()
-    students = re.search(r"\b(\d{1,2})\s+students\b", asks) or re.search(r"\b(?:i\s+study|i'?\s?a?m\s+(?:a\s+)?student)\b(?:\s+here)?()", asks)
+    students = re.search(r"\b(\d{1,2})\s+students\b", asks) or re.search(r"\b(?:i\s+study|i'?\s?a?m\s+(?:a\s+)?student)\b(?:\s+here)?()", asks) or re.search(r"\b(?:i|me),?\s+an?\s+(?:student|member)\b(?:\s+here)?()", asks)
     if not students:
         return []
     if not students[1] and not re.search(r"\b(?:together|both|all|we|us|in\s+total|altogether|and\s+(?:i|me)|(?:i|me)\s+and)\b", asks):
@@ -891,6 +966,15 @@ def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
     others += sum(n for word, n in _FAMILY.items() if re.search(rf"\b(?:my|our|an?|her|his)\s+(?:\w+\s+)?{word}\b", rest))
     for s in sources if others else []:
         price = re.search(r"(\d+)\s*rupees\b[^.;\d]{0,30}?\bstudents?\b[^.;,\d]{0,20}?(\d+)\s*rupees", digits(s), re.I)
+        a_night = re.search(r"(\d+)\s*rupees\s+(?:a\s+(night|day)\s+)?for\s+(?:students|members)\b[^.;,\d]{0,30}?(\d+)\s*rupees\s+(?:a\s+(?:night|day)\s+)?for\s+(?:others|other\s+people|guests|visitors|everybody\s+else)\b", digits(s), re.I)
+        if a_night and not price:  # "150 rupees a night for members of the college and 260 rupees for others"
+            long = re.search(rf"\b(\d{{1,2}})\s+{a_night[2]}s?\b", asks) if a_night[2] else None
+            if a_night[2] and not long:
+                return []
+            n, own, full, nights = int(students[1] or 1), int(a_night[1]), int(a_night[3]), int(long[1]) if long else 1
+            one = n * own + others * full
+            said = f"{n} at {own} rupees and {others} at {full} rupees are {one} rupees"
+            return [said + (f", and {nights} {a_night[2]}s are {nights * one} rupees." if nights > 1 else ".")]
         if price:
             n, full, theirs = int(students[1] or 1), int(price[1]), int(price[2])
             return [f"{n} student{'s' if n > 1 else ''} at {theirs} rupees are {n * theirs} rupees, {others} at {full} rupees {'is' if others == 1 else 'are'} {others * full} rupees, together {n * theirs + others * full} rupees."]

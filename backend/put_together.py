@@ -70,11 +70,11 @@ def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     if not whole and (not asked or re.search(r"\b\d+\s+[a-z]{3,}s\b", in_digits(question)) or not less and not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", question, re.I)):
         return []
     called = (whole[2] if whole else asked[1]).lower()  # type: ignore[index]
-    thing = re.escape(called)
+    thing = re.escape(called[:-2] if called.endswith("ie") else called.removesuffix("y")) + ("(?:y|ie)" if called.endswith(("y", "ie")) else "")
     for text in passages:
         plain = digits(in_digits(text))
         single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
-        many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+{thing}s?\b[^.;]{{0,20}}?\b(?:costs?|is|for)\s+(\d+)\s*rupees", plain, re.I)
+        many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+{thing}s?\b(?:[^.;]{{0,20}}?\b(?:costs?|is|for))?\s+(\d+)\s*rupees", plain, re.I)
         if single and many and int(many[1]) > 1 and int(many[2]) < int(many[1]) * int(single[1]):
             each, apart = round(int(many[2]) / int(many[1]), 2), int(many[1]) * int(single[1])
             if whole:
@@ -134,12 +134,16 @@ def _on_days(text: str) -> "set[str]":
     return found | set(_WEEK) if re.search(r"\b(?:daily|every\s+day)\b", text, re.I) else found
 
 
+_CLOSES_EARLIER = re.compile(r"\bopens\s+at\s+(\d{1,2}:\d\d)\s+and\s+closes\s+at\s+(\d{1,2}:\d\d),\s*(?:but\s+|and\s+)?on\s+([a-z]+days?)\s+(?:already\s+|only\s+)?at\s+(\d{1,2}:\d\d)", re.I)
+
+
 def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     """ "Is the library open on Saturday at 2 pm?", when it is open on weekdays until 19:15 and on Saturdays from 9:30 to 13:45."""
     asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", question)], _on_days(question)
-    if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(question) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
+    if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(re.split(r"(?<=[.!])\s+", question.strip())[-1]) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []
     at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
+    passages = [_CLOSES_EARLIER.sub(r"from \1 to \2, and on \3 from \1 to \4", text) for text in passages]  # "opens at 9:40 and closes at 17:20, on Wednesdays already at 13:00"
     theirs = [(len(asks & _stems(text)), text) for text in passages if _HOURS.search(text)]
     best = max((n for n, _ in theirs), default=0)
     if not best or sum(n == best for n, _ in theirs) != 1:
@@ -149,7 +153,7 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
         return []
     parts = [(found, _on_days(part)) for s in lines for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
     hours = [h for h, on in parts if days <= on] if days else [h for h, _ in parts]
-    if len(hours) != 1 or days and len(parts) > 1 and not all(on for _, on in parts):
+    if len(hours) != 1 or days and len(parts) > 1 and not all(on for _, on in parts) and not (len(parts) == 2 and not parts[0][1] and parts[0][0][:2] == parts[1][0][:2]):
         return []
     opens, closes = int(hours[0][0]) * 60 + int(hours[0][1]), int(hours[0][2]) * 60 + int(hours[0][3])
     if closes <= opens:  # past midnight: backend/quantities.py knows more about that
