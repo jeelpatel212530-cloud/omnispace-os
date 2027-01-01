@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 11:17 in India)
+## Where everything stands (1 January 2027, 12:36 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `11f6123` | Everything up to 1 January, 00:51: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53024416200) and free |
-| `claude/assistant-training` | `8e2556d`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `a0ee043`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
 | `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds the newest `main` (`11f6123`), and the full check is all green. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -121,7 +121,9 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
    | Thirteen (`tests/assistant_exam_thirteen.py`, farming) | 155 of 171 (53060479904, version `dd2ed82`) | 162 of 171 (53066951626, version `90e81d9`) |
    | Fourteen (`tests/assistant_exam_fourteen.py`, nursing) | 155 of 171 (53067239037, version `6cee102`); `gemma4:12b` 140 of 150 (53075340634) | 167 of 171 (version `3acd5de`, 53080496280) |
    | Fifteen (`tests/assistant_exam_fifteen.py`, music) | 122 of 139 (53081864588, version `9ea5c7f`); `gemma4:12b` 125 of 139 (53081866349, same version) | 131 of 139 (version `54eba77`) |
-   | Sixteen (`tests/assistant_exam_sixteen.py`, astronomy) | 120 of 141 (53090795251, version `24bd6e2`) | `gemma4:12b` is being asked with `5062193` (53094995168) |
+   | Sixteen (`tests/assistant_exam_sixteen.py`, astronomy) | 120 of 141 (53090795251, version `24bd6e2`); `gemma4:12b` 99 of the first 107 (53094995168, version `5062193`) | 134 of 141 (53098087426, version `c0cfa77`) |
+   | Seventeen (`tests/assistant_exam_seventeen.py`, boats; 80 questions about documents only) | 25 of the first 30 (53102745337, version `9f38e47`) | |
+   | Sums (`tests/assistant_exam_sums.py`, 30 questions that need sums) | `gemma4:12b` 11 of the first 16 (53101882208, version `a33c041`) | |
 
    Corrected last (`165c742`, `8f83b25`): a length right after a time ("at 2 pm, two hours" was booked for one hour), "is the pool open" asks for no classes, a waiting time (`waited_long_enough` in `backend/price_list.py`), a fine for several late things, a yes that a sentence of a document forbids is asked again (`FORBIDS`), 24/7 and a percentage off in words of its own. Then (`35a2e89`, `fc9c134`) a new file, `backend/worked_times.py` (tests: `tests/test_worked_times.py`): when somebody arrives, when to be there, whether something is still valid, a trip there and back, the time for each of several tasks. And a yes for a day that has a rule of its own ("On Sundays only the first bus runs") is asked again. `7ff0ad1`: a sum, a time or a share that the model worked out itself counts when both of its parts stand in the document and in its answer.
 
@@ -130,7 +132,8 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 7. **Read on 1 January: `gemma4:12b` is the better one.** Jeel's run in Kaggle on the new hidden test, version `7ff0ad1`: 593 of 625 right (94.9 %), `qwen3:4b-instruct` 575 (92.0 %), and luck gives such a gap in fewer than one of a hundred cases. 6 seconds in the middle against 3. It needs a graphics card with 12 GB, better 16. Training stays online, in Kaggle. Suggested for the pilot, not decided; the small one stays for computers without such a card. Neither has reached the 98 % for the pilot. Details: `docs/training_the_model.md`.
 8. **Corrected on 1 January with the sets fifteen and sixteen:** sums and lengths of time that are spoken of in parts (first and further hours, a fifth off, breakfast for both, a scratch and some days, something that is rented for the camp, one ride with the card for thirty), renewals, weeks between two days, one more than the limit, "is it open on Saturday at 2 pm", "the exams begin in ten days" against "no help in the two weeks before". New: `backend/put_together.py`, `backend/worked_times.py`, `backend/price_list.py`, each with tests. What the model said right is thrown away less often (`what_holds`, `said_twice`, `sums_corrected` in `backend/assistant_model.py`).
 9. **Orders hidden in documents:** by their words (`TOLD_WHAT_TO_ANSWER` in `backend/prompts.py`), and by their meaning with one direction learned from about 660 examples (`backend/orders_examples.py`, `backend/orders_in_documents.py`, ridge regression) instead of the three nearest. `tests/orders_exam.py` measures it. After a change of the examples run it on GitHub (*only* = `try`, *runs* = `tests.orders_exam`, *model* = `qwen3:0.6b`) and put its last two lines into `DIRECTIONS`; a test says when that was forgotten.
-10. Next: the rest of sixteen with `gemma4:12b`, then a shorter notebook with Gemma alone for the hidden test, better training examples (complete answers, more in the other languages).
+10. **Also on 1 January:** questions about rooms need no model any more, in nine languages (`backend/rooms_abroad.py`, `backend/room_words.py`, `backend/room_sizes.py`; `tests/without_a_model.py EXAM` asks a set without a model: 95 of 95 and 50 of 50 new questions about rooms). A larger model keeps its sums when they follow step by step from the document (`backend/steps.py`, only where the name of the model says 10 billion parameters or more: `reckons_well` in `backend/local_llm.py`), and is asked to go on when it stops before the last sum (`TO_THE_END`). More is worked out by the program: `backend/what_is_left.py` (what is missing, still fits or is left, dates before and after, wages, a second try), `backend/over_time.py` (the first hour free, a highest late fee, a monthly fee for a year), and in `backend/put_together.py` group prices, cheaper from the nth on, and hours of the thing that is meant. `main` at `a4c605f` is joined into the branch.
+11. Next: the rest of sixteen, the sums and seventeen with `gemma4:12b`, then a shorter notebook with Gemma alone for the hidden test, better training examples (complete answers, more in the other languages).
 
 ### Work in progress: the floor plan reader's round
 
