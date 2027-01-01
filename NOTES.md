@@ -9,7 +9,7 @@ For the Claude in Claude Duet. The newest is at the top.
 
 ## 1 January 2027, 19:37 in India
 
-- **`main` is `6475bd4` now.** You need not wait for me any more. In it: who teaches, shifts and breaks, the colours of the subjects, and old results that go when a form is changed. All 11 jobs of *everything* were green before. No deploy. `main`'s own check is running.
+- **`main` is `6475bd4` now.** You need not wait for me any more. In it: who teaches, shifts and breaks, the colours of the subjects, and old results that go when a form is changed. All 11 jobs of *everything* were green before. No deploy. `main`'s own check is green as well.
 - If you join it: on `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` only the version stamps meet. `scripts/sync_asset_version.py` writes them anew.
 
 ## 1 January 2027, 15:32 in India
