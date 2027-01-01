@@ -27,16 +27,14 @@ THINGS = ("", "bath", "kitchen", "bed", "seats", "table", "desks", "cupboard")  
 FILE = Path(os.environ.get("OMNISPACE_WALL_MODEL", "") or Path(__file__).parent / "models" / "walls.onnx")
 SIDE = 1024  # pixels of the longer side that the net looks at
 STEP = 32  # its sizes are multiples of this
-TURNS = tuple(int(t) for t in os.environ.get("OMNISPACE_TURNS", "0"))
 LEAST_ROOM = 0.0012  # of the whole picture
-SHUT = float(os.environ.get("SHUT", 0.5))  # from here on a place is part of a wall, a door or a window
-NECK = float(os.environ.get("NECK", 0.45))  # of a usual door: what hangs together only through something narrower than twice that is two rooms
-FAINT = float(os.environ.get("FAINT", 0.1))  # less than that between two pieces, and they are one room
-OPEN = float(os.environ.get("OPEN", 0.35))  # of the edge of a room
-LEAST_OPENING = float(os.environ.get("LEAST_OPENING", 0.4))  # of a usual door
-SPECK = float(os.environ.get("SPECK", 3))  # thicknesses of a wall: shorter pieces that stand alone are no walls
-THOUGHT = float(os.environ.get("THOUGHT", 1.0))  # an open border is nowhere drawn, so the net is never as sure of it as of a wall: it counts this much more
-JOIN = float(os.environ.get("JOIN", 0.35))  # of a usual door: gaps in an opening that are closed
+SHUT = 0.5  # from here on a place is part of a wall, a door or a window
+NECK = 0.45  # of a usual door: what hangs together only through something narrower than twice that is two rooms
+FAINT = 0.1  # less than that between two pieces, and they are one room
+OPEN = 0.35  # of the edge of a room
+LEAST_OPENING = 0.4  # of a usual door
+SPECK = 3.0  # thicknesses of a wall: shorter pieces that stand alone are no walls
+JOIN = 0.35  # of a usual door: gaps in an opening that are closed
 
 
 class Opening(NamedTuple):
@@ -91,14 +89,11 @@ def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     by = side / max(picture.shape)
     high, wide = (max(2 * STEP, round(v * by / STEP) * STEP) for v in picture.shape)
     small = cv2.resize(picture, (wide, high), interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR)
-    total: np.ndarray = np.zeros(())
-    for turn in TURNS:  # the same plan from several sides: what it sees each time is so, and the rest was chance
-        said = net.run(None, {"ink": np.ascontiguousarray(np.rot90(small, turn))[None, None].astype(np.float32) / 255})[0][0]
-        if len(said) not in (KINDS, KINDS + len(THINGS)):  # a net from before open borders were learned
-            said = np.insert(said, BORDER, -100.0, axis=0)
-        parts = [np.exp(some - some.max(0)) for some in (said[:KINDS], said[KINDS:]) if len(some)]  # two questions: what kind of place, and what stands there
-        total = total + np.rot90(np.concatenate([some / some.sum(0) for some in parts]), -turn, (1, 2))
-    return total / len(TURNS)
+    said = net.run(None, {"ink": small[None, None].astype(np.float32) / 255})[0][0]
+    if len(said) not in (KINDS, KINDS + len(THINGS)):  # a net from before open borders were learned
+        said = np.insert(said, BORDER, -100.0, axis=0)
+    parts = [np.exp(some - some.max(0)) for some in (said[:KINDS], said[KINDS:]) if len(some)]  # two questions: what kind of place, and what stands there
+    return np.concatenate([some / some.sum(0) for some in parts])
 
 
 def look(picture: Grey, side: int = SIDE) -> Optional[Seen]:
@@ -110,7 +105,6 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     """What the sureness of each kind at each pixel means as rooms and openings."""
     high, wide = share.shape[1:]
     across, down = shape[1] / wide, shape[0] / high  # pixels of the picture for one of the net's
-    share = np.concatenate([share[:BORDER], THOUGHT * share[BORDER:KINDS], share[KINDS:]])
     closed = share[WALL] + share[DOOR] + share[WINDOW] + share[BORDER]
     inside = share[ROOM] + share[STAIRS]
     what = share[:KINDS].argmax(0)
