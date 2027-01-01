@@ -1,8 +1,12 @@
 """Files of pictures as they come from phones, scanners and drawing programs: each one opens the way somebody sees it."""
 
+import os
 import struct
+import subprocess
+import sys
 import unittest
 import zlib
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -98,6 +102,16 @@ class TestOpening(unittest.TestCase):
         bomb = b"\x89PNG\r\n\x1a\n" + b"".join(struct.pack(">I", len(b)) + n + b + struct.pack(">I", zlib.crc32(n + b)) for n, b in ((b"IHDR", head), (b"IDAT", zlib.compress(b"\0" * 1000)), (b"IEND", b"")))
         with self.assertRaises(pictures.TooLarge):
             pictures.opened(bomb)
+
+    def test_opencv_has_the_limit_whichever_part_loads_it_first(self) -> None:
+        """OpenCV reads its limit while it is loaded. A new part that loaded it before backend/pictures.py had taken the limit away."""
+        large = encoded("png", paper(10_000, 8_001))
+        without = {k: v for k, v in os.environ.items() if k != "OPENCV_IO_MAX_IMAGE_PIXELS"}  # the tests themselves have it already
+        for part in ("pictures", "wall_model", "plan_sight", "campus_map", "solid_walls", "word_reading", "plan_files"):
+            code = f"import sys; from backend import {part}; import cv2, numpy; cv2.imdecode(numpy.frombuffer(sys.stdin.buffer.read(), numpy.uint8), 0)"
+            with self.subTest(part):
+                done = subprocess.run([sys.executable, "-c", code], input=large, capture_output=True, timeout=60, env=without, cwd=Path(__file__).resolve().parent.parent)
+                self.assertIn(b"CV_IO_MAX_IMAGE_PIXELS", done.stderr)
 
     def test_what_is_broken_or_no_picture(self) -> None:
         whole = {kind: encoded(kind, marked()) for kind in ("png", "jpg", "webp", "tiff", "bmp")}

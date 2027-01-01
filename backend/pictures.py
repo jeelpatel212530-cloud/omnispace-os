@@ -1,21 +1,19 @@
 """
 Pictures as numpy arrays: grey, height x width, 0 is black. Opening them, making them larger, smaller, straight, and saving them as JPEG.
-The work is done by OpenCV. This is the only place that calls it, so that another library can take its place.
+The work is done by OpenCV.
 
 A file from outside is only ever opened in the separate program with limits (backend/plan_files.py).
 """
 
 from __future__ import annotations
 
-import os
 import struct
 from typing import Iterator, List, Sequence, Tuple
 
+import cv2
 import numpy as np
 
-MOST_PIXELS = 80_000_000
-os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(MOST_PIXELS))  # read by OpenCV when it is loaded, looked at before anything is unpacked
-import cv2  # noqa: E402
+from backend import MOST_PIXELS  # OpenCV knows it too, and looks at it before anything is unpacked
 
 Grey = np.ndarray
 KINDS = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpeg", b"RIFF": "webp", b"GIF8": "gif", b"BM": "bmp", b"II*\x00": "tiff", b"MM\x00*": "tiff"}

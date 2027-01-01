@@ -12,7 +12,7 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from backend import plan_geometry, plan_sight
+from backend import pictures, plan_geometry, plan_sight
 from backend.plan_files import _dark_on_light, read_plan
 from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
 from tests import drawings, pen
@@ -414,6 +414,20 @@ class TestDrawings(DrawingCase):
         desks = [(n * 9, 60, 8, 8) for n in range(20)]
         for net, rules, trusted in ((many[:6], many, True), (joined, four, True), (four[:2], four, False), (four, four[:1], False), (four, [*four, *desks], False), (four, [], False)):
             self.assertEqual(plan_sight._net_sees_the_same(plan(*net), plan(*rules)), trusted)
+
+    def test_a_bare_sketch_is_read_by_the_rules(self) -> None:
+        """Nothing but walls: the rules explain every line. With a bed in a room something is left over, and then the net is asked what it is."""
+        for bed, nothing_left in ((False, True), (True, False)):
+            sheet = pen.paper(900, 600)
+            d = pen.Pen(sheet)
+            for line in ((60, 60, 840, 60), (60, 540, 840, 540), (60, 60, 60, 540), (840, 60, 840, 540), (400, 60, 400, 540), (400, 300, 840, 300)):
+                d.line(line, fill=0, width=5)
+            if bed:
+                d.rectangle((150, 200, 270, 380), outline=0, width=3)
+                d.line((150, 250, 270, 250), fill=0, width=3)
+            walls = [[(63.0, 63.0, 334.0, 474.0)], [(403.0, 63.0, 434.0, 234.0)], [(403.0, 303.0, 434.0, 234.0)]]
+            picture = pictures.opened(pictures.jpeg(sheet))[0]
+            self.assertEqual(plan_sight._nothing_is_left([plan_sight.Found(picture, walls, 5.0, 0.0)]), nothing_left)
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""
