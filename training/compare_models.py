@@ -53,7 +53,7 @@ class Asking:
         file = places(self.folder, model, len(self.exams))[exam - 1][part - 1]
         whole = file.with_suffix(".whole")  # written when every question of this part has an answer
         if not whole.exists():
-            settings = {**os.environ, "EXAM_FILE": str(self.exams[exam - 1].resolve()), "LOCAL_LLM_URL": f"{url}/v1", "LOCAL_LLM_MODEL": model, "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "no", "LOCAL_LLM_SECONDS": os.getenv("LOCAL_LLM_SECONDS") or "300", "GO_ON": "1", "PYTHONPATH": str(ROOT)}
+            settings = {**os.environ, "EXAM_FILE": str(self.exams[exam - 1].resolve()), "LOCAL_LLM_URL": f"{url}/v1", "LOCAL_LLM_MODEL": model, "LOCAL_EMBED_MODEL": MEANING, "LOCAL_LLM_THINKING": "sums" if "gemma4" in model else "no", "LOCAL_LLM_SECONDS": os.getenv("LOCAL_LLM_SECONDS") or "300", "GO_ON": "1", "PYTHONPATH": str(ROOT)}
             log = file.with_suffix(".log")
             for _ in range(TRIES):
                 with log.open("a", encoding="utf-8") as out:

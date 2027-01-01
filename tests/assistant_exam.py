@@ -363,7 +363,8 @@ def there(wanted: str, text: str) -> bool:
         return any(is_time(said, wanted[5:]) for said in clocks(in_digits(text)))
     said = plain(text)
     ours = "".join(str(unicodedata.digit(c)) if c.isdigit() and not c.isascii() and unicodedata.digit(c, None) is not None else c for c in said)  # ২৮ is 28
-    return any(re.search(wanted, one, re.I) for one in (said, in_digits(said), ours))
+    apart = re.sub(r"(?<=[0-9])(?=[\u0900-\u0dff])", " ", ours)  # "46টি আসন": an ending that is written onto the number
+    return any(re.search(wanted, one, re.I) for one in (said, in_digits(said), ours, apart))
 
 
 def _first_time_is(clock: str, text: str) -> bool:

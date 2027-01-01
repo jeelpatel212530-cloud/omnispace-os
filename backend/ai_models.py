@@ -265,6 +265,7 @@ class Counted:
     def __init__(self, model: Any, service: str, note: Callable[..., None]) -> None:
         self.model, self.service, self.name, self.seconds, self._note = model, service, model.model, model.seconds, note
         self.reckons_well = bool(getattr(model, "reckons_well", False))
+        self.thinks_for_sums = bool(getattr(model, "thinks_for_sums", False))
 
     def chat(self, messages: List[Message], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None, **more: Any) -> Dict[str, Any]:
         began = monotonic()

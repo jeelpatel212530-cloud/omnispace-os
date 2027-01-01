@@ -1,0 +1,82 @@
+import json
+import unittest
+from typing import Any, Dict, List
+from unittest.mock import patch
+
+from backend import campus_program
+from backend.local_llm import LocalModel
+from backend.second_look import is_worth_it, says_the_same
+from tests.test_knowledge import ModelCase
+
+CAMP = "Camp by the river. A tent for four people is 120 rupees a night. Firewood is sold in bundles at 35 rupees. The guard is paid 90 rupees by each group. The gate closes at 21:30."
+ASKS = "We take two tents for three nights and buy four bundles of firewood. How much will our group have spent when we leave, the guard included?"
+
+
+class TestASecondLook(ModelCase):
+    """A model that answers at once, and thinks only where something has to be worked out."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.add(CAMP, "Camp.txt")
+        self.thoughts: List[Any] = []
+        self.use(LocalModel("http://model/v1", "large:12b", "", transport=self.both, thinking=False, for_sums=True))
+
+    def both(self, url: str, body: Dict[str, Any], seconds: float) -> Dict[str, Any]:
+        if body.get("reasoning_effort") == "none":
+            return self.transport(url, body, seconds)
+        self.asked.append(json.loads(json.dumps(body)))
+        return {"choices": [{"message": {"role": "assistant", "reasoning": "6 tents and nights, 720, 140, 90", "content": self.thoughts.pop(0)}}]}
+
+    def test_a_sum_is_thought_about(self) -> None:
+        self.answers = ["You will have spent 810 rupees: 720 rupees for the tents and 90 rupees for the guard."] * 3
+        self.thoughts = ["Your group will have spent 950 rupees: 720 for the tents, 140 for the firewood and 90 for the guard."]
+        said = self.ask(ASKS)
+        self.assertIn("950 rupees", said["response"])
+        self.assertEqual(self.thoughts, [])
+        self.assertIn("120 rupees a night", self.asked[-1]["messages"][1]["content"])
+        self.assertNotIn("810", json.dumps(self.asked[-1]))  # its first answer is not shown to it
+
+    def test_what_only_has_to_be_looked_up_is_answered_at_once(self) -> None:
+        self.answers = ["The gate closes at 21:30."] * 2
+        self.assertIn("21:30", self.ask("When does the gate of the camp close?")["response"])
+        self.assertTrue(all(body.get("reasoning_effort") == "none" for body in self.asked))
+
+    def test_nothing_known_after_thinking_changes_nothing(self) -> None:
+        first = "The two tents cost 720 rupees for three nights."
+        for thought in ("I do not know that.", "", "They cost 720 rupees."):
+            self.answers, self.thoughts = [first] * 3, [thought]
+            self.assertEqual(self.ask("We take two tents for three nights and cook for ourselves. What do the tents cost?")["response"], first, thought)
+            self.assertEqual(self.thoughts, [])
+
+
+class TestWhenItIsWorthIt(unittest.TestCase):
+    def test_sums_and_dates(self) -> None:
+        camp = {"Camp.txt": CAMP}
+        for question, answer in (("What do 3 nights cost?", "120 rupees."), ("How much do we pay altogether?", "You pay 120 rupees and 35 rupees."), ("When are we back?", "You are back in time."),
+                                 ("Is that enough for 9 people?", "Yes."), ("What does firewood cost?", "It costs 70 rupees.")):
+            self.assertTrue(is_worth_it(question, answer, camp), question)
+        for question, answer in (("When does the gate close?", "At 21:30."), ("What does a tent cost?", "120 rupees a night."), ("Who is paid?", "The guard is paid 90 rupees."), ("Is there a guard?", "Yes.")):
+            self.assertFalse(is_worth_it(question, answer, camp), question)
+        self.assertFalse(is_worth_it("What do 3 nights cost?", "I do not know.", {"Dogs.txt": "Dogs are welcome."}))
+
+    def test_the_same(self) -> None:
+        self.assertTrue(says_the_same("You pay 950 rupees: 720 + 230.", "It is 950 rupees."))
+        self.assertFalse(says_the_same("You pay 810 rupees.", "It is 950 rupees."))
+        self.assertFalse(says_the_same("Yes, 6 weeks.", "No, 6 weeks."))
+
+    def test_the_computer_of_the_institution_decides(self) -> None:
+        with patch.object(campus_program, "_ask_model") as ask:
+            for setting, first in ((True, False), (False, True), ("sums", False), ("sums", True)):
+                campus_program.do({"model_url": "http://m/v1", "chat": "a", "thinking": setting}, {"kind": "chat", "content": {"think_first": True} if first else {}, "seconds": 5})
+        self.assertEqual([call.args[1].get("reasoning_effort") for call in ask.call_args_list], [None, "none", "none", None])
+        self.assertTrue(all("think_first" not in call.args[1] for call in ask.call_args_list))
+
+    def test_the_setting(self) -> None:
+        for setting, at_once, sums in (("", False, False), ("no", True, False), ("sums", True, True)):
+            with patch.dict("os.environ", {"LOCAL_LLM_URL": "http://x/v1", "LOCAL_LLM_MODEL": "m", "LOCAL_LLM_THINKING": setting}):
+                model = LocalModel.from_env()
+            self.assertEqual((not model.thinking, model.thinks_for_sums), (at_once, sums), setting)
+
+
+if __name__ == "__main__":
+    unittest.main()

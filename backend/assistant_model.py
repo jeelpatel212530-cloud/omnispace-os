@@ -27,6 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
+from backend.second_look import in_one_step, is_worth_it, says_the_same, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -354,6 +355,7 @@ def ask_model(
     in_time: List[str] = []  # a time after midnight that is not too late
     moments: List[str] = []  # the time or the day on which something is over
     reckons_well = bool(getattr(model, "reckons_well", False))
+    thought_about: List[str] = []  # the answer after thinking, when there is one
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
@@ -446,6 +448,8 @@ def ask_model(
         return numbers_in(text) | numbers_in(in_digits(text)) | ({"2"} if re.search(r"\bboth\b", text) else set()) | {str(n) for n, word in enumerate(_NUMBER_WORDS, 2) if re.search(rf"\b(?:{word})\b", text)}
 
     def not_given(text: str) -> set[str]:
+        if thought_about:  # it has worked it out with the documents before it, and its numbers are results
+            return set()
         if re.search(r"\bhalf\b", " ".join(sources.values()), re.I):
             text = re.sub(r"(?<![\d.,])0[.,]5\b", "half", text)
         if _AROUND_THE_CLOCK.search(" ".join(sources.values())):  # "emergencies at any hour"
@@ -690,9 +694,11 @@ def ask_model(
         return nothing_new and bool(_NOTHING.search(first)) and not _NOTHING.search(text) and not _NOTHING_ABROAD.search(text)
 
     second, seen_first, first, doubted, third, kept = False, sources, "", False, False, ""
+    has_thought = False  # then once more would say the same
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
+            has_thought = has_thought or bool(message.get("thought"))
             message["content"] = _THOUSANDS.sub("\u202f", message["content"] or "")
             if sources and not message["tool_calls"]:
                 message["content"] = sums_corrected(message["content"], _given(known) | asked_for())
@@ -741,6 +747,21 @@ def ask_model(
             done.text = kept
         else:
             sources = seen_first  # what it said before stays, and it had not seen the documents then
+    if getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and not ((sums or results or moments or limits or in_time) and in_one_step(in_english or question)) and not (
+            _NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)) and is_worth_it(f"{in_english or question}", done.text, sources):
+        try:
+            thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", sources, name, now), None, give_up_at, think=True)
+        except LocalModelError:
+            thought = {}
+        worked = _THOUSANDS.sub("\u202f", thought.get("content") or "").strip()
+        thought_about.append(worked)
+        if thought.get("thought") and worked and fit(worked) and not _NOTHING.search(worked) and not (not_english(question) and _NOTHING_ABROAD.search(worked) and not re.search(r"\d", worked)) and not _other_language(question, worked):
+            if not says_the_same(done.text, worked):
+                done.text, second, first = worked, False, worked
+            for own in (sums, results, moments, limits, in_time):  # the program may have seen only a part of it
+                own.clear()
+        else:
+            thought_about.clear()
     sooner_said = first
     if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"

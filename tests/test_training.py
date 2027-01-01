@@ -33,6 +33,11 @@ def render(messages, tools=None, tokenize=False, add_generation_prompt=False) ->
 
 
 class TestTheExam(unittest.TestCase):
+    def test_an_ending_that_is_written_onto_a_number(self) -> None:
+        self.assertTrue(exam.there(r"\b46\b|৪৬", "C17 ঘরে 46টি আসন আছে"))
+        self.assertTrue(exam.there(r"\b46\b", "৪৬টি আসন"))
+        self.assertFalse(exam.there(r"\b46\b", "১৪৬টি আসন"))
+
     def test_questions_are_there_once_and_half_of_each_kind_is_sealed(self) -> None:
         self.assertEqual(len({c.ask for c in exam.CASES}), len(exam.CASES))
         kinds: dict = {}
