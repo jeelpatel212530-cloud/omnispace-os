@@ -38,7 +38,15 @@
     }).join(""));
     $("sourceList").classList.toggle("hidden", !sources.length);
     const saved = sources.filter((s) => s.kind !== "CAMPUS_PROGRAM").map((s) => [`SAVED:${s.source_id}`, `The same place as "${s.name}"`]);
-    fillSelect(form("sourceWhere").kind, [...Object.entries(WHERE), ...saved]);
+    const kind = form("sourceWhere").kind;
+    const chosen = kind.value;
+    fillSelect(kind, [...Object.entries(WHERE), ...saved]);
+    if (kind.value !== chosen) askWhere(); // otherwise somebody may be busy with the form: the list may arrive late
+  }
+
+  /** The form can be used before the list of connected places has arrived. */
+  function firstKinds() {
+    fillSelect(form("sourceWhere").kind, Object.entries(WHERE));
     askWhere();
   }
 
@@ -111,6 +119,7 @@
     const what = f.what;
     if (f.kind === "CAMPUS_PROGRAM") {
       const made = await send("POST", address("/connect"), { name: f.name || "Our database", given: { kind: f.kind }, plan: { what, first_day: f.first_day, last_day: f.last_day } });
+      startAgain();
       await draw();
       return `${made.source.name} is prepared. Follow the three steps above.`;
     }
@@ -215,11 +224,13 @@
     const done = await send("POST", address("/connect"), { name: f.name || "", given, plan, every_hours: Number(f.every_hours) });
     const r = done.result;
     $("sourceWhere").reset();
+    askWhere();
     await draw();
     showBox("sourceOutput", { html: `<p><strong>Imported.</strong> ${summary(r, what, true)}</p>${details(r, what)}` });
     return changed(what === "ROOMS" ? "The rooms are imported." : "The timetable is imported.");
   });
 
   document.addEventListener("click", (e) => { if (e.target.closest('#bookingViews [data-view="import"]')) draw().catch((err) => toast(err.message, true)); });
-  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); startAgain(); });
+  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); firstKinds(); });
+  firstKinds();
 })();
