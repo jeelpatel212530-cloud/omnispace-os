@@ -243,6 +243,12 @@ class TestWithAModel(ModelCase):
         self.assertTrue(_has_an_exception(locked, ["The door is locked at 23:30; residents have a key."]))
         self.assertFalse(_has_an_exception(locked, ["The door is locked at 23:30.", "A key costs 90 rupees."]))
 
+    def test_it_does_not_know_first_and_then_says_yes(self) -> None:
+        self.add("The choir meets on Mondays at 17:00. At least half of each group must study here.", "Choir.txt")
+        nothing = "I don't know if there is WLAN at the college. I recommend asking the office."
+        self.answers = ["Is there WLAN here?", nothing, nothing, *["Ja, es gibt WLAN auf dem Campus. Es ist in den meisten Räumen verfügbar."] * 3]
+        self.assertNotIn("Ja, es gibt", self.ask("Gibt es hier WLAN?")["response"])
+
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""
         self.add("The library is open on weekdays until 19:00.", "Library.txt")

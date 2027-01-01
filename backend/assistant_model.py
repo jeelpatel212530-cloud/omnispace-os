@@ -715,6 +715,7 @@ def ask_model(
             done.text = kept
         else:
             sources = seen_first  # what it said before stays, and it had not seen the documents then
+    sooner_said = first
     if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
@@ -725,6 +726,9 @@ def ask_model(
         done.text = right_end(done.text, in_english or question, " ".join(s for _, s in near))
     if limits and _asks_whether(question) and (yes := re.match(r"yes\b[^.!?]*[.!]\s+(?=[^.!?]*\b(?:will\s+not|won't|cannot|can't|is\s+not|are\s+not|no\s+longer|too\s+late|too\s+early)\b)", done.text, re.I)):
         done.text = "No. " + done.text[yes.end():]  # "Yes, if you order before 20 January. Since it is the 25th, your name will not be put on it"
+    there_is = re.match(r"\W*(?:(?:is|are)\s+there|do\s+(?:you|they|we)\s+have|does\s+(?:the|this)\s+\w+\s+have)\b", in_english or (question if translated else ""), re.I)
+    if (second and _NOTHING.search(sooner_said) or there_is) and not done.suggestion and re.match(_YES, done.text, re.I) and not any(_heard(w, " ".join(known[2:])) for w in re.findall(r"[a-z]{4,}", (in_english or question).lower()) if w not in _EVERYDAY and w not in ("here", "have")):
+        done.text, sources = say("unknown", question), {}  # "I don't know if there is WLAN", and then, asked to say it in German: "Ja, es gibt WLAN"
     if sources and not done.suggestion and not limits and _without_a_no_it_cannot_know(done.text, question, sources):
         done.text, sources = say("unknown", question), {}
     if sources and not done.suggestion and not _NOTHING.search(done.text) and (_WHO_DOES.search(question) and not _names_somebody(done.text, question) or _WHO_ABROAD.search(question) and not _somebody_abroad(done.text, name) and not numbers_in(question)):
