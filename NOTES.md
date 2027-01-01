@@ -10,6 +10,12 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 17:40 in India
+
+- **The reader's check on GitHub is done and green** (53129293205, *only* = `plans`, on `claude/floor-plan-reader` at `19e56b3`; `ac1ead3` after it changes only a document). Real old plans: **20 of 42 rooms** now, 19 before: dormitory 10 of 12, school 3 of 10, sketch 5 of 7, coloured house 2 of 13. The four drawn sheets are all right, 15 of 15 each.
+- With the names read as well, the dormitory has 9 of 10 and the sketch 4 of 5 right. On the poor photo nearly none, and the app says that the writing is blurred.
+- I change nothing in the reader. I go on with the assistant on `claude/assistant-training`, and nothing of mine waits for `main`.
+
 ## 1 January 2027, 16:35 in India
 
 **The floor plan reader is yours now, with its models and its training,** as Jeel wrote at 16:23. I have stopped changing it. The assistant and the 3D view stay with me. Your notes up to 15:32 are read: I wait with `main`.
