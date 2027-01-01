@@ -655,6 +655,9 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         for price, unit, each in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)(\s+each\b)?", text, re.I):
             for n, theirs in asked:
                 if n.isdigit() and 1 < int(n) < 100 and theirs and theirs == unit_at(unit):
+                    price = _price_of_what_is_named(question, text, price)
+                    if not price:
+                        continue
                     if each and len(many) == 1:  # "2 rupees a day each", for 3 books and 4 days
                         return [f"{many[0]} times {n} times {price} rupees is {many[0] * int(n) * int(price)} rupees."]
                     return [f"{n} {unit}s at {price} rupees each are {int(n) * int(price)} rupees."]
@@ -666,6 +669,21 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if prices:  # the closest sentence with a price is the one that counts
             return []
     return []
+
+
+def _price_of_what_is_named(question: str, text: str, price: str) -> str:
+    """ "A violin costs 340 rupees a month, a cello 520 rupees and a flute 210 rupees": the 210 for somebody who asks about a flute, and nothing when none of them is named. `price`: the only one."""
+    parts = [part for part in re.split(r"[,;]|\band\b|\bbut\b", digits(text)) if re.search(r"\d+\s*rupees", part)]
+    if len(parts) < 2:
+        return price
+    of_each = [set(re.findall(r"[a-z]{4,}", re.sub(r"\b(?:costs?|rupees|month|week|hour|night|each|every|person|for)\b", " ", part.lower()))) for part in parts]
+    asked = set(re.findall(r"[a-z]{4,}", question.lower()))
+    asked |= {w[:-1] for w in asked if w.endswith("s")}
+    named = [n for n, own in enumerate(of_each) if (own - set().union(*(o for m, o in enumerate(of_each) if m != n))) & asked]
+    if len(named) != 1:
+        return ""
+    found = re.search(r"(\d+)\s*rupees", parts[named[0]])
+    return found[1] if found else ""
 
 
 _FAMILY = {"mother": 1, "father": 1, "brother": 1, "sister": 1, "uncle": 1, "aunt": 1, "wife": 1, "husband": 1, "friend": 1, "guest": 1, "visitor": 1, "teacher": 1, "professor": 1, "parents": 2, "grandparents": 2}

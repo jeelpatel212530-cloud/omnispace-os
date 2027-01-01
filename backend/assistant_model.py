@@ -56,6 +56,7 @@ NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. S
 SHOW_THE_SUM = " If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
+STILL_IN_TIME = "You said no. But this was worked out and is right: {times} Say your answer once more, and start with yes if that answers the question."
 NOT_THERE = "The tools never used the word: {words}. Read again what they said. If it means the same thing in other words, say your answer once more. If it is about something else, say that you do not know."
 UNHEARD = "No tool said anything about: {words}. If what the tools said still answers the question, say your answer once more. If it is about another thing, say that you do not know."
 _EVERYDAY = frozenset("arrive arriving leave leaving stay staying reach place much does already keep half year month week hour minute late early there where which about would could should today tomorrow yesterday please somebody someone anybody anything something still after before during until while their these those myself friend friends tell know think happens happen possible allowed wear whole every other again first extra right college campus university people person students student minutes hours weeks months years rupees price costs charge cheap expensive money payment owing three four seven eight eleven twelve twenty".split())
@@ -331,6 +332,7 @@ def ask_model(
     limits: List[str] = []  # what the program compared for the model
     sums: List[str] = []  # and what it worked out
     results: List[str] = []  # the price that comes out of that
+    in_time: List[str] = []  # a time after midnight that is not too late
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
@@ -360,6 +362,7 @@ def ask_model(
             sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
+            in_time[:] = [size for size in sizes if "still between" in size]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
@@ -539,6 +542,8 @@ def ask_model(
             again = CONTRADICTS
         if not again and limits and _MAY_I.search(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
             again = OVER.format(sizes=" ".join(limits[:2]))
+        if not again and in_time and re.match(r"\W*no\b", text, re.I) and re.search(r"(?:^|[.,!]\s+)(?:is|are|will)\s+(?!.*\b(?:not|no|closed)\b)", in_english or question, re.I):  # "No, the porter is there until 1:15", at half past midnight
+            again = STILL_IN_TIME.format(times=" ".join(in_time))
         if not again and sources and not done.suggestion and re.match(_YES, text.strip(), re.I) and re.match(r"(?:may|can|could|am\s+i|are\s+we|is\s+it)\b", (in_english or question).strip(), re.I):
             about = set(words(in_english or question))
             against = next((s for s in [*(s.split(": ", 1)[-1] for _, s in near), *(s for t in sources.values() for s in re.split(r"(?<=[.!?])\s+", t))] if _FORBIDS.search(s) and len(about & set(words(s))) >= max(2, len(about) / 2)), "")
@@ -608,7 +613,7 @@ def ask_model(
     def made_up_since(text: str) -> bool:
         """It said that it knows nothing, was asked only to say so in another language, or about a word that no source has, and now it knows: "Ja, es gibt WLAN"."""
         last = next((str(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
-        nothing_new = any(last.startswith(line.split("{")[0]) for line in (OTHER_LANGUAGE, NOT_THERE, UNHEARD)) and set(sources) == set(seen_first)
+        nothing_new = any(last.startswith(line.split("{")[0]) for line in (OTHER_LANGUAGE, NOT_THERE, UNHEARD)) and (set(sources) == set(seen_first) or not near or near[0][0] < CLOSE)
         return nothing_new and bool(_NOTHING.search(first)) and not _NOTHING.search(text) and not _NOTHING_ABROAD.search(text)
 
     second, seen_first, first, doubted, third, kept = False, sources, "", False, False, ""

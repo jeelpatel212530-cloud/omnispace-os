@@ -854,6 +854,11 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.assertEqual(worked_out("What do three hours in the studio cost?", studio), ["3 hours cost 400 + 2 times 250 = 900 rupees."])
         self.assertEqual(worked_out("What do two hours with a technician cost?", studio), ["2 hours cost 400 + 1 times 250 + 2 times 180 = 1010 rupees."])
 
+    def test_the_price_of_the_thing_that_is_named(self) -> None:
+        loans = ["A violin costs 340 rupees a month, a cello 520 rupees and a flute 210 rupees."]
+        self.assertEqual(worked_out("What do 5 months with a flute cost?", loans), ["5 months at 210 rupees each are 1050 rupees."])
+        self.assertEqual(worked_out("What do 5 months cost?", loans), [])
+
     def test_half_past_midnight_is_before_a_quarter_past_one(self) -> None:
         porter = ["The porter is at the gate from 17:30 to 1:15."]
         self.assertIn("still between 17:30 and 01:15", times_compared("I come home at half past midnight. Is the porter still there?", porter)[0])
