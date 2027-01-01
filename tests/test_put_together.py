@@ -84,6 +84,14 @@ class TestPutTogether(unittest.TestCase):
         sizes = worked_out("What do my two little cousins and I pay for the museum? I study here, they don't.", ["A ticket costs 80 rupees, for students 30 rupees."])
         self.assertIn("together 190 rupees", " ".join(sizes))
 
+class TestTheSameForEach(unittest.TestCase):
+    def test_three_of_us_have_the_same(self) -> None:
+        """Gemma 4 counted the drink three times and the menu once."""
+        lunch = ["The menu costs 180 rupees with two courses and 240 rupees with three.", "Drinks are 35 rupees."]
+        for question, total in (("Three of us have the menu with three courses and one drink each. What does it cost?", 825), ("Two of us take the menu with two courses and a drink each. What do we pay?", 430)):
+            self.assertIn(f"= {total} rupees", worked_out(question, lunch)[0])
+        for question in ("Three of us have the menu with three courses and two drinks each. What does it cost?", "Three of us have the menu and a drink each. What does it cost?"):
+            self.assertFalse(any("one person" in said for said in worked_out(question, lunch)))
 
 if __name__ == "__main__":
     unittest.main()

@@ -114,6 +114,8 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
     """ "When is the concert over?", when it begins at 18:30 and lasts 2 hours and 10 minutes. `passages`: each of them about one thing."""
     if not _WHEN.search(question) and not re.search(r"\b(?:until\s+when|how\s+late)\b", question, re.I) or not _OVER.search(question) or _minute(question):
         return []
+    if re.search(r"\b(?:season|semester|term|year|holidays?|vacation|exhibition|programme|registration)\b", question, re.I):  # that ends on a day, and not at a time
+        return []
     asked = {w for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "what", "time", "does", "over", "ends", "finish", "until", "home"}
     for text in passages:
         begins = re.findall(rf"\b(?:at|begins?|starts?|from)\s+{_A_TIME}", text, re.I)

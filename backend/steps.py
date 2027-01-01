@@ -153,3 +153,14 @@ def steps_corrected(text: str, year: int) -> str:
         if (then.day, then.month) != (int(found[6]), months[1]):  # type: ignore[attr-defined]
             text = text[:at] + re.sub(rf"(?<!\d){re.escape(said)}\b", right, text[at:], flags=re.I)
     return text
+
+
+def until_then(question: str, answer: str) -> str:
+    """ "We come at 12:00. By when do we have to leave the table?" - "Within 50 minutes": the answer with the time that this makes, 12:50."""
+    begins, long = _times(question), re.findall(r"\b(?:within|after|no\s+longer\s+than|at\s+most|up\s+to|for)\s+(\d{1,3})\s+(minute|hour)s?\b", _plain(answer))
+    if len(begins) != 1 or len(set(long)) != 1 or _times(answer) or not re.search(r"\b(?:by|until|till)\s+when\b|\b(?:by|until|till)\s+what\s+time\b|\bwhen\b[^.?!]*\b(?:leave|go|out|back|return|finish|over|end|ready)\b", question, re.I):
+        return answer
+    if re.search(r"\b(?:before|earlier|ago|ahead|in\s+advance|every)\b", answer, re.I):
+        return answer
+    then = (begins[0] + int(long[0][0]) * (60 if long[0][1] == "hour" else 1)) % (24 * 60)
+    return f"{answer.rstrip()} From {begins[0] // 60:02d}:{begins[0] % 60:02d} that is {then // 60:02d}:{then % 60:02d}."

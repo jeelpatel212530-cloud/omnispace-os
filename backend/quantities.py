@@ -637,7 +637,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     said = [f"{nth - 1} nights at {price} rupees are {(nth - 1) * price} rupees, {n - nth + 1} nights with {less[2]} percent off at {cheap:g} rupees are {(n - nth + 1) * cheap:g} rupees, together {(nth - 1) * price + (n - nth + 1) * cheap:g} rupees."]
                     break
             return _with_breakfast(question, n, said[0], " ".join([text, *(digits(s) for s in sources if digits(s) != text and re.search(r"\bbreakfast\b|\bdinner\b|\blunch\b", s, re.I))]))
-    if mixed := _students_and_others(question, sources) or _basket(question, sources):
+    if mixed := _students_and_others(question, sources) or _the_same_for_each(question, sources) or _basket(question, sources):
         return mixed
     in_days = []  # "a week late", when it costs something for each day
     if "late" in question.lower() and (weeks := re.search(r"\b(\d{1,2})\s+weeks?\s+(?:too\s+)?late\b", _ONE_OF.sub(r"\1 1 \2", re.sub(r"\b(?:a|one)\s+week\b", "1 week", in_digits(question), flags=re.I)), re.I)) and not any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+week\b", digits(s), re.I) for s in sources):
@@ -723,6 +723,40 @@ def _price_of_what_is_named(question: str, text: str, price: str) -> str:
 
 
 _FAMILY = {"mother": 1, "father": 1, "brother": 1, "sister": 1, "uncle": 1, "aunt": 1, "wife": 1, "husband": 1, "friend": 1, "guest": 1, "visitor": 1, "teacher": 1, "professor": 1, "parents": 2, "grandparents": 2}
+
+
+def _the_same_for_each(question: str, sources: Sequence[str]) -> List[str]:
+    """ "Three of us have the menu with three courses and one drink each", when the menu costs 180 rupees with two courses and 240 with three, and drinks are 35: three times both."""
+    asks = in_digits(question).lower()
+    group = re.search(r"\b(\d{1,2})\s+of\s+us\b([^.?!]*?)\beach\b(?!\s+(?:day|week|month|hour|evening|time))", asks)
+    if not group or not 1 < int(group[1]) < 50 or re.search(r"\b(?:or|than|cheaper|difference|instead|without|discount|share|split)\b", asks):
+        return []
+    parts = [re.sub(r"^\s*(?:have|take|want|order|need|buy|eat|rent)\s+", "", part) for part in re.split(r",|\band\b|\bplus\b", group[2]) if re.search(r"[a-z]{3,}", part)]
+    if not 1 < len(parts) < 4 or any(int(n) != 1 for part in parts for n in re.findall(r"^\s*(\d+)", part)):
+        return []
+    prices = []
+    for part in parts:
+        noun = re.match(r"\s*(?:the|a|an|1|our)?\s*([a-z]{3,}?)s?\b", part)
+        if not noun:
+            return []
+        found = set()
+        for s in dict.fromkeys(sources):
+            text = in_digits(digits(s)).lower()
+            start = re.search(rf"\b{noun[1]}s?\s+(?:costs?|is|are)\s+", text)
+            if not start:
+                continue
+            own = re.split(r"[;.]", text[start.end():])[0]
+            several = re.findall(r"(\d+)\s*(?:rupees\s+)?with\s+(\d+)\b", own)
+            asked = re.search(r"\bwith\s+(\d+)\b", part)
+            if several:
+                found |= {int(price) for price, size in several if asked and size == asked[1]}
+            elif (one := re.match(r"(\d+)\s*rupees\b(?!\s+(?:an?|per|for)\b)", own)) and len(re.findall(r"\d+", own)) == 1:
+                found.add(int(one[1]))
+        if len(found) != 1:
+            return []
+        prices.append(found.pop())
+    people, one = int(group[1]), sum(prices)
+    return [f"For one person {' + '.join(map(str, prices))} = {one} rupees, and for {people} of you {people} times {one} = {people * one} rupees."]
 
 
 def _basket(question: str, sources: Sequence[str]) -> List[str]:

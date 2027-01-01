@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 
 from backend import plan_geometry, plan_sight
-from backend.plan_files import read_plan
+from backend.plan_files import _dark_on_light, read_plan
 from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
 from tests import drawings, pen
 from tests.campus_case import COLLEGE, CampusCase
@@ -369,6 +369,25 @@ class TestDrawings(DrawingCase):
         for text in ("One floor with 4 classrooms for 60 students, 1 library, 3 offices", "Two floors, 12 hostel rooms on each floor, 1 canteen, stairs"):
             said = " ".join(n["text"] for n in self.read("clear.png", as_file(drawings.draw(drawings.plan(text), windows=True)))["notes"])
             self.assertNotIn("hard to read", said)
+
+    def test_a_dark_photo_is_no_blueprint(self) -> None:
+        """A coloured plan on a dark table was turned round like white lines on blue, and 2 of its 14 rooms were left."""
+        there = drawings.plan(BLOCK)
+        drawn = drawings.draw(there, walls="double").astype(np.float32)
+        coloured = np.minimum(drawings.coloured(drawings.draw(there, walls="double"), there, seed=5), 205).astype(np.float32)
+        dark = drawings.photographed((0.6 * coloured).astype(np.uint8), poor=True)
+        self.assertIs(_dark_on_light(dark), dark)
+        for blue in (255 - drawn, 205 - 0.6 * drawn):
+            self.assertTrue((_dark_on_light(blue.astype(np.uint8)) == 255 - blue.astype(np.uint8)).all())
+
+    def test_a_pale_plan_in_a_black_frame(self) -> None:
+        """Beside a heavy frame the pale walls were next to nothing, and the boxes of the title became the rooms."""
+        there = drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices")
+        for darkest, ground in ((130, 190), (150, 255)):  # on a field of its own colour, and right on the paper
+            with self.subTest(ground=ground):
+                pale = (drawings.draw(there, walls="double").astype(np.float32) / 255 * (ground - darkest) + darkest).astype(np.uint8)
+                plan = self.read("sheet.jpg", as_file(drawings.photographed(drawings.on_a_sheet(pale)), "jpg"))
+                self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.8)
 
     def test_most_of_three_looks_decide(self) -> None:
         """A room that two looks see is kept, one that lies across it is not, and one that a single look sees stays where nothing else is."""

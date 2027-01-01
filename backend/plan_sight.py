@@ -159,6 +159,22 @@ def _darker(a: np.ndarray, around: np.ndarray, grey: Grey, in_shadow: bool) -> M
     return ink
 
 
+def _faint_lines(grey: Grey, side: int) -> Mask:
+    """Also the pale lines of a plan that stands in a heavy black frame: beside the frame they are next to nothing, and on their own they are clear enough."""
+    a = grey.astype(np.float32)
+    less = _mean_around(a, max(12, side // 40)) - _mean_around(a, 1)
+    level, up = _lines(less > max(4.0, 0.04 * float(np.percentile(less, 99.5))), max(14, side // 55))
+    return level | up
+
+
+def stand_out(grey: Grey) -> float:
+    """How much further the light lines of a drawing stand out than the dark ones: above 0 on a blueprint, below 0 on paper."""
+    a = grey.astype(np.float32)
+    h, w = a.shape
+    more = (_mean_around(a, 1) - _mean_around(a, max(6, max(h, w) // 100)))[h // 10:h - h // 10, w // 10:w - w // 10]  # what lies around the sheet is no line
+    return float(np.percentile(more, 99) + np.percentile(more, 1))
+
+
 def upright(picture: Grey) -> Grey:
     """Turned by the few degrees that make its lines level."""
     by = max(1, round(max(picture.shape) / 800))
@@ -784,6 +800,10 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
     if thick:
         level, up = level | _short_ones(kept, level, thick, side), up | _short_ones(kept.T, up.T, thick, side).T
     framed = _inside_the_frame(level | up)
+    if framed is None and not deep:
+        framed = _inside_the_frame(_faint_lines(seen, side))
+    if framed is None and deep < 2:
+        framed = _on_its_ground(seen)
     if framed is not None:
         x0, y0, x1, y1 = framed
         if deep < 6:
@@ -948,7 +968,7 @@ def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors:
         level, up = level & ~things, up & ~things
     stops = _where_walls_stop(level, up, wall), _where_walls_stop(up.T, level.T, wall)
     bare = (level & ~_leaves(level.T, up.T, wall, doors[0]).T, up & ~_leaves(up, level, wall, doors[0])) if doors else (level, up)
-    usual = 1.35 * doors[0] if doors else 0.0
+    usual = 1.35 * max(door for door in doors if door == doors[0] or 3 * wall <= door <= 1.8 * doors[0]) if doors else 0.0  # an open doorway looks wider than a door, and the gaps of a shaky hand are narrow
     sure = _between_two_ends(bare[0], up, stops[0] & bare[0], usual) | _between_two_ends(bare[1].T, level.T, stops[1] & bare[1].T, usual).T
     best: Tuple[float, List[List[Box]], float] = (-1.0, [], 0.0)
     for door in doors or [0]:
@@ -1008,6 +1028,39 @@ def _inside_the_frame(lines: Mask) -> Optional[Tuple[int, int, int, int]]:
         if margins[2] < edge:
             continue  # the outer one of the two lines of a wall
         return int(max(left + 2, a - edge)), int(max(top + 2, b - edge)), int(min(right - 2, c + edge)), int(min(low - 2, d + edge))
+    return None
+
+
+def _on_its_ground(grey: Grey) -> Optional[Tuple[int, int, int, int]]:
+    """
+    A coloured plan often lies on a field of one colour, a lawn for example, that is darker than the paper. The edge of it is no wall, but it stands out more than
+    the walls do. Gives the box just inside of it, or None. Right inside the edge of a building there are walls and rooms of several colours instead.
+    """
+    by = max(1, round(max(grey.shape) / 400))
+    small = _mean_around(_by(grey, by).astype(np.float32), 1)
+    light = np.log(np.maximum(small, 4.0))
+    step = np.zeros(small.shape, np.float32)
+    step[1:-1, 1:-1] = np.maximum(np.abs(light[1:-1, 2:] - light[1:-1, :-2]), np.abs(light[2:, 1:-1] - light[:-2, 1:-1]))
+    smooth, count = pieces_of(step < 0.09)
+    if count < 2:
+        return None
+    size = np.bincount(smooth.ravel())
+    size[0] = 0
+    edge = np.concatenate([smooth[0], smooth[-1], smooth[:, 0], smooth[:, -1]])
+    size[np.unique(edge)] = 0
+    for n in np.argsort(-size)[:2]:
+        if size[n] < 0.1 * small.size:
+            return None
+        ys, xs = np.nonzero(smooth == n)
+        x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+        if not 0.3 * small.size < (x1 - x0) * (y1 - y0) < 0.97 * small.size or min(x0, y0, small.shape[1] - x1, small.shape[0] - y1) < 4:
+            continue
+        level, upright_ = np.linspace(x0 + 4, x1 - 5, 60).astype(int), np.linspace(y0 + 4, y1 - 5, 60).astype(int)
+        sides = [(small[y0 + 3, level], small[y0 - 4, level]), (small[y1 - 4, level], small[y1 + 3, level]), (small[upright_, x0 + 3], small[upright_, x0 - 4]), (small[upright_, x1 - 4], small[upright_, x1 + 3])]
+        against = np.concatenate([inside / np.maximum(outside, 1.0) for inside, outside in sides])  # the light is the same on both sides of the edge
+        usual = float(np.median(against))
+        if usual < 0.93 and float((np.abs(against - usual) < 0.07).mean()) > 0.9:
+            return (x0 + 2) * by, (y0 + 2) * by, (x1 - 2) * by, (y1 - 2) * by
     return None
 
 
@@ -1421,6 +1474,18 @@ def _without_scraps(rooms: List[List[Box]], wall: float, side: int) -> List[List
     return kept
 
 
+def _a_wall_between(room: List[Box], own: Box, solid: Mask, wall: float) -> bool:
+    """Whether there is a wall, with its doors, on each side where the room goes on beyond `own`."""
+    x0, y0, x1, y1 = (round(v) for v in (own[0], own[1], own[0] + own[2], own[1] + own[3]))
+    thick, far = round(1.5 * wall) + 2, 2 * wall + 6
+    left, top, right, low = min(b[0] for b in room), min(b[1] for b in room), max(b[0] + b[2] for b in room), max(b[1] + b[3] for b in room)
+    there = []
+    for beyond, strip, along in ((y0 - top, solid[max(0, y0 - thick):y0 + 2, x0:x1], 0), (low - y1, solid[y1 - 2:y1 + thick, x0:x1], 0), (x0 - left, solid[y0:y1, max(0, x0 - thick):x0 + 2], 1), (right - x1, solid[y0:y1, x1 - 2:x1 + thick], 1)):
+        if beyond > far:
+            there.append(strip.any(along).mean() > 0.6)
+    return bool(there) and all(there)
+
+
 def _with_what_is_left(rooms: List[List[Box]], lines: Mask, wall: float, door: float) -> List[List[Box]]:
     """
     A door that nothing closed lets a room run into the corridor or out of the building, and then it is missing. What is left between the walls is wider than a
@@ -1440,10 +1505,16 @@ def _with_what_is_left(rooms: List[List[Box]], lines: Mask, wall: float, door: f
         way = min(max(door, 0.011 * width), 0.03 * width)  # on a poor photo the usual width of the gaps is anything
         # Several rooms that ran into each other are one so far: each of them is there for itself when only what is wider than a door counts.
         alone = _between_the_walls(solid, wall, way, building)
+        wider = _between_the_walls(solid, wall, 2.2 * way, building)  # the last bit of wall between a door and the corner is missing at times
         done: List[List[Box]] = []
         for room in rooms:
             within = [a for a in alone if a[2] * a[3] > 12 * way * way and sum(_shared(a, b) for b in room) > 0.85 * a[2] * a[3]]
-            done += [[a] for a in within] if len(within) > 1 and sum(a[2] * a[3] for a in within) > 0.5 * sum(b[2] * b[3] for b in room) else [room]
+            size = sum(b[2] * b[3] for b in room)
+            within = within or [a for a in wider if 0.5 * size < a[2] * a[3] < 0.93 * size and sum(_shared(a, b) for b in room) > 0.97 * a[2] * a[3]]
+            if len(within) == 1 and 0.5 * size < within[0][2] * within[0][3] < 0.93 * size:  # a large room and a piece of the corridor in front of it
+                done.append(within if _a_wall_between(room, within[0], solid, wall) else room)
+                continue
+            done += [[a] for a in within] if len(within) > 1 and sum(a[2] * a[3] for a in within) > 0.5 * size else [room]
         rooms, blocked = done, solid.copy()
         for room in rooms:
             for x, y, w, d in room:

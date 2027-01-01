@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from backend import deps
-from backend.assistant_model import _about_the_asker, _has_an_exception, _only_lists, _other_language
+from backend.assistant_model import _about_the_asker, _has_an_exception, _moments_in, _only_lists, _other_language
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
@@ -1334,6 +1334,13 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
     def test_please_get_me_a_room(self) -> None:
         self.answers = ["I can look that up."] * 4
         self.assertIn("A101", self.ask("Please get me A101 tomorrow, 15:00 to 16:30, for a tasting with 20 guests", self.teacher)["suggestion"])
+
+    def test_the_last_evening_is_worked_out(self) -> None:
+        """Gemma 4 took the day on which the next course begins, and was asked about its parts again when it was right about the end."""
+        self.add("Evening courses. A course has eight evenings of two and a half hours, always from 18:15. Courses begin on 11 January and 8 March.", "Evening courses.txt")
+        self.answers = ["The last evening is on 8 March."] + ["The last evening is on 1 March."]
+        self.assertIn("1 March", self.ask("The course begins on Monday 11 January and is held once a week. When is the last evening?")["response"])
+        self.assertEqual(_moments_in("at 3:45 pm, 9 am or 15:45, on March 1st and the 8 March"), ["15:45", "9:00", "15:45", "1 mar", "8 mar"])
 
 
 if __name__ == "__main__":

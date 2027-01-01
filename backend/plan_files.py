@@ -100,14 +100,20 @@ def _picture(data: bytes) -> List[Dict[str, Any]]:
 
 
 def _dark_on_light(grey: Any) -> Any:
-    """A real blueprint has white lines on blue: turned round."""
+    """A real blueprint has white lines on blue: turned round. A photo in poor light is dark as well, but its lines are darker still."""
     import numpy as np
 
-    counts = np.bincount(grey.ravel(), minlength=256)
+    from backend.plan_sight import fitted, flattened, stand_out
+
+    sheet = flattened(grey)  # not the dark table under it
+    counts = np.bincount(sheet.ravel().astype(np.uint8), minlength=256)
     # The paper is the most common brightness. If much more of the rest is lighter than darker, the lines are light.
     value = int((counts.cumsum() >= counts.sum() / 2).argmax())
     dark, light = counts[:max(0, value - 25)].sum(), counts[value + 25:].sum()
-    return 255 - grey if value < 150 and light > 1.5 * dark else grey
+    if value >= 150 or light <= 1.5 * dark:
+        return grey
+    lines = stand_out(fitted(sheet, 1200) if max(sheet.shape) > 1200 else sheet)
+    return 255 - grey if lines > 0 else grey
 
 
 _SCALE = re.compile(r"(?<![\d:.])1\s*[:/]\s*(\d{2,4})(?![\d:.])")

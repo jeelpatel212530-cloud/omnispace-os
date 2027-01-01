@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.steps import follows, steps_corrected
+from backend.steps import follows, steps_corrected, until_then
 
 EXAM = "The exam has three parts of 40 minutes each and a break of 20 minutes. It starts at 10:15. The fee is 1,300 rupees; a repeat costs half. The exam is on 20 May, and registration ends 14 days before."
 JOB = "Helpers earn 80 rupees an hour and work at most 15 hours a week. On Sundays they get 30 percent more. Lunch for 45 rupees is deducted each day."
@@ -39,6 +39,12 @@ class TestSteps(unittest.TestCase):
             ("It is open from 9:30 to 10:15.", "It is open from 9:30 to 10:15."),
         ):
             self.assertEqual(steps_corrected(said, 2027), right)
+
+    def test_a_length_becomes_a_time(self) -> None:
+        come = "We come at 12:00. By when do we have to leave the table?"
+        self.assertTrue(until_then(come, "You must leave the table within 50 minutes.").endswith(" From 12:00 that is 12:50."))
+        for question, answer in ((come, "You have to leave by 12:50, within 50 minutes."), ("We come at 12:00. When do we have to order?", "Within 50 minutes."), (come, "Order 50 minutes before, and stay for 20 minutes."), ("By when do we have to leave?", "Within 50 minutes.")):
+            self.assertEqual(until_then(question, answer), answer)
 
     def test_what_does_not(self) -> None:
         for missing, answer, given in (

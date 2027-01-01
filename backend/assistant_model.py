@@ -28,9 +28,9 @@ from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.over_time import by_time
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
-from backend.steps import follows, steps_corrected
+from backend.steps import follows, steps_corrected, until_then
 from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
-from backend.what_is_left import what_is_left
+from backend.what_is_left import on_which_date, what_is_left
 from backend.worked_times import at_the_end, worked_times
 
 if TYPE_CHECKING:
@@ -349,6 +349,7 @@ def ask_model(
     left: List[str] = []  # what is missing, left or earned
     results: List[str] = []  # the price that comes out of that
     in_time: List[str] = []  # a time after midnight that is not too late
+    moments: List[str] = []  # the time or the day on which something is over
     reckons_well = bool(getattr(model, "reckons_well", False))
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
@@ -375,7 +376,8 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             passages = [f"{re.sub(r'[.][a-z]{2,4}$', '', p.source)}. {p.text}" for p in found]
             own = by_time(in_english or question, passages, lambda q: put_together(q, passages) or worked_out(q, sentences) or from_the_list(q, sentences))
-            left[:] = what_is_left(in_english or question, int(re.findall(r"20\d\d", now)[0]), passages)
+            year = int(re.findall(r"20\d\d", now)[0])
+            left[:] = what_is_left(in_english or question, year, passages)
             results[:] = [n for size in (own or left)[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
             by_the_clock = worked_times(in_english or question, now, sentences) or in_the_time_before(in_english or question, passages) or within_the_hours(in_english or question, passages) or at_the_end(in_english or question, [p.text for p in found])
             sizes = [*by_the_clock, *left, *([] if left else waited_long_enough(in_english or question, sentences) or one_more(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *without_it(in_english or question, sentences), *part_needed(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *([] if own and "for one" in own[0] else saved(question, sentences)), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _asks_whether(in_english or question) else [])]
@@ -383,6 +385,7 @@ def ask_model(
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             limits[:] = [size for size in limits if not _has_an_exception(size, sentences)]
             in_time[:] = [size for size in sizes if "still between" in size]
+            moments[:] = [size for size in [*at_the_end(in_english or question, [p.text for p in found]), *on_which_date(in_english or question, year, passages)] if size in sizes]
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
             first += "Compared: " + " ".join(sizes) + "\n" if sizes else ""
             days = words_for(" ".join(s for _, s in near) or " ".join(p.text for p in found), language_of(question), only_days=True) if not_english(question) else ""
@@ -548,6 +551,10 @@ def ask_model(
         prices = [float(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee"]
         return not any(abs(float(n) - float(results[0]) - more) < 0.01 for n in said for more in (0.0, *prices))
 
+    def says_when(text: str) -> bool:
+        """The time or the day that the program has worked out is in it."""
+        return bool(moments) and bool(_moments_in(moments[0])[-1:]) and _moments_in(moments[0])[-1] in _moments_in(text)
+
     def stays_with_its_sum(text: str, before: str) -> bool:
         """It was told another result, and says the same once more, with a sum that comes out. A price that was only copied from the document is no such sum."""
         mine, sooner = ({n for n, unit in quantities(t) if unit == "rupee"} for t in (text, before))
@@ -582,6 +589,8 @@ def ask_model(
         again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) + (SHOW_THE_SUM if _PRICE.search(in_english or question) or re.search(r"\bhow\s+(?:many|long|much)\b", in_english or question, re.I) else "") + (IN_STEPS if reckons_well and re.search(r"\b(?:when|what\s+time|which\s+(?:date|day)|until|by\s+when|how\s+(?:long|late))\b", in_english or question, re.I) else "") + (f" This was worked out and is right: {' '.join(sums[:2])}" if sums else "") if wrong else ""
         if not again and other_price(text):
             again = WORKED_OUT.format(sums=" ".join(sums[:2]))
+        if not again and moments and not done.suggestion and not says_when(text) and not _NOTHING.search(text) and (_moments_in(text) or reckons_well):
+            again = WORKED_OUT.format(sums=moments[0])
         if not again and _only_asks(text, question):
             again = ONLY_ASKED
         if not again and sources and near and _ASKS_BACK.search(text):
@@ -621,7 +630,7 @@ def ask_model(
             money = sorted({int(n) for n, unit in quantities(text) if unit == "rupee" and n.isdigit()})
             if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
                 again = TOGETHER
-        if not again and sources and not done.suggestion and getattr(model, "reckons_well", False) and _only_lists(text, in_english or question):
+        if not again and sources and not done.suggestion and getattr(model, "reckons_well", False) and not says_when(text) and _only_lists(text, in_english or question):
             again = TO_THE_END
         if not again and sources and not done.suggestion and _ON_TOP.search(text) and re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b", in_english or question, re.I) and len({n for n, unit in quantities(text) if unit == "rupee"}) == 1:
             again = ON_TOP
@@ -724,6 +733,8 @@ def ask_model(
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
     done.text = _without_a_yes_that_is_taken_back(_without_a_doubtful_yes(done.text.strip(), question), question)
+    if done.tools and sources and not done.suggestion and not not_english(question):
+        done.text = until_then(question, done.text)
     done.text = re.sub(r"(?<![\d.,:])(\d{1,2})\.([0-5]\d)(?![\d.,]\d|\d|\s*(?:rupees|percent|%))", lambda m: f"{m[1]}:{m[2]}" if re.search(rf"(?<!\d){int(m[1]):02d}:{m[2]}|(?<!\d){int(m[1])}:{m[2]}", " ".join(known)) else m[0], done.text)  # "at 16.45"
     if near and near[0][0] >= CLOSE and not done.suggestion:
         done.text = right_end(done.text, in_english or question, " ".join(s for _, s in near))
@@ -856,6 +867,23 @@ def _has_an_exception(limit: str, sentences: Sequence[str]) -> bool:
     """ "00:00 is later than 23:30, so that is too late", when "the door is locked at 23:30; residents have a key": the program can't know whether that helps, the model may."""
     times = re.findall(r"\d\d:\d\d", limit) if "too late" in limit or "too early" in limit else []
     return any(re.search(rf"(?<!\d){t.lstrip('0') or '0'}(?!\d)|{t}", s) and re.search(r"\bkeys?\b|\bexcept\b|\bunless\b|\bbut\b|\bbell\b", s, re.I) for t in times[1:] for s in sentences)
+
+
+_A_MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
+_A_MOMENT = re.compile(rf"\b(\d{{1,2}})(?::(\d\d))?\s*([ap])\.?m\b|\b(\d{{1,2}}):(\d\d)|\b(\d{{1,2}})(?:st|nd|rd|th)?\.?\s+(?:of\s+)?{_A_MONTH}\b|\b{_A_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!:)", re.I)
+
+
+def _moments_in(text: str) -> List[str]:
+    """The times and days of a text, each in one way of writing: "15:45", "3:45 pm" and "1 March", "March 1st"."""
+    found = []
+    for hour, minute, half, sharp, past, day, month, month_first, day_after in _A_MOMENT.findall(text):
+        if hour:
+            found.append(f"{int(hour) % 12 + 12 * (half.lower() == 'p')}:{minute or '00'}")
+        elif sharp:
+            found.append(f"{int(sharp)}:{past}")
+        else:
+            found.append(f"{int(day or day_after)} {(month or month_first).lower()}")
+    return found
 
 
 def _only_lists(answer: str, question: str) -> bool:
