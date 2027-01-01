@@ -1,0 +1,123 @@
+"""
+What is missing, what still fits, how much is left, and a date so many days before or after another one: short sums that a question needs and a document
+doesn't write out. Each says how it was worked out. Nothing is said where the document or the question leaves a doubt.
+"""
+
+import re
+from datetime import date, timedelta
+from typing import List, Optional, Sequence
+
+from backend.quantities import digits, in_digits
+
+_SENTENCES = re.compile(r"(?<=[.!?;])\s+")
+_MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december")
+_DATE = rf"(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({'|'.join(_MONTHS)})"
+_LENGTH = r"(\d{1,3})\s+(days?|weeks?)"
+
+
+def _each_sentence(passages: Sequence[str]) -> List[str]:
+    return [s for p in passages for s in _SENTENCES.split(digits(in_digits(p)))]
+
+
+def missing(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I have 54 points. How many are missing?", when 60 are needed."""
+    text = in_digits(question)
+    have = re.search(r"\b(?:have|got|reached|collected|scored)\s+(?:only\s+|just\s+)?(\d{1,4})\s+(points?|credits?|marks?|stamps?|hours?|days?)\b", text, re.I)
+    if not have or not re.search(r"\b(?:missing|short|lack\w*|(?:still|more)\b[^.?!]*\bneed|need\b[^.?!]*\b(?:more|still))\b", text, re.I):
+        return []
+    thing = have[2].lower().rstrip("s")
+    needs = {int(n) for s in _each_sentence(passages) for n in re.findall(rf"\b(?:needs?|needed|required?|requires?|at\s+least|from|minimum(?:\s+of)?)\s+(?:at\s+least\s+)?(\d{{1,4}})\s+(?:of\s+(?:the\s+)?\d+\s+)?{thing}s?\b", s, re.I)}
+    if len(needs) != 1:
+        return []
+    need, got = needs.pop(), int(have[1])
+    return [f"{need} - {got} = {need - got} {thing}{'s' if need - got != 1 else ''} are missing."] if need > got else [f"{got} is not less than {need}, so none are missing."]
+
+
+def still_fit(question: str, passages: Sequence[str]) -> List[str]:
+    """ "There are 24 people inside. Can 8 more come in?", when at most 30 may."""
+    text = in_digits(question)
+    there = re.search(r"\b(?:there\s+are|we\s+are|we\s+have)\s+(?:already\s+)?(\d{1,4})\s+(?:people|persons|students|visitors|guests|members|children|of\s+us)\b", text, re.I)
+    more = re.search(r"\b(\d{1,4})\s+(?:more|others?|further|additional)\b", text, re.I)
+    if not there or not more:
+        return []
+    most = {int(n) for s in _each_sentence(passages) for n in re.findall(r"\b(?:at\s+most|up\s+to|no\s+more\s+than|a\s+maximum\s+of|maximum|only)\s+(\d{1,4})\s+(?:people|persons|students|visitors|guests|members|children)\b", s, re.I)}
+    if len(most) != 1:
+        return []
+    limit, both = most.pop(), int(there[1]) + int(more[1])
+    return [f"{there[1]} and {more[1]} are {both}, and {both} is {'more' if both > limit else 'not more'} than {limit}, so that is {'over' if both > limit else 'within'} the limit."]
+
+
+def still_allowed(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I have worked 17 hours this week. How many may I still work?", when it is at most 20 hours a week."""
+    text = in_digits(question)
+    used = re.search(r"\b(?:have|had|'ve)\s+(?:already\s+)?(?:[a-z]+\s+){0,2}?(\d{1,3})\s+(hours?|days?|books?|pages?|minutes?|times?)\b", text, re.I)
+    if not used or not re.search(r"\b(?:still|left|more|remain\w*)\b", text, re.I) or not re.search(r"\bhow\s+(?:many|much|long)\b", text, re.I) or re.search(r"\b(?:cost|pay|price|earn|rupees)\b", text, re.I):
+        return []
+    thing = used[2].lower().rstrip("s")
+    most = {int(n) for s in _each_sentence(passages) for n in re.findall(rf"\b(?:at\s+most|up\s+to|no\s+more\s+than|a\s+maximum\s+of|maximum)\s+(\d{{1,3}})\s+{thing}s?\b", s, re.I)}
+    if len(most) != 1:
+        return []
+    limit, gone = most.pop(), int(used[1])
+    return [f"{limit} - {gone} = {limit - gone} {thing}{'s' if limit - gone != 1 else ''} are left."] if limit > gone else [f"{gone} is not less than {limit}, so nothing is left."]
+
+
+def _moved(day: str, month: str, n: str, unit: str, back: bool, year: int) -> Optional[date]:
+    try:
+        begin = date(year, _MONTHS.index(month.lower()) + 1, int(day))
+    except ValueError:
+        return None
+    return begin + timedelta(days=int(n) * (7 if unit.lower().startswith("week") else 1)) * (-1 if back else 1)
+
+
+def on_which_date(question: str, year: int, passages: Sequence[str]) -> List[str]:
+    """ "Until which date can I register?", when the exam is on 12 March and registration ends 21 days before."""
+    if not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day)|until|till|by|over|end|ends|last)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "which", "date", "until", "what", "does", "last", "long", "days", "weeks"}
+    for text in passages:
+        lines = _SENTENCES.split(digits(in_digits(text)))
+        for i, s in enumerate(lines):
+            lasts = re.search(rf"\b(?:starts?|begins?)\s+on\s+{_DATE}\b[^.;]*?\b(?:lasts?|runs?|goes|takes)\s+(?:for\s+)?{_LENGTH}\b", s, re.I)
+            if lasts and re.search(r"\b(?:over|end|ends|finish\w*|last\s+day|until)\b", question, re.I) and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}:
+                if then := _moved(lasts[1], lasts[2], lasts[3], lasts[4], False, year):
+                    return [f"{lasts[3]} {lasts[4]} after {lasts[1]} {lasts[2].title()} is {then.day} {_MONTHS[then.month - 1].title()}."]
+            before = re.search(rf"\b{_LENGTH}\s+(before|after|later|earlier|ahead)\b", s, re.I)
+            here, above = ({(d, m.lower()) for d, m in re.findall(rf"\b(?:is|on)\s+{_DATE}\b", near, re.I)} for near in (s, lines[i - 1] if i else ""))
+            dates = here or above
+            part = next((p for p in re.split(r",|\band\b", s) if before and before[0] in p), "")
+            if before and len(dates) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", part.lower())}:
+                (day, month), = dates
+                back = before[3].lower() in ("before", "earlier", "ahead")
+                if then := _moved(day, month, before[1], before[2], back, year):
+                    return [f"{before[1]} {before[2]} {'before' if back else 'after'} {day} {month.title()} is {then.day} {_MONTHS[then.month - 1].title()}."]
+    return []
+
+
+def earned(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What does a helper get for an hour after 18:00?", when it is 95 rupees an hour and 25 percent more in the evening; "in a week at most", with at most 20 hours."""
+    text = in_digits(question)
+    if not re.search(r"\b(?:earn\w*|get|gets|paid|make|makes|wage|pay)\b", text, re.I):
+        return []
+    for passage in passages:
+        said = digits(in_digits(passage))
+        wages = set(re.findall(r"\b(?:earns?|gets?|paid|pays?|wage\s+is)\s+(\d{2,5})\s*rupees\s+(?:an|per|each|a|1)\s+hour\b", said, re.I))
+        if len(wages) != 1 or not re.search(r"\b(?:helpers?|earns?|wage|job|work\w*|assistants?|tutors?)\b", said, re.I):
+            continue
+        wage = int(next(iter(wages)))
+        late = re.search(r"\bafter\s+(\d{1,2}:\d\d)\b[^.;]*?\b(\d{1,2})\s*(?:percent|%)\s+(?:more|extra|on\s+top)\b", said, re.I)
+        asks_late = re.search(r"\bafter\s+(\d{1,2}(?::\d\d)?)\b", text)
+        hours = re.search(r"\b(\d{1,2})\s+hours?\b", text, re.I)
+        if asks_late:
+            if not late or asks_late[1].zfill(2)[:2] != late[1].zfill(5)[:2]:
+                return []
+            one = round(wage * (1 + int(late[2]) / 100), 2)
+            n = int(hours[1]) if hours else 1
+            return [f"{wage} rupees and {late[2]} percent more are {one:g} rupees an hour" + (f", and {n} times {one:g} rupees is {round(n * one, 2):g} rupees." if n > 1 else ".")]
+        most = re.search(r"\bat\s+most\s+(\d{1,2})\s+hours\s+(?:a|per|each|in\s+a|1)\s+(week|month|day)\b", said, re.I)
+        if most and not hours and re.search(rf"\b(?:a|per|1|each|in\s+a|one)\s+{most[2]}\b", text, re.I) and re.search(r"\b(?:at\s+most|most|maximum|highest|up\s+to)\b", text, re.I):
+            return [f"{most[1]} hours at {wage} rupees are {int(most[1]) * wage} rupees."]
+    return []
+
+
+def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
+    return missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)

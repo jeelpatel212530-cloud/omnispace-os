@@ -185,6 +185,7 @@ def one_more(question: str, sources: Sequence[str]) -> List[str]:
 
 def counted(question: str, sources: Sequence[str]) -> List[str]:
     """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
+    question = re.sub(r"\b\d{1,2}(?:\s*(?:am|pm|a\.m\.|p\.m\.)(?!\w)|(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b)", " ", question, flags=re.I)  # a time or a date is no count
     many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
     if len(many) != 1:
         return []
