@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 16:10 in India)
+## Where everything stands (1 January 2027, 16:36 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -127,7 +127,8 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
    | Sums (`tests/assistant_exam_sums.py`, 30 questions that need sums) | `gemma4:12b` 19 of 30 (53101882208, version `a33c041`) | `gemma4:12b` 29 of 30 (53114092365, version `9e1e84f`) |
    | Sums two (`tests/assistant_exam_sums_two.py`, 34 others) | `gemma4:12b` 27 of 34 (53109714297, version `6a24503`) | `gemma4:12b` 30 of 34 (53114081399, version `9e1e84f`); the four misses are corrected since |
    | Thirteen and fifteen once more | | `qwen3:4b-instruct` 165 of 171 (53105860460) and 138 of 139 (53105851237), version `f9afb94` |
-   | Eighteen (`tests/assistant_exam_eighteen.py`, mountains; 79 questions about documents, twelve in other languages) | `qwen3:4b-instruct` 65 of 79 (53120677529), `gemma4:12b` 44 of the first 50 (53120675743), both version `84ef1ef` | corrected since, to be asked again |
+   | Eighteen (`tests/assistant_exam_eighteen.py`, mountains; 79 questions about documents, twelve in other languages) | `qwen3:4b-instruct` 65 of 79 (53120677529), `gemma4:12b` 44 of the first 50 (53120675743), both version `84ef1ef` | `qwen3:4b-instruct` 78 of 79 (53125532735, version `44b49dc`); `gemma4:12b` 18 of the first 20 (53125530995, still running) |
+   | Nineteen (`tests/assistant_exam_nineteen.py`, textiles; 75 questions as people ask at an office window) | `gemma4:12b` the first 10 right (53125719483, version `7005a8a`, still running) | |
 
    Corrected last (`165c742`, `8f83b25`): a length right after a time ("at 2 pm, two hours" was booked for one hour), "is the pool open" asks for no classes, a waiting time (`waited_long_enough` in `backend/price_list.py`), a fine for several late things, a yes that a sentence of a document forbids is asked again (`FORBIDS`), 24/7 and a percentage off in words of its own. Then (`35a2e89`, `fc9c134`) a new file, `backend/worked_times.py` (tests: `tests/test_worked_times.py`): when somebody arrives, when to be there, whether something is still valid, a trip there and back, the time for each of several tasks. And a yes for a day that has a rule of its own ("On Sundays only the first bus runs") is asked again. `7ff0ad1`: a sum, a time or a share that the model worked out itself counts when both of its parts stand in the document and in its answer.
 
@@ -140,11 +141,16 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 11. **What was learned from Gemma's sums:** it reckons well, but the app threw some of its right answers away, because no document holds the result. `backend/steps.py` now follows up to two steps at once (13:30, 40 and 20 minutes: 14:30), half hours and years. `counted` in `backend/quantities.py` no longer compares a child's age with a number of people. Of all open questions, the program works out a sum for 117, and 115 are right.
 12. **Worked out by the program since the afternoon of 1 January** (`tests/test_put_together.py`, `test_worked_times.py`, `test_what_is_left.py`, `test_steps.py`): the last evening of a weekly course and the end of an exam with parts are also enforced now (`moments` in `assistant_model.py`: the answer is asked for again when it names another day or time); two things for each of several people; an entry with things needed each time; one entry of a card for twelve; notice by the 15th for the end of the next month; the way up and back down; "within 50 minutes" becomes a time when the question names the beginning (`until_then` in `steps.py`). A date is compared with the sentence that is about it, and no longer with the days of the camp.
 13. **Second run of the same hidden test, 1 January: `gemma4:12b` 605 of 625 right (96.8 %)** at version `707f4f5`, 593 before. By kind: documents in English 131 of 137, in other languages 109 of 112, rooms 46 of 48 and 55 of 56, nothing known 56 of 56, not allowed 23 of 24, hidden orders 31 of 32, typed orders 23 of 24, something to be done 46 of 48, two in one 38 of 40, wishes 47 of 48. The bar of 98 % would be 613. Only totals were looked at, but the test has been used twice now, so **a third one comes before the pilot, for one single run**, written when the corrections are finished. New colleges show why: on the eighteenth, which is full of sums and dates, Gemma has 44 of the first 50 at first sight.
-13. Next: read 53109703562 and 53109714297 to the end, better training examples (complete answers, more in the other languages).
+14. **Since 4 PM on 1 January** (up to `67b2238`): a day counted from one's own date, a fee in parts, three mats for two nights, a flat for two shared by both, 50 grams of what is sold by 100, a card for twelve when somebody comes eleven times, the first bus of the day, and a hut of a document is no room of the campus.
+15. Next: read 53125530995, 53125534440 (sums two, 25 of the first 26) and 53125719483 to the end, correct kinds of mistakes, then the third hidden test. Better training examples are still open.
 
-### Work in progress: the floor plan reader's round
+### The floor plan reader: with the Claude on Jeel's Mac since 1 January, 16:23
 
-Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505, 9600 to 9604, 9700 to 9703, 9800 to 9804, 9900 to 9904 and 10000 to 10004, 20000 to 20012, 30000 to 30020, 31000 to 31007 and 32000 to 32003 and 33000 to 33007 are used up). Measured on seeds at first sight:
+Jeel's words: "My other Claude is taking over the floor plan reader now, including its models and training." So Claude Duet changes nothing in it any more. **The starting point is `claude/floor-plan-reader` (`ac1ead3`)**: `main` `a4c605f` with only the reader's changes. All tests passed on it here; *everything* on GitHub and Jeel's yes for `main` are still to come. Which files belong to it, what is finished, what is open and how notebook 3 stands is in the note of 16:35 in NOTES.md.
+
+**Open:** the real old plans (19 of 42 rooms), names on poor photos (about half), one or two real campus plans from Jeel, a hidden set of drawings for each kind, and the names with every room read twice. The bar is more than 95 % in every kind.
+
+**How it came this far.** `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 10004, 20000 to 20012 and 30000 to 38007 are used up). Measured on seeds at first sight:
 
 | Rooms found | clean, scan and photo (`39607b2`) | poor photo (`194aef8`, seeds 9900 to 9904) |
 |---|---|---|
@@ -198,11 +204,9 @@ Rows of desks on scans: stairs were seen in two rooms with a wall between them. 
 - Beside a heavy black frame the pale walls were next to nothing, so the boxes of the title became the rooms. `_faint_lines` finds the frame with a much lower threshold, and `_on_its_ground` cuts out a plan that lies on a field of one colour.
 - A large room that ran into the corridor is cut at its wall (`_a_wall_between`), and an open doorway counts as a door also where it looks wider than the usual one (`usual` in `_rooms_with`).
 
-Fresh seeds after that: coloured plans 171 of 171 on photos and 165 of 173 on poor photos (35000 to 35011), and **all eight kinds of building in all four kinds of file 3,772 of 3,826 rooms (98.6 %), seeds 36000 to 36003 and 37000 to 37003, each counted once**. 31 of the 32 kinds are above 95 % on their own. Old buildings on clean drawings had 106 of 114 (93 %), because a clean picture was looked at only once; since three looks count there too, 16 such drawings have 218 of 223 rooms, 212 before. A clean picture takes about 10 seconds now, 3 before; PDF, DXF and SVG are still looked at once. These are invented drawings: the four real old plans are a different matter (19 of 42).
+Fresh seeds after that: coloured plans 171 of 171 on photos and 165 of 173 on poor photos (35000 to 35011), and **all eight kinds of building in all four kinds of file 3,772 of 3,826 rooms (98.6 %), seeds 36000 to 36003 and 37000 to 37003, each counted once**. 31 of the 32 kinds are above 95 % on their own. Old buildings on clean drawings had 106 of 114 (93 %), because a clean picture was looked at only once; since it is looked at more than once, the same ones have 111 of 114, and eight new ones (38000 to 38007) 129 of 133. A clean picture takes about 10 seconds now, 3 before; PDF, DXF and SVG are still looked at once. These are invented drawings: the four real old plans are a different matter (19 of 42).
 
 **Real old plans: still 19 of 42** at `7db73a3` (53090299897): dormitory 9 of 12, school 3 of 10 with 22 rooms too many (42 before), sketch 5 of 7, coloured house 2 of 13. `tests/plan_switches.py` showed that no single step of the reader hurts them much (53080494554).
-
-Next: the real old plans, the names with every room read twice, a hidden set of drawings for each kind.
 
 **Notebook 3, "Make the floor plan reader ready",** is right as it was built and needs no run. It is fixed to `d4ffd5b`, the reader of 31 December, and only compares the trained picture model with the free one in reading names. The trained one learned from pictures of rooms as the app cut them out before 31 December, and today's look different, so its result would say little about today's reader. The first comparison was no proven gain. The Claude on the Mac can decide anew.
 
