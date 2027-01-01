@@ -6,12 +6,14 @@ Measured on open sums without any help of the program, 1 January 2027, `gemma4:1
 """
 
 import re
-from typing import Any, Dict, List
+from datetime import date, timedelta
+from typing import Any, Dict, Iterable, List, Set
 
 from backend.knowledge import words
 from backend.other_languages import weekdays_in
 from backend.prompts import WORK_OUT
 from backend.quantities import digits, in_digits
+from backend.steps import dates_in
 
 _NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|days?|dates?|weekdays?|hours?|year|month|percentage|total|sum)\b"
                             r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
@@ -62,3 +64,23 @@ def says_the_same(one: str, other: str, question: str = "") -> bool:
     against = re.match(yes, one, re.I) and re.match(no, other, re.I) or re.match(no, one, re.I) and re.match(yes, other, re.I)
     days, others = _days(one), _days(other)  # "on 13 March" from "6 February", and after thinking "on 6 March"
     return not against and bool(_numbers(other)) and _numbers(other) - _numbers(question) == _numbers(one) - _numbers(question) and others <= days
+
+
+def _spans(text: str) -> Set[int]:
+    return {int(n) * (7 if unit.startswith("w") else 1) for n, unit in re.findall(r"(?<![\d.,:])(\d{1,3})\s+(days?|weeks?)\b", text)}
+
+
+def _moved(starts: Iterable[date], spans: Iterable[int]) -> Set[date]:
+    return {start + timedelta(days=way * span) for start in starts for span in spans for way in (1, -1)}
+
+
+def showed_its_day(first: str, thought: str, sources: Dict[str, str]) -> bool:
+    """"Five weeks before it begins on 10 May, so by 5 April", and after thinking only "by 3 April": that day is no step away from any day of the documents. So the first answer stays.
+    A day more or less is no mistake, because it can be counted in two ways. Only for days that are written as in English."""
+    one, other, given = (in_digits(digits(text)).lower() for text in (first, thought, " ".join(sources.values())))
+    known, spans = set(dates_in(given)), _spans(given)
+    shown, said = set(dates_in(one)) - known, set(dates_in(other)) - known
+    if len(shown) != 1 or len(said) != 1 or shown == said or not shown <= _moved(set(dates_in(one)) & known, _spans(one) & spans):
+        return False
+    once = _moved(known, spans)
+    return all(abs((day - possible).days) > 1 for day in said for possible in once | _moved(once, spans))

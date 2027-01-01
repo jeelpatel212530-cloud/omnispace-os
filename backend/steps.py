@@ -30,7 +30,7 @@ def _numbers(text: str) -> List[float]:
     return [float(n.replace(",", ".")) for n in _NUMBER.findall(_CLOCK.sub(" ", text))]
 
 
-def _dates(text: str) -> List[date]:
+def dates_in(text: str) -> List[date]:
     found = []
     for a, one, other, b in _DATE.findall(text):
         try:
@@ -90,7 +90,7 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
     known += [float(a) * float(b) for a, b in re.findall(r"\b(\d{1,3}) [a-z]+ (?:of|at) (\d{1,4})\b", told)]  # "four parts of 35 minutes"
     known += [x for n in re.findall(r"\b(\d{1,2}) and a half hours?\b", both) for x in (int(n) + 0.5, 60.0 * int(n) + 30)] + ([1.5, 90.0] if re.search(r"\ban hour and a half\b", both) else [])  # "two and a half hours"
     known = [k for k in known if k not in values.values() or k in _numbers(told)]
-    times, days = _times(told), _dates(told)
+    times, days = _times(told), dates_in(told)
     shown = [n for n in [*_numbers(said), *(x for a in re.findall(r"\b(\d{1,2}) and a half hours?\b", said) for x in (60.0 * int(a) + 30,))] if n not in values.values() or n in _numbers(told)]
     further = _two_steps(shown)
     pairs = {a + b for i, a in enumerate(shown) for b in shown[i + 1:]}
@@ -107,7 +107,7 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
                 times += clock if fine else []
             else:
                 value = values[m]
-                its_date = [d for d in _dates(said) if value is not None and d.day == value]
+                its_date = [d for d in dates_in(said) if value is not None and d.day == value]
                 fine = value is not None and (value in _numbers(told) or value in further or _one_step(value, known, percent) or any(
                     abs((d - (start + timedelta(days=way * int(n) * f))).days) <= 1 for d in its_date for start in days for n in known if n == int(n) and n < 400 for f in (1, 7) for way in (1, -1)))
                 if fine and value is not None and not (its_date and len(its_date) == said.count(m)):

@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from backend import campus_program
 from backend.local_llm import LocalModel
-from backend.second_look import is_worth_it, says_the_same
+from backend.second_look import is_worth_it, says_the_same, showed_its_day
 from tests.test_knowledge import ModelCase
 
 CAMP = "Camp by the river. A tent for four people is 120 rupees a night. Firewood is sold in bundles at 35 rupees. The guard is paid 90 rupees by each group. The gate closes at 21:30."
@@ -66,6 +66,14 @@ class TestASecondLook(ModelCase):
         self.assertIn("860 rupees", said["response"])
         self.assertEqual((self.answers, self.thoughts), ([], []))
 
+    def test_a_wrong_day_after_thinking_takes_no_right_one_away(self) -> None:
+        self.add("Farm work. It takes ten weeks and begins on 10 May. Send your form to Mr Oduya no later than five weeks before it begins.", "Farm.txt")
+        first = "You must send the form no later than five weeks before the farm work begins. It begins on 10 May, so the deadline is 5 April."
+        for thought, kept in (("You must send the form by 3 April.", "5 April"), ("You must send the form by 5 April.", "5 April"), ("The farm work ends on 19 July.", "19 July")):
+            self.answers, self.thoughts = [first] * 3, [thought]
+            self.assertIn(kept, self.ask("By when must Mr Oduya have my form for the farm work?")["response"], thought)
+            self.assertEqual(self.thoughts, [])
+
     def test_what_no_source_speaks_of_stays_unknown(self) -> None:
         self.add("The bus to the camp leaves at 7:35 and needs 55 minutes.", "Bus.txt")
         self.answers, self.thoughts = ["The bus to the camp needs 55 minutes. It leaves at 7:35."] * 3, ["I do not know."]
@@ -102,6 +110,15 @@ class TestWhenItIsWorthIt(unittest.TestCase):
         self.assertFalse(says_the_same("It lasts five Saturdays. The first is on 6 February, so it ends on 13 March.", "It ends on 6 March."))
         self.assertFalse(says_the_same("Die Reparatur dauert drei Arbeitstage ab Montag.", "Sie ist am Donnerstag fertig, nach drei Arbeitstagen."))
         self.assertFalse(says_the_same("Empieza el 6 de febrero y termina el 13 de marzo, 6 semanas.", "Termina el 13 de abril, 6 semanas."))
+
+    def test_a_day_that_was_shown_step_by_step_stays(self) -> None:
+        sources = {"Internship": "The internship takes ten weeks and begins on 10 May. Send your form no later than five weeks before it begins."}
+        first = "You must send it no later than five weeks before the internship begins. Since it starts on 10 May, the deadline is 5 April."
+        self.assertTrue(showed_its_day(first, "You must send it no later than 3 April.", sources))
+        self.assertFalse(showed_its_day(first, "You must send it no later than 4 April.", sources))  # counted in another way
+        self.assertFalse(showed_its_day("The deadline is 5 April.", "The deadline is 3 April.", sources))  # not shown
+        self.assertFalse(showed_its_day("It begins on 10 May and takes 10 weeks, so it ends on 12 July.", "It ends on 19 July.", sources))
+        self.assertFalse(showed_its_day("It begins on 10 May, and 5 weeks later is 14 June.", "It ends on 19 July.", sources))  # both can be
 
     def test_the_computer_of_the_institution_decides(self) -> None:
         with patch.object(campus_program, "_ask_model") as ask:

@@ -27,7 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
-from backend.second_look import is_worth_it, says_the_same, to_work_out
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -763,7 +763,7 @@ def ask_model(
         worked = _THOUSANDS.sub("\u202f", thought.get("content") or "").strip()
         thought_about.append(worked)
         if thought.get("thought") and worked and fit(worked) and not _NOTHING.search(worked) and not (not_english(question) and _NOTHING_ABROAD.search(worked) and not re.search(r"\d", worked)) and not _other_language(question, worked):
-            if not says_the_same(done.text, worked, in_english or question):
+            if not says_the_same(done.text, worked, in_english or question) and not showed_its_day(done.text, worked, sources):
                 done.text, second, first = worked, False, worked
             for own in (sums, results, moments, limits, in_time):  # in new words the program is wrong more often
                 own.clear()
