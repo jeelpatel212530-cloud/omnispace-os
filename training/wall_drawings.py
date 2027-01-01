@@ -367,8 +367,8 @@ def _desks(s: Sheet, x: float, y: float, w: float, d: float) -> None:
                 s.box(a + dw * 0.3, b + dd + 0.05 * m, 0.35 * m, 0.3 * m)
 
 
-def _hatch(s: Sheet, where: np.ndarray, how: str, step: float, ink: int) -> None:
-    """Lines or tiles over all pixels of `where`."""
+def _hatch(s: Sheet, where: np.ndarray, how: str, step: float, ink: int, at: Tuple[int, int] = (0, 0)) -> None:
+    """Lines or tiles over all pixels of `where`, a part of the sheet that begins at `at` (y, x)."""
     ys, xs = np.nonzero(where.any(1))[0], np.nonzero(where.any(0))[0]
     if not len(ys):
         return
@@ -400,7 +400,7 @@ def _hatch(s: Sheet, where: np.ndarray, how: str, step: float, ink: int) -> None
                 cv2.line(part, (round(t), h), (round(t + h), 0), ink, 1, cv2.LINE_AA)
             if how in ("\\", "x"):
                 cv2.line(part, (round(t), 0), (round(t + h), h), ink, 1, cv2.LINE_AA)
-    own = s.ink[y0:y1, x0:x1]
+    own = s.ink[at[0] + y0:at[0] + y1, at[1] + x0:at[1] + x1]
     here = where[y0:y1, x0:x1]
     own[here] = np.minimum(own, part)[here]
 
@@ -467,6 +467,10 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
     place = np.zeros(s.ink.shape, np.int32)
     place[margin[0]:margin[0] + high, margin[2]:margin[2] + wide] = cv2.resize(grid.astype(np.int16), (wide, high), interpolation=cv2.INTER_NEAREST)
     ox, oy = margin[2], margin[0]
+    spans = []
+    for n in range(1, len(outdoor) + 1):
+        rows, cols = np.nonzero((grid == n).any(1))[0], np.nonzero((grid == n).any(0))[0]
+        spans.append((slice(max(0, int(rows[0] * k) + oy - 2), int((rows[-1] + 1) * k) + oy + 3), slice(max(0, int(cols[0] * k) + ox - 2), int((cols[-1] + 1) * k) + ox + 3)) if len(rows) else (slice(0, 1), slice(0, 1)))
     edges = edges_of(grid)
     holes = _holes(luck, edges, outdoor, px)
 
@@ -485,7 +489,7 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         return (inner_wall if e.one and e.two and not a and not b else outer_wall) / 2
 
     kinds = [_kind(luck, int((grid == n).sum()) * CELL * CELL, outdoor[n - 1]) for n in range(1, len(outdoor) + 1)]
-    _rooms(s, place, kinds, outdoor, max(outer_wall, inner_wall) / 2)
+    _rooms(s, place, spans, kinds, outdoor, max(outer_wall, inner_wall) / 2)
 
     thick, rails = np.zeros(s.ink.shape, np.uint8), np.zeros(s.ink.shape, np.uint8)
     inner_only = np.zeros(s.ink.shape, np.uint8)
@@ -526,7 +530,7 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         s.ink[area] = 255
         (_door if h.kind == DOOR else _window)(s, here, t, look)
 
-    _around(s, place, edges, (ox, oy), k, kinds)
+    _around(s, place, spans, edges, (ox, oy), k, kinds)
     ink = s.ink
     if luck.random() < 0.3:  # only a part of a larger plan: the walls go on past the edge of the picture
         high, wide = ink.shape
@@ -555,27 +559,28 @@ def _kind(luck: random.Random, size: float, outdoor: bool) -> str:
     return luck.choice(("bed", "bed", "kitchen", "sofa", "table", "", "stairs", "desks"))
 
 
-def _rooms(s: Sheet, place: np.ndarray, kinds: List[str], outdoor: List[bool], wall: float) -> None:
+def _rooms(s: Sheet, place: np.ndarray, spans: List[Tuple[slice, slice]], kinds: List[str], outdoor: List[bool], wall: float) -> None:
     luck, m = s.luck, s.px
     furnished = luck.random() < 0.8
     filled = luck.random() < 0.25
     floors = luck.choice((0.0, 0.1, 0.5))
     for n, kind in enumerate(kinds, 1):
-        where = place == n
+        part = spans[n - 1]
+        where = place[part] == n
         ys, xs = np.nonzero(where.any(1))[0], np.nonzero(where.any(0))[0]
         if not len(ys):
             continue
         x, y, w, d = xs[0], ys[0], xs[-1] + 1 - xs[0], ys[-1] + 1 - ys[0]
         if filled and luck.random() < 0.8:
-            s.ink[where] = luck.randint(175, 250)
+            s.ink[part][where] = luck.randint(175, 250)
         if luck.random() < floors or kind == "tiles":
-            _hatch(s, where, luck.choice(("tiles", "tiles", "planks", "planks upright", "dots", "/")), luck.choice((0.12, 0.2, 0.3, 0.45, 0.6)) * m, luck.choice((s.shade, 120, 170, 200)))
+            _hatch(s, where, luck.choice(("tiles", "tiles", "planks", "planks upright", "dots", "/")), luck.choice((0.12, 0.2, 0.3, 0.45, 0.6)) * m, luck.choice((s.shade, 120, 170, 200)), (part[0].start, part[1].start))
         if not furnished:
             continue
         if where.sum() < 0.9 * w * d:  # a room with a corner: its largest half is enough
             w, d = (w // 2, d) if where[y:y + d, x:x + w // 2].mean() > 0.95 else (w, d // 2) if where[y:y + d // 2, x:x + w].mean() > 0.95 else (0, 0)
         gap = wall + 1
-        x, y, w, d = x + gap, y + gap, w - 2 * gap, d - 2 * gap
+        x, y, w, d = x + part[1].start + gap, y + part[0].start + gap, w - 2 * gap, d - 2 * gap
         if min(w, d) < 0.7 * m:
             continue
         make: Optional[Callable[..., None]] = {"bed": _bed, "table": _table, "sofa": _sofa, "kitchen": _kitchen, "bath": _bath, "stairs": _stairs, "desks": _desks, "cupboards": _cupboards, "benches": _benches}.get(kind)
@@ -687,7 +692,7 @@ def _window(s: Sheet, h: Hole, t: float, look: Tuple[str, int]) -> None:
             s.line((a, h.at - t), (a, h.at + t), ink) if h.level else s.line((h.at - t, a), (h.at + t, a), ink)
 
 
-def _around(s: Sheet, place: np.ndarray, edges: List[Edge], origin: Tuple[int, int], k: float, kinds: List[str]) -> None:
+def _around(s: Sheet, place: np.ndarray, spans: List[Tuple[slice, slice]], edges: List[Edge], origin: Tuple[int, int], k: float, kinds: List[str]) -> None:
     """Names, measures, axes, frames, notes by hand: all that is no wall."""
     luck, m = s.luck, s.px
     (ox, oy), (high, wide) = origin, s.ink.shape
@@ -696,11 +701,12 @@ def _around(s: Sheet, place: np.ndarray, edges: List[Edge], origin: Tuple[int, i
     if luck.random() < 0.88:
         ground, bold, size_too = luck.random() < 0.35, luck.random() < 0.3, luck.random() < 0.4
         for n in range(1, len(kinds) + 1):
-            where = place == n
+            part = spans[n - 1]
+            where = place[part] == n
             if not where.any() or luck.random() < 0.08:
                 continue
             _, _, _, spot = cv2.minMaxLoc(cv2.distanceTransform(np.pad(where, 1).astype(np.uint8), cv2.DIST_L2, 3))
-            x, y = spot[0] + luck.uniform(-0.3, 0.3) * m, spot[1] + luck.uniform(-0.3, 0.3) * m
+            x, y = spot[0] + part[1].start + luck.uniform(-0.3, 0.3) * m, spot[1] + part[0].start + luck.uniform(-0.3, 0.3) * m
             s.words(luck.choice(NAMES), x, y, letters, turn, ground=ground, font=font, bold=bold)
             if size_too:
                 shift = 1.9 * letters
@@ -742,8 +748,8 @@ def _around(s: Sheet, place: np.ndarray, edges: List[Edge], origin: Tuple[int, i
                         s.line((a, at), (a, edge), ink, 1) if level else s.line((at, a), (edge, a), ink, 1)
     if luck.random() < 0.35:  # measures inside of rooms
         for n in range(1, len(kinds) + 1):
-            rows, cols = np.nonzero((place == n).any(1))[0], np.nonzero((place == n).any(0))[0]
-            if len(rows) and luck.random() < 0.7:
+            rows, cols = (range(v.start + 2, v.stop - 2) for v in spans[n - 1])
+            if len(rows) > 9 and len(cols) > 9 and luck.random() < 0.7:
                 measure(True, luck.uniform(rows[0] + 0.2 * m, rows[-1] - 0.1 * m), [float(cols[0]), float(cols[-1])], ink)
                 measure(False, luck.uniform(cols[0] + 0.2 * m, cols[-1] - 0.1 * m), [float(rows[0]), float(rows[-1])], ink)
     if luck.random() < 0.15:  # axes through the whole plan, with their letters
@@ -766,8 +772,8 @@ def _around(s: Sheet, place: np.ndarray, edges: List[Edge], origin: Tuple[int, i
             a, b = ((left, y), (right, y)) if luck.random() < 0.5 else ((x, top), (x, low))
             s.dashed(a, b, luck.uniform(0.1, 0.4) * m, luck.uniform(0.06, 0.2) * m, ink, luck.random() < 0.3, luck.choice((1, 2, 4)))
         n = luck.randint(1, len(kinds))
-        rows, cols = np.nonzero((place == n).any(1))[0], np.nonzero((place == n).any(0))[0]
-        if len(rows):
+        rows, cols = (range(v.start + 2, v.stop - 2) for v in spans[n - 1])
+        if len(rows) > 9 and len(cols) > 9:
             s.dashed((cols[0], rows[0]), (cols[-1], rows[-1]), 0.2 * m, 0.1 * m, ink, wide=1)
             s.dashed((cols[-1], rows[0]), (cols[0], rows[-1]), 0.2 * m, 0.1 * m, ink, wide=1)
     if luck.random() < 0.15:  # a title in the middle of the plan

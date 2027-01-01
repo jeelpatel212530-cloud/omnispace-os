@@ -8,11 +8,13 @@ Works on grey pictures as numpy arrays, white paper and dark lines. Runs in a se
 from __future__ import annotations
 
 import itertools
+import os
 import time
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
 
+from backend import wall_model
 from backend.pictures import pieces as pieces_of
 from backend.pictures import most_around, resized, rotated, seen_from_above, softer, thicker
 from backend.solid_walls import only_walls
@@ -36,6 +38,8 @@ class Found(NamedTuple):
     place: Tuple[float, float, float] = (0.0, 0.0, 1.0)  # a point x, y of the picture that was given is at (x - place[0]) * place[2] here
     fine: Optional[Grey] = None  # the same picture larger, if there is more to see in it than was looked at
     words: Optional[List[Seen]] = None  # what is written in it, in its pixels, when that had to be read already
+    openings: Optional[List[Tuple[int, float, float, float, float, float]]] = None  # doors and windows: kind, from x, y to x, y, and how sure. None: nobody looked for them
+    stairs: Optional[List[Box]] = None
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
@@ -691,6 +695,8 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     if not is_flat:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
+    if not is_flat and os.environ.get("OMNISPACE_ROOMS") == "net" and (clear := by_the_net(big)):
+        return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in clear]
     whole = (0, 0, big.shape[1], big.shape[0])
     shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
     looks: Dict[str, List[Found]] = {}
@@ -714,6 +720,38 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
                 break
         found = _agreed(three)
     return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in found]
+
+
+def by_the_net(big: Grey) -> Optional[List[Found]]:
+    """The same, from what our own net sees (backend/wall_model.py). None: it is not there, or it sees no building."""
+    seen = wall_model.look(big)
+    if seen is None or not seen.count:
+        return None
+    found = []
+    for n in range(1, int(seen.building.max()) + 1):
+        here = seen.building == n
+        numbers = [int(k) for k in np.unique(seen.inner[here]) if k >= 0]
+        if not numbers:
+            continue
+        ys, xs = np.nonzero(here)
+        margin = 0.06 * max(big.shape)
+        alone = int(seen.building.max()) == 1
+        x0, y0, x1, y1 = (0, 0, big.shape[1], big.shape[0]) if alone else (max(0, int(xs.min() - margin)), max(0, int(ys.min() - margin)), min(big.shape[1], int(xs.max() + margin)), min(big.shape[0], int(ys.max() + margin)))
+        own = big[y0:y1, x0:x1]
+        picture = fitted(own)
+        zoom = picture.shape[1] / own.shape[1]
+        rooms, kept = [], []
+        for k in numbers:
+            boxes = _rectangles(_filled(seen.inner[y0:y1, x0:x1] == k), max(3.0, 0.8 * seen.wall))
+            if boxes:
+                rooms.append([(x * zoom, y * zoom, w * zoom, d * zoom) for x, y, w, d in boxes])
+                kept.append(k)
+        openings = [(o.kind, (o.a[0] - x0) * zoom, (o.a[1] - y0) * zoom, (o.b[0] - x0) * zoom, (o.b[1] - y0) * zoom, round(o.sure, 2)) for o in seen.openings if set(o.between) & set(kept)]
+        doors = sorted(max(abs(o[3] - o[1]), abs(o[4] - o[2])) for o in openings if o[0] == wall_model.DOOR and o[5] > 0.6)
+        stairs = [((x - x0) * zoom, (y - y0) * zoom, w * zoom, d * zoom) for x, y, w, d in seen.stairs if here[min(int(y + d / 2), here.shape[0] - 1), min(int(x + w / 2), here.shape[1] - 1)]]
+        fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
+        found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs))
+    return found or None
 
 
 def _within_filled_walls(big: Grey, whole: Tuple[int, int, int, int], usual: List[Found]) -> Optional[List[Found]]:

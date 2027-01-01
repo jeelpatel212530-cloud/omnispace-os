@@ -39,6 +39,8 @@ class Opening(NamedTuple):
 
 class Seen(NamedTuple):
     rooms: np.ndarray  # for each pixel the number of its room, -1 where there is none; up to the middle of the walls
+    inner: np.ndarray  # the same up to the walls only
+    building: np.ndarray  # for each pixel the number of the building it belongs to, 0 outside: two floors on one sheet are two
     count: int
     openings: List[Opening]
     beside: Dict[Tuple[int, int], float]  # two rooms with a wall between them: how long it is, in pixels
@@ -105,12 +107,29 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     steps = (share[STAIRS] > 0.5).astype(np.uint8)
     n_steps, _, facts, _ = cv2.connectedComponentsWithStats(cv2.morphologyEx(steps, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)), connectivity=4)
     stairs = [(x * across, y * down, w * across, d * down) for x, y, w, d, size in facts[1:n_steps].tolist() if size > 0.5 * LEAST_ROOM * free.size]
+
+    def as_given(small: np.ndarray) -> np.ndarray:
+        return np.asarray(cv2.resize(small, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST))
+
     return Seen(
-        cv2.resize(rooms, (shape[1], shape[0]), interpolation=cv2.INTER_NEAREST), len(kept),
+        as_given(rooms), as_given(core), as_given(_buildings(what, core, wall)), len(kept),
         [o._replace(a=(o.a[0] * across, o.a[1] * down), b=(o.b[0] * across, o.b[1] * down)) for o in openings],
         {pair: long * (across + down) / 2 for pair, long in _beside(rooms).items()},
         stairs, sure, wall * (across + down) / 2, 2 / (across + down),
     )
+
+
+def _buildings(what: np.ndarray, core: np.ndarray, wall: float) -> np.ndarray:
+    """What hangs together is one building. Small things far from it, a legend or a title, are none."""
+    near = round(1.5 * wall) + 3
+    there = ((what != OUTSIDE) & ((core >= 0) | (what != ROOM))).astype(np.uint8)
+    _, pieces = cv2.connectedComponents(cv2.morphologyEx(np.pad(there, near), cv2.MORPH_CLOSE, np.ones((near, near), np.uint8)), connectivity=8)
+    pieces = pieces[near:-near, near:-near]
+    size = np.bincount(pieces[(core >= 0) & (pieces > 0)], minlength=int(pieces.max()) + 1)
+    of = np.zeros(len(size), np.int32)
+    large = [k for k in np.argsort(-size).tolist() if size[k] > 0.08 * size.max() and k]
+    of[large] = np.arange(1, len(large) + 1)
+    return np.asarray(of[pieces])
 
 
 def _thickness(walls: Mask) -> float:

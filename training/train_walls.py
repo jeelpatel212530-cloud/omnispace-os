@@ -27,7 +27,7 @@ from torch.nn import functional as F
 from training.wall_drawings import KINDS, drawing, smaller
 
 CROP, BATCH = 512, 8
-PIECES = 5  # of each drawing
+PIECES = 3  # of each drawing
 HIDDEN = 9_000_000  # drawings from this number on are for checking and never learned from
 WIDTHS = (32, 64, 112, 176, 256)
 
