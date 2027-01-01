@@ -203,7 +203,7 @@ class TestWithAModel(ModelCase):
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
     def test_facts_that_the_code_knows_are_said_in_the_language_of_the_question(self) -> None:
-        right, asks, translated = "Im Science Block sind 2 Räume: S101 (60 Plätze) und S102 (120 Plätze).", "Erzähl mir bitte etwas über die Räume im Science Block.", "Which rooms are in Science Block?"
+        right, asks, translated = "Der Science Block hat 180 Plätze in 2 Räumen: S101 (60 Plätze) und S102 (120 Plätze).", "Wie viele Leute passen insgesamt in den Science Block?", "How many people fit in the Science Block all together?"
         self.answers = [translated, right]
         said = self.ask(asks)
         self.assertEqual((said["response"], said["llm_provider"]), (right, "local_llm"))
@@ -214,7 +214,7 @@ class TestWithAModel(ModelCase):
         for wrong in (right.replace("120", "12"), right.replace("S102", "S103"), f"{right} Ich habe es gebucht."):  # a number or a room lost, or more than was said
             self.answers = [translated, wrong, wrong]
             self.assertNotEqual(self.ask(asks)["response"], wrong)
-        self.answers = [translated, "2 rooms in Science Block: S101 (60 seats), S102 (120 seats).", right]  # still English: once more, only to translate it
+        self.answers = [translated, "Science Block has 180 seats in 2 rooms: S101 (60 seats), S102 (120 seats).", right]  # still English: once more, only to translate it
         self.assertEqual(self.ask(asks)["response"], right)
         self.answers = [OSError("off")] * 4  # without the model the answer of the code stays
         self.assertIn("120", self.ask("Wie viele Sitzplätze hat S102?")["response"])

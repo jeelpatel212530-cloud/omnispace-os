@@ -503,6 +503,9 @@ def ask_model(
         other_times = {t for t in _other_times(text, " ".join([*known[1:], *asked]), " ".join(asked)) if t not in now}
         given = given | {str(int(n)) for h, m in _CLOCK_TIME.findall(text) if ":" in text and f"{h}:{m}" not in other_times for n in (h, m)}
         other_units = _in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told} - {f"{n} ({unit})" for n, unit in quantities(text) if apart and shares & said and n in {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}}
+        bare = lambda c: re.sub(r"[\s-]", "", c).upper()  # noqa: E731
+        rooms_there = bare(" ".join([*known, *asked, question]))  # S103 is no sum of S101 and two rooms
+        given = given - {re.sub(r"\D", "", c) for c in _CODE.findall(text) if bare(c) not in rooms_there}
         return ((said - given) | other_units | other_times | other_days(text) | _other_half(text, sources_said)) - agreed
 
     def other_days(text: str) -> set[str]:
