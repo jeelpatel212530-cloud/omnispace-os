@@ -39,6 +39,7 @@ from backend.auth import (
 from backend.campus_computers import computers
 from backend.cloud_backup import CloudBackups
 from backend.config import OmniSpaceSettings, load_settings
+from backend.day_plan import DayPlan
 from backend.days_off import DaysOff
 from backend.festive import Festive
 from backend.connectors import CalendarICSConnector, QRPlaqueRenderer, WiFiSNMPCollector
@@ -168,6 +169,7 @@ grid_engine = GridBuilderNormalizer(store, rbac)
 etl_engine = SanitizedETLWorker(store)
 scheduler_engine = PriorityPreemptionScheduler(store, rbac)
 days_off = DaysOff(store)
+day_plan = DayPlan(store)
 festive = Festive(store)
 year = Year(store, days_off, festive)
 telemetry_engine = TelemetryAndGhostRoomEngine(store, rbac)
@@ -649,7 +651,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "DAYS_OFF_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "DAY_PLAN_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

@@ -4,7 +4,7 @@
  */
 (() => {
   const TAB = "tab-scheduler";
-  const view = { name: "timetable", span: "day", date: "", building: "", room: "" };
+  const view = { name: "timetable", span: "day", date: "", building: "", room: "", shift: "" };
   let classes = []; // what the timetable shows now
   let asked = 0;
 
@@ -51,7 +51,10 @@
     $("ttTitle").textContent = view.name === "mine" ? "My bookings from today on"
       : days === 1 ? dayName(from, true) : `${dayName(from, true)} to ${dayName(addDays(from, 6), true)}`;
     const mine = ++asked;
-    const query = new URLSearchParams({ tenant_id: state.tenantId, start_time: `${from}T00:00`, end_time: `${addDays(from, days)}T00:00` });
+    const mineOnly = view.name === "mine";
+    drawShifts(mineOnly);
+    const extra = !mineOnly && shift() && windowOf(shift())[1] > 1440 ? 1 : 0; // a night shift ends on the next morning
+    const query = new URLSearchParams({ tenant_id: state.tenantId, start_time: `${from}T00:00`, end_time: `${addDays(from, days + extra)}T00:00` });
     if (view.name === "mine") query.set("mine", "true");
     else if (view.room) query.set("space_id", view.room);
     const answer = await api(`/api/v1/scheduler/classes?${query}`);
@@ -60,6 +63,96 @@
     fill("timetable", view.name === "mine" ? myList() : view.span === "week" ? week(from) : day(from));
     lookForSameNames();
   }
+
+  // ---- shifts and breaks: what belongs to them is said by backend/day_plan.py ---------
+  const dayPlan = () => ({ shifts: [], breaks: [], ...state.data.active_org.day_plan });
+  const shift = () => dayPlan().shifts.find((s) => s.name === view.shift);
+  const inMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  /** Begin and end in minutes after midnight; more than 1440 is on the next day. */
+  const windowOf = (s) => { const [a, b] = [inMinutes(s.start), inMinutes(s.end)]; return [a, b > a ? b : b + 1440]; };
+  /** A moment in minutes after this day began. */
+  const minuteOf = (date, moment) => {
+    const p = campusParts(moment);
+    return Math.round((Date.parse(`${p.date}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 60000) + inMinutes(p.time);
+  };
+  /** The classes of a day, or of its chosen shift: every class that takes place during it, so none is lost between two shifts. */
+  const onDay = (date) => {
+    if (!shift()) return classes.filter((c) => campusParts(c.start_time).date === date);
+    const [a, b] = windowOf(shift());
+    return classes.filter((c) => minuteOf(date, c.start_time) < b && minuteOf(date, c.end_time) > a);
+  };
+  /** The breaks that count for what is shown, each with its minutes of this day. */
+  const breaksShown = () => dayPlan().breaks.filter((b) => !shift() || !b.shift || b.shift === view.shift).flatMap((b) => {
+    const [from, to] = shift() ? windowOf(shift()) : [0, 1440];
+    return [0, 1440].map((more) => ({ ...b, from: windowOf(b)[0] + more, to: windowOf(b)[1] + more })).filter((x) => x.from < to && x.to > from);
+  }).sort((x, y) => x.from - y.from);
+  const breakName = (b) => `${b.name}${b.shift && !shift() ? `, ${b.shift}` : ""}`;
+
+  function drawShifts(hide) {
+    if (view.shift && !shift()) view.shift = ""; // it was taken off
+    const { shifts } = dayPlan();
+    $("ttShift").classList.toggle("hidden", hide || !shifts.length);
+    fill("ttShift", shifts.length ? [{ name: "", label: "Whole day" }, ...shifts].map((s) => `<button type="button" class="pill" data-act="ttShift" data-shift="${esc(s.name)}" aria-pressed="${s.name === view.shift}">${esc(s.label || s.name)}${s.start ? ` <small>${esc(s.start)}–${esc(s.end)}</small>` : ""}</button>`).join("") : "");
+    const breaks = hide ? [] : breaksShown();
+    fill("ttBreaks", breaks.length ? `<p class="breaks"><strong>${breaks.length > 1 ? "Breaks" : "Break"}</strong> ${breaks.map((b) => `<span><i aria-hidden="true"></i>${esc(b.name)} ${esc(b.start)}–${esc(b.end)}${b.shift && !shift() ? ` (${esc(b.shift)})` : ""}</span>`).join(" ")}</p>` : "");
+  }
+  actions.ttShift = ({ shift: name }) => { view.shift = name; return draw(); };
+
+  const SHIFTS = [["Morning", "07:00", "12:00"], ["Noon", "12:00", "17:00"], ["Night", "18:00", "23:00"]];
+  const timeFields = (e, what) => `<label><span class="sr-only">Name of the ${what}</span><input name="name" required maxlength="40" value="${esc(e.name)}" placeholder="${what === "break" ? "Lunch" : "Morning"}" /></label>
+    <label>from <input name="start" type="time" required value="${esc(e.start)}" /></label><label>to <input name="end" type="time" required value="${esc(e.end)}" /></label>`;
+  const shiftLine = (s = { name: "", start: "", end: "" }) => `<li class="plan-line">${timeFields(s, "shift")}<button type="button" class="btn small" data-drop aria-label="Remove this shift">Remove</button></li>`;
+  const breakLine = (b = { name: "", start: "", end: "", shift: "" }, shifts = []) => `<li class="plan-line">${timeFields(b, "break")}
+    <label><span class="sr-only">For which shift</span><select name="shift">${["", ...shifts].map((s) => `<option value="${esc(s)}" ${s === b.shift ? "selected" : ""}>${esc(s || "For everybody")}</option>`).join("")}</select></label>
+    <button type="button" class="btn small" data-drop aria-label="Remove this break">Remove</button></li>`;
+  actions.dayPlan = () => {
+    const plan = dayPlan();
+    const dialog = openDialog(`<h2>Shifts and breaks</h2>
+      <form id="dayPlanForm"><h3>Shifts</h3><p class="muted">Only for an institution that teaches in shifts. A shift that ends earlier than it begins goes on until the next morning.</p>
+        <ul id="planShifts" class="rows">${plan.shifts.map(shiftLine).join("")}</ul>
+        <div class="inline-actions"><button type="button" class="btn" data-more="shift">Add a shift</button><button type="button" class="btn" data-more="three">Morning, noon and night</button></div>
+        <h3>Breaks</h3><p class="muted">The timetable shows them with their times. No class is moved.</p>
+        <ul id="planBreaks" class="rows">${plan.breaks.map((b) => breakLine(b, plan.shifts.map((s) => s.name))).join("")}</ul>
+        <div class="inline-actions"><button type="button" class="btn" data-more="break">Add a break</button></div>
+        <div class="inline-actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-close>Close</button></div></form>`, "Shifts and breaks");
+    const [shifts, breaks] = [dialog.querySelector("#planShifts"), dialog.querySelector("#planBreaks")];
+    const values = (list) => [...list.children].map((li) => Object.fromEntries([...li.querySelectorAll("input, select")].map((i) => [i.name, i.value.trim()])));
+    const names = () => values(shifts).map((s) => s.name).filter(Boolean);
+    const three = dialog.querySelector('[data-more="three"]');
+    const look = () => { // the breaks can only belong to a shift that is there
+      three.classList.toggle("hidden", shifts.children.length > 0);
+      breaks.querySelectorAll("select").forEach((s) => { const chosen = s.value; s.innerHTML = ["", ...names()].map((n) => `<option value="${esc(n)}">${esc(n || "For everybody")}</option>`).join(""); s.value = names().includes(chosen) ? chosen : ""; });
+    };
+    look();
+    shifts.addEventListener("change", (e) => {
+      if (e.target.name !== "name") return;
+      const before = e.target.defaultValue; // a shift with a new name keeps its breaks
+      const theirs = [...breaks.querySelectorAll("select")].filter((s) => before && s.value === before);
+      e.target.defaultValue = e.target.value.trim();
+      look();
+      theirs.forEach((s) => { s.value = e.target.value.trim(); });
+    });
+    dialog.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-more], [data-drop]");
+      if (!button) return;
+      if (button.dataset.more === "break") breaks.insertAdjacentHTML("beforeend", breakLine(undefined, names()));
+      else if (button.dataset.more === "shift") shifts.insertAdjacentHTML("beforeend", shiftLine());
+      else if (button.dataset.more === "three") shifts.innerHTML = SHIFTS.map(([name, start, end]) => shiftLine({ name, start, end })).join("");
+      else button.closest("li").remove();
+      look();
+      if (button.dataset.more && button.dataset.more !== "three") (button.dataset.more === "break" ? breaks : shifts).lastElementChild.querySelector("input").focus();
+    });
+    onSubmit("dayPlanForm", async () => {
+      const done = await send("PUT", "/api/v1/scheduler/day-plan", { shifts: values(shifts), breaks: values(breaks) });
+      await refreshState();
+      dialog.close();
+      if (!done.run_into.length) { toast("Saved."); return undefined; }
+      openDialog(`<h2>Saved. ${plural(done.run_into.length, "class runs", "classes run")} into a break</h2><p class="muted">In the next two weeks. Nothing was moved: a practical may well go on over a break.</p>
+        <ul class="rows scroll">${done.run_into.map((c) => `<li><div><strong>${esc(c.title)}</strong><div class="muted">${esc(c.days.join(", "))}, ${esc(c.start)}–${esc(c.end)}: ${esc(c.break)}</div></div></li>`).join("")}</ul>
+        <div class="inline-actions"><button type="button" class="btn" data-close>Close</button></div>`, "Classes during a break");
+      return undefined;
+    });
+  };
 
   // ---- two teachers with the same name ----------------------------------------------
   let names = { same: [], to_do: 0, others: [] };
@@ -126,47 +219,56 @@
     return { placed, lines: Math.max(1, free.length) };
   }
 
+  /** In a list, a break stands between the classes before and after it. On the time scale it is a stripe instead. */
+  function withBreaks(placed, pauses, begins, ends, draws) {
+    if (!placed.length) return "";
+    const [first, last] = [Math.min(...placed.map(([c]) => begins(c))), Math.max(...placed.map(([c]) => ends(c)))];
+    return [...placed.map((p) => [begins(p[0]), draws(p)]), ...pauses.filter((b) => b.from >= first && b.to <= last)
+      .map((b) => [b.from, `<li class="pause"><span>${esc(b.start)}–${esc(b.end)}</span> ${esc(breakName(b))}</li>`])].sort((a, b) => a[0] - b[0]).map((x) => x[1]).join("");
+  }
+
   /** One day: a line for each room. On a wide screen the classes lie on a time scale. */
   function day(date) {
-    const minutes = (moment) => { // of this day, also for classes that began before or end after it
-      const p = campusParts(moment);
-      const [h, m] = p.time.split(":").map(Number);
-      return p.date < date ? 0 : p.date > date ? 1440 : h * 60 + m;
-    };
-    const first = Math.min(8 * 60, ...classes.map((c) => minutes(c.start_time)));
-    const last = Math.max(18 * 60, ...classes.map((c) => minutes(c.end_time)));
+    const all = shift() ? onDay(date) : classes; // the whole day also shows what began the evening before
+    const [opens, closes] = shift() ? windowOf(shift()) : [8 * 60, 18 * 60];
+    const minutes = (moment) => Math.min(shift() ? 2880 : 1440, Math.max(0, minuteOf(date, moment)));
+    const first = Math.min(opens, ...all.map((c) => minutes(c.start_time)));
+    const last = Math.max(closes, ...all.map((c) => minutes(c.end_time)));
     const from = Math.floor(first / 60) * 60;
     const to = Math.ceil(last / 60) * 60;
     const at = (m) => ((100 * (m - from)) / (to - from)).toFixed(2);
-    const byRoom = groupBy(classes, (c) => c.space_id);
+    const byRoom = groupBy(all, (c) => c.space_id);
     const rooms = state.data.spaces.filter((s) => (!view.building || s.building_id === view.building) && (!view.room || s.space_id === view.room));
     const shown = rooms.length > 80 ? rooms.filter((s) => byRoom.has(s.space_id)) : rooms;
     const why = dayOff(date) ? `<p class="notice"><strong>${esc(dayOff(date))}.</strong> The weekly timetable makes a pause on this day.</p>` : "";
-    if (!classes.length) return `${why}<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}on this day.</p>`;
-    const step = to - from > 14 * 60 ? 120 : 60;
+    if (!all.length) return `${why}<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}${shift() ? `in the shift ${esc(view.shift)} ` : ""}on this day.</p>`;
+    const pauses = dayOff(date) ? [] : breaksShown().filter((b) => b.to > from && b.from < to);
+    const step = 60; // every hour has room for the times of a class; a longer day is moved sideways
     const hours = [];
     for (let m = from; m < to; m += step) hours.push(m);
     const now = campusParts();
     const nowAt = date === now.date ? minutes(new Date()) : -1;
-    return `${why}<div class="day ${classes.some(taughtBy) ? "has-teachers" : ""} ${nowAt >= from && nowAt <= to ? "has-now" : ""}" data-style="--now:${at(nowAt)}%">
-      <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span data-style="left:${at(m)}%">${String(Math.floor(m / 60)).padStart(2, "0")}:00</span>`).join("")}</div>
+    return `${why}<div class="day-scroll"><div class="day ${all.some(taughtBy) ? "has-teachers" : ""} ${nowAt >= from && nowAt <= to ? "has-now" : ""}" data-style="--now:${at(nowAt)}%;--hours:${(to - from) / 60}">
+      <div class="day-hours" aria-hidden="true">${hours.map((m) => `<span data-style="left:${at(m)}%">${String(Math.floor(m / 60) % 24).padStart(2, "0")}:00</span>`).join("")}</div>
+      ${pauses.length ? `<div class="day-breaks" aria-hidden="true">${pauses.map((b) => `<span title="${esc(`${breakName(b)}, ${b.start}–${b.end}`)}" data-style="left:${at(Math.max(from, b.from))}%;width:${(at(Math.min(to, b.to)) - at(Math.max(from, b.from))).toFixed(2)}%"></span>`).join("")}</div>` : ""}
       ${shown.map((s) => {
         const own = byRoom.get(s.space_id) || [];
         const { placed, lines } = inLines(own);
         return `<div class="day-room ${own.length ? "" : "is-free"}"><button type="button" class="link" data-act="openRoom" data-id="${esc(s.space_id)}">${esc(s.code)}</button>
-          <ol data-style="--lines:${lines}">${placed.map(([c, line]) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>${who(c)}`,
-    `--line:${line};left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`)).join("")
-            || '<li class="muted">Free all day</li>'}</ol></div>`;
-      }).join("")}</div>`;
+          <ol data-style="--lines:${lines}">${withBreaks(placed, pauses, (c) => minuteOf(date, c.start_time), (c) => minuteOf(date, c.end_time), ([c, line]) => entry(c, `<strong>${esc(c.title)}</strong> <span>${span(c.start_time, c.end_time)}</span>${who(c)}`,
+    `--line:${line};left:${at(minutes(c.start_time))}%;width:${(at(minutes(c.end_time)) - at(minutes(c.start_time))).toFixed(2)}%`))
+            || `<li class="muted">${shift() ? "Free in this shift" : "Free all day"}</li>`}</ol></div>`;
+      }).join("")}</div></div>`;
   }
 
   function week(from) {
     const today = campusParts().date;
     return `<div class="week">${[0, 1, 2, 3, 4, 5, 6].map((n) => {
       const date = addDays(from, n);
-      const own = classes.filter((c) => campusParts(c.start_time).date === date);
+      const own = onDay(date);
+      const pauses = dayOff(date) ? [] : breaksShown();
       return `<section class="${date === today ? "is-today" : ""}"><h4>${esc(dayName(date, true))}</h4>${dayOff(date) ? `<p class="muted">${esc(dayOff(date))}, no classes</p>` : ""}
-        <ol>${own.map((c) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}${who(c)}`)).join("")
+        <ol>${withBreaks(own.map((c) => [c]), pauses, (c) => minuteOf(date, c.start_time), (c) => minuteOf(date, c.end_time), ([c]) => entry(c, `<span>${span(c.start_time, c.end_time)}</span> <strong>${esc(c.title)}</strong>${view.room ? "" : ` <span>${esc(roomById(c.space_id)?.code)}</span>`}${who(c)}`))
           || '<li class="muted">Nothing booked</li>'}</ol></section>`;
     }).join("")}</div>`;
   }
@@ -185,7 +287,7 @@
     const c = classes.find((x) => x.event_id === id);
     const sp = roomById(c.space_id);
     openDialog(`<h2>${esc(c.title)}</h2>
-      <dl class="facts"><dt>When</dt><dd>${esc(when(c.start_time))}–${clock(c.end_time)}</dd>
+      <dl class="facts"><dt>When</dt><dd>${esc(when(c.start_time))}–${clock(c.end_time)}${campusParts(c.end_time).date > campusParts(c.start_time).date ? ` on ${esc(dayName(campusParts(c.end_time).date, true))}` : ""}</dd>
         <dt>Room</dt><dd>${esc(sp ? `${sp.code}, ${sp.name}, ${sp.building_name}` : "This room was removed")}</dd>
         ${c.teachers?.length ? `<dt>${c.teachers.length > 1 ? "Teachers" : "Teacher"}</dt><dd>${esc(taughtByInFull(c))}</dd>` : ""}
         ${c.attendee_count ? `<dt>People</dt><dd>${esc(c.attendee_count)}</dd>` : ""}

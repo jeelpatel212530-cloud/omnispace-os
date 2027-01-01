@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-378 operations in 60 parts.
+379 operations in 60 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -527,6 +527,7 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/scheduler/ask-for-room` | Tell the colleague who is using this room without a booking that somebody else would like it. They are not told who. |
 | `POST` | `/api/v1/scheduler/book` | Book Schedule |
 | `GET` | `/api/v1/scheduler/classes` | The timetable between two times, for one room or all, or only what the caller booked. At most 100 days at once. |
+| `PUT` | `/api/v1/scheduler/day-plan` | The shifts and the breaks of a day. Everybody reads them in the organization record; `run_into` are classes during a break. |
 | `POST` | `/api/v1/scheduler/days-off` | A holiday or a vacation: the weekly timetable makes a pause. |
 | `DELETE` | `/api/v1/scheduler/days-off/{day_id}` | Remove Days Off |
 | `DELETE` | `/api/v1/scheduler/events/{event_id}` | Cancel Booking |

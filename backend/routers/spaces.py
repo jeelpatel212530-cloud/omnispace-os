@@ -30,6 +30,7 @@ from backend.deps import (
     building_plans,
     cloud_backups,
     copilot_agent,
+    day_plan,
     days_off,
     festive,
     etl_engine,
@@ -831,6 +832,33 @@ def remove_days_off(day_id: str, request: Request, tenant_id: str = Query(...)) 
         done = days_off.remove(tenant_id, role, day_id)
         festive.forget_entry(tenant_id, day_id)  # an animation that followed it
         return done
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class ShiftReq(Body):
+    name: str = Field(max_length=80)
+    start: str = Field(max_length=20)
+    end: str = Field(max_length=20)
+
+
+class BreakReq(ShiftReq):
+    shift: str = Field("", max_length=80)
+
+
+class DayPlanReq(Body):
+    tenant_id: str
+    role: str = ""
+    shifts: List[ShiftReq] = Field(default_factory=list, max_length=50)
+    breaks: List[BreakReq] = Field(default_factory=list, max_length=100)
+
+
+@router.put("/api/v1/scheduler/day-plan")
+def save_day_plan(req: DayPlanReq, request: Request) -> Dict[str, Any]:
+    """The shifts and the breaks of a day. Everybody reads them in the organization record; `run_into` are classes during a break."""
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return day_plan.save(tenant_id, role, [s.model_dump() for s in req.shifts], [b.model_dump() for b in req.breaks])
     except Exception as exc:
         _handle_err(exc)
 

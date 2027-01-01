@@ -344,12 +344,25 @@ details[open] > summary { margin-bottom: 6px; }
 .branch-card .inline-actions { margin: 6px 0 0; align-self: end; }
 
 /* ---- timetable ---- */
-.day { position: relative; }
+.day-scroll { overflow-x: auto; }
+.day { position: relative; min-width: calc(74px + var(--hours, 10) * 98px); }
+.day-room > .link { position: sticky; left: 0; z-index: 2; align-self: stretch; background: var(--surface); }
 .day-hours { position: relative; height: 20px; margin-left: 74px; font-size: 0.75rem; color: var(--muted); }
 .day-hours span { position: absolute; }
 .day-room { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; border-top: 1px solid #1e2d4d; }
 .day-room ol { position: relative; height: calc(var(--lines, 1) * var(--high, 44px)); margin: 0; padding: 0; list-style: none; }
 .day-room li { z-index: 1; position: absolute; top: calc(var(--line, 0) * var(--high, 44px) + 2px); height: calc(var(--high, 44px) - 4px); padding-right: 2px; }
+.day-breaks { position: absolute; top: 20px; bottom: 0; left: 74px; right: 0; pointer-events: none; }
+.day-breaks span { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, #24365a 0 4px, transparent 4px 9px); border-inline: 1px solid #47649c; }
+.breaks { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0 0 10px; font-size: 0.85rem; }
+.breaks span { white-space: nowrap; }
+.breaks i { display: inline-block; width: 14px; height: 10px; margin-right: 6px; background: repeating-linear-gradient(135deg, #5b7cb8 0 3px, transparent 3px 6px); border: 1px solid #5b7cb8; }
+.pause { padding: 3px 8px; border-left: 3px solid #47649c; color: var(--muted); font-size: 0.8rem; }
+.day-room .pause { display: none; }
+#ttShift small { font-weight: 400; }
+.plan-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.plan-line label:first-child { flex: 1 1 130px; }
+.plan-line label:first-child input { width: 100%; }
 .day.has-teachers { --high: 60px; }
 .class .teacher { color: #c9bdf5; }
 .short-name { display: grid; grid-template-columns: minmax(0, 1fr) 150px; gap: 10px; align-items: center; }
@@ -666,11 +679,14 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 @media (max-width: 760px) {
   /* the timetable of a day as a list for each room, the week as a list for each day */
   .day-hours { display: none; }
+  .day { min-width: 0; }
+  .day-room > .link { position: static; }
   .day-room { grid-template-columns: minmax(0, 1fr); padding: 8px 0; }
   .day-room.is-free { grid-template-columns: 74px minmax(0, 1fr); }
   .day-room ol { height: auto; display: grid; gap: 5px; }
   .day-room li, .day-room li.muted { position: static; width: auto !important; height: auto; padding: 0; }
-  .day.has-now .day-room ol::before { display: none; }
+  .day.has-now .day-room ol::before, .day-breaks { display: none; }
+  .day-room .pause { display: block; padding: 3px 10px; }
   .week { grid-template-columns: minmax(0, 1fr); }
   .class { grid-template-columns: 92px minmax(0, 1fr); align-items: center; font-size: 0.88rem; padding: 5px 10px; }
   .class > span:not(:only-child, .teacher) { order: -1; }

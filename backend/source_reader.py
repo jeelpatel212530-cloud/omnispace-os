@@ -222,6 +222,8 @@ def text_of(value: Any) -> str:
 
 def _minutes(hour: str, minute: Optional[str], half: Optional[str]) -> Optional[int]:
     h, m = int(hour), int(minute or 0)
+    if (h, m) == (24, 0) and not half:
+        return 24 * 60  # the end of a day
     if half:
         if not 1 <= h <= 12:
             return None
@@ -307,16 +309,41 @@ def _day_numbers(text: str) -> List[int]:
     return sorted(set(days))
 
 
-def _date(value: Any) -> str:
-    text = text_of(value)
-    if re.match(r"\d{4}-\d{2}-\d{2}", text):
-        return text[:10]
-    for form in ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y", "%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%d-%b-%y"):  # the day first, as in India
+_DATE_WORDS = ("%d-%b-%Y", "%d %b %Y", "%d %B %Y", "%d-%b-%y", "%d %b %y", "%b %d %Y", "%B %d %Y")
+_DATE_NUMBERS = re.compile(r"(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})(?: 00:00(?::00)?)?")
+MONTH_FIRST = "Dates like 01/25/2027 are read with the month first, because some of them have no other meaning."
+DAY_FIRST = "Dates like 05/01/2027 are read with the day first: {day}."
+
+
+def read_the_dates(lines: List[Dict[str, Any]]) -> List[str]:
+    """
+    Write `date` of the lines like 2027-01-05. Numbers have the day first, as in India, unless one of them can only have the month
+    first: then all of them do, because one list is written in one way. What is no date stays as it is.
+    """
+    numbers = [(line, match) for line in lines if (match := _DATE_NUMBERS.fullmatch(str(line.get("date") or "").strip()))]
+    month_first = any(int(m[3]) > 12 >= int(m[1]) for _, m in numbers) and not any(int(m[1]) > 12 for _, m in numbers)
+    unsure = ""
+    for line, m in numbers:
+        day, month = (int(m[3]), int(m[1])) if month_first else (int(m[1]), int(m[3]))
         try:
-            return dt.datetime.strptime(text, form).date().isoformat()
+            on = dt.date(int(m[4]) + (2000 if len(m[4]) == 2 else 0), month, day)
         except ValueError:
             continue
-    return text
+        line["date"] = on.isoformat()
+        if day <= 12 and day != month:
+            unsure = unsure or f"{m[0]} is {on.day} {on:%B %Y}"
+    for line in lines:
+        text = " ".join(str(line.get("date") or "").replace(",", " ").split())
+        if re.match(r"\d{4}-\d{2}-\d{2}[ T]", text):
+            line["date"] = text[:10]
+        elif re.search(r"[A-Za-z]", text):
+            for form in _DATE_WORDS:
+                try:
+                    line["date"] = dt.datetime.strptime(text, form).date().isoformat()
+                    break
+                except ValueError:
+                    continue
+    return [MONTH_FIRST] if month_first else [DAY_FIRST.format(day=unsure)] if unsure and not any(int(m[1]) > 12 for _, m in numbers) else []
 
 
 # ----------------------------------------------------------------------------
@@ -357,7 +384,7 @@ def timetable_lines(
         if table.grid:
             line["line"] = row[table.columns.index("line")]
         if "date" in place:
-            line["date"] = _date(cell("date"))
+            line["date"] = text_of(cell("date"))
         elif "day" in place:
             day = said("day")
             line["day"] = WEEK[(int(day) - monday) % 7] if re.fullmatch(r"\d", day) else "/".join(WEEK[d][:3] for d in _day_numbers(day)) if re.fullmatch(r"[A-Za-z]{1,2}|(?:Th|Tu|Sa|Su|M|T|W|F){2,}", day) else day
@@ -392,9 +419,9 @@ def timetable_lines(
             lines.append({**line, "course_code": course, "room_code": room})
             times += [(lines[-1], *clock_time) for clock_time in clocks]
 
-    afternoon = _read_the_clock(times)
+    afternoon, dates = _read_the_clock(times), read_the_dates(lines)
     order = ("line", "course_code", "room_code", "day", "date", "start_time", "end_time", "expected_headcount", "group", "building", "teacher")
-    return [{k: line[k] for k in order if k in line} for line in lines], ([AFTERNOON] if afternoon else [])
+    return [{k: line[k] for k in order if k in line} for line in lines], [*([AFTERNOON] if afternoon else []), *dates]
 
 
 ALL_SHEETS = "*"  # instead of the name of one table: all that belong together

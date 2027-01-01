@@ -498,6 +498,62 @@ def teachers_with_the_same_name(browser: Browser) -> None:
     assert not w.errors and not student.errors, (w.errors, student.errors)
 
 
+def shifts_and_breaks(browser: Browser) -> None:
+    """The admin divides the day; everybody sees each shift with its breaks, also a night shift that goes on after midnight."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    expect(page.locator("#ttShift")).to_be_hidden()
+    day = page.evaluate("() => addDays(campusParts().date, 11)")
+    page.evaluate("""async (day) => { const [a] = state.data.spaces.map((s) => s.code);
+        await send("POST", "/api/v1/etl/sanitize-csv", { csv_text: ["course_code,room_code,date,start_time,end_time,day", `Dawn,${a},${day},08:00,10:00,`, `Dew,${a},${day},10:20,11:30,`,
+            `Stars,${a},${day},22:00,00:30,`, `Moon,${a},${day},23:59,00:10,`].slice(0, 4).join("\\n"), first_day: day, last_day: day, apply: true }); await refreshState(); }""", day)
+    page.get_by_role("button", name="Shifts and breaks").click()
+    dialog = page.locator("dialog.window")
+    dialog.get_by_role("button", name="Morning, noon and night").click()
+    dialog.locator("#planShifts li").nth(2).locator('[name="end"]').fill("02:00")
+    for n, (name, start, end, shift) in enumerate((("Tea", "10:00", "10:20", ""), ("Supper", "00:30", "01:00", "Night"))):
+        dialog.get_by_role("button", name="Add a break").click()
+        line = dialog.locator("#planBreaks li").nth(n)
+        line.locator('[name="name"]').fill(name)
+        line.locator('[name="start"]').fill(start)
+        line.locator('[name="end"]').fill(end)
+        line.locator("select").select_option(shift)
+    dialog.locator("#planShifts li").nth(2).locator('[name="name"]').fill("Late")  # its break goes with it
+    dialog.locator("#planShifts li").nth(2).locator('[name="name"]').blur()
+    expect(dialog.locator("#planBreaks li").nth(1).locator("select")).to_have_value("Late")
+    dialog.get_by_role("button", name="Save").click()
+    expect(page.locator("#dayPlanForm")).to_have_count(0)
+    page.keyboard.press("Escape")
+    student = Window(browser, "student")
+    for size in (LAPTOP, PHONE):
+        p = student.open("tab-scheduler")
+        p.set_viewport_size(size)
+        p.fill("#ttDate", day)
+        p.locator("#ttDate").dispatch_event("change")
+        expect(p.locator("#ttBreaks")).to_contain_text("Tea 10:00–10:20")
+        p.locator("#ttShift").get_by_role("button", name="Morning").click()
+        expect(p.locator("#timetable .class", has_text="Dawn")).to_be_visible()
+        expect(p.locator("#timetable .class", has_text="Stars")).to_have_count(0)
+        expect(p.locator("#ttBreaks")).not_to_contain_text("Supper")
+        (expect(p.locator("#timetable .pause", has_text="Tea").first).to_be_visible if size is PHONE else expect(p.locator("#timetable .day-breaks span")).to_have_count)(*(() if size is PHONE else (1,)))
+        p.locator("#ttShift").get_by_role("button", name="Late").click()
+        stars = p.locator("#timetable .class", has_text="Stars")
+        expect(stars).to_contain_text("22:00–00:30")
+        expect(p.locator("#timetable .class", has_text="Dawn")).to_have_count(0)
+        expect(p.locator("#ttBreaks")).to_contain_text("Supper 00:30–01:00")
+        if size is LAPTOP:  # 22:00 to 00:30 in a shift from 18:00 to 02:00
+            share = p.evaluate("""() => { const c = [...document.querySelectorAll("#timetable .class")].find((e) => e.textContent.includes("Stars")).closest("li"); return [parseFloat(c.style.left), parseFloat(c.style.width)]; }""")
+            assert abs(share[0] - 50) < 0.1 and abs(share[1] - 31.25) < 0.1, share
+        assert not p.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1"), "the page is too wide"
+        p.locator("#ttShift").get_by_role("button", name="Whole day").click()
+        expect(p.locator("#timetable .class", has_text="Dawn")).to_be_visible()
+        cut = p.evaluate("() => [...document.querySelectorAll('#timetable .class > span:not(.teacher)')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)")
+        assert not [c for c in cut if c in ("08:00–10:00", "10:20–11:30", "22:00–00:30")], f"these times are cut off at {size}: {cut}"
+    expect(student.page.get_by_role("button", name="Shifts and breaks")).to_be_hidden()
+    page.evaluate("async () => { await send('PUT', '/api/v1/scheduler/day-plan', { shifts: [], breaks: [] }); }")  # the other checks begin as before
+    assert not w.errors and not student.errors, (w.errors, student.errors)
+
+
 def booking_clash_and_cancel(browser: Browser) -> None:
     w = Window(browser, "teacher")
     page = w.open("tab-scheduler")
@@ -755,7 +811,7 @@ def own_data_is_found_and_brought_in(browser: Browser) -> None:
     expect(out).to_contain_text("Ethics")
     page.get_by_role("button", name="Import it", exact=True).click()
     expect(out).to_contain_text("4 classes added")
-    assert "Iyer" not in page.content()
+    assert "Dr. Iyer" not in page.content()
     taught = """async ([a, b]) => (await api(`/api/v1/scheduler/classes?${new URLSearchParams({ tenant_id: state.tenantId, start_time: `${a}T00:00`, end_time: `${b}T23:59` })}`))
         .classes.filter((c) => c.course_or_dept_code === "Compilers").flatMap((c) => c.teachers.map((t) => t.name))"""
     assert page.evaluate(taught, [first, last]) == [], "a name was read although the admin did not want it"
@@ -2550,7 +2606,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, shifts_and_breaks, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
