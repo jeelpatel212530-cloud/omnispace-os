@@ -192,6 +192,9 @@ def limits_of_things(question: str, sources: Sequence[str]) -> List[str]:
         nouns = [_stem(w) for w in words[:3] if len(w) > 3]
         for s in sources if nouns else []:
             for kind, pattern in (("least", _NEEDED), ("most", _ALLOWED)):
+                one = re.search(r"\b(?:can|may)\s+(?:only\s+)?(?:have|take|book|rent|borrow|use|bring|enter|keep)\s+(?:only\s+|just\s+)?(?:one|1|a\s+single)\s+((?:[a-z]+\s+)?[a-z]+)", s.lower()) if kind == "most" else None
+                if one and nouns[-1] in {_stem(w) for w in one[1].split()}:  # "Every student can have one table"
+                    return [f"{n} is more than 1 {next(w for w in one[1].split() if _stem(w) == nouns[-1])}, so that is over the limit."]
                 for rule in re.finditer(rf"\b{pattern}\s+(\d+)\s+((?:[a-z]+\s+)?(?:[a-z]+\s+)?[a-z]+)", digits(in_digits(s)).lower()):
                     limit = int(rule[1])
                     named = {_stem(w) for w in rule[2].split()}

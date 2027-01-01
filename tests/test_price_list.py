@@ -51,6 +51,8 @@ class TestPriceList(unittest.TestCase):
         self.says(limits_of_things("Could I hand in seven soil samples?", ["No more than five samples from one person in a week."]), "over the limit")
         self.says(limits_of_things("I've got 130 credits. Can I start?", ["You need 120 credits before you can start."]), "so that is enough")
         self.assertEqual(limits_of_things("I'm 20 minutes late, may I come in?", ["You must be at least 18 years old."]), [])
+        self.says(limits_of_things("May I have two tables?", ["Every student can have one table for a project."]), "over the limit")
+        self.assertEqual(limits_of_things("May I have two chairs?", ["Every student can have one table for a project."]), [])
         self.assertEqual(limits_of_things("We are 5 friends", ["Bring at least 500 grams of dry soil."]), [])
 
     def test_longer_and_beds(self) -> None:

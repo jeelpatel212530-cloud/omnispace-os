@@ -542,6 +542,11 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "At 17:20. Do you want to know more?"]
         self.assertEqual(self.ask("When does the last boat go out?")["response"], "At 17:20. Do you want to know more?")
 
+    def test_an_emergency_at_night(self) -> None:
+        clinic = ["Open from Monday to Friday 9:20 to 15:50; emergencies at any hour."]
+        self.assertEqual(times_compared("My goat is very ill and it's 2 at night. Can I come?", clinic), ["Emergencies are not bound to these hours."])
+        self.assertIn("too early", " ".join(times_compared("Can I come at 2 at night?", clinic)))
+
     def test_a_thing_that_does_not_stop_and_a_class_to_be_held(self) -> None:
         for question in ("The tap in A101 doesn't stop dripping", "The fan in A101 won't stop squeaking"):
             self.assertIn("A101", self.ask(question)["response"], question)

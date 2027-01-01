@@ -81,8 +81,8 @@ def _so(sentence: str, limit: str, over: bool) -> str:
 
 def _so_at(sentence: str, clock: str, later: bool) -> str:
     """The same for a time: "The last boat goes out at 17:20", "open from 10:15 to 17:45"."""
-    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to|\bbetween\s+\d\d?:\d\d\s+and)\s+{clock}"
-    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom|\bbetween)\s+{clock}"
+    end = rf"(?:\blast\b[^.]{{0,40}}\bat|\b(?:closes?|ends?|shuts?|stops?)\s+(?:\w+\s+){{0,2}}?at|\bfrom\s+\d\d?:\d\d\s+to|\bbetween\s+\d\d?:\d\d\s+and|\bopen\b[^.;]*\d\d?:\d\d\s+(?:to|until|till))\s+{clock}"
+    begin = rf"(?:\b(?:opens?|starts?|begins?)\s+(?:\w+\s+){{0,2}}?at|\bfrom|\bbetween)\s+{clock}|\bopen\b[^.;]*?\b{clock}\s+(?:to|until|till)\s+\d"
     if later and re.search(end, sentence, re.I):
         return ", so that is too late"
     return ", so that is too early" if not later and re.search(begin, sentence, re.I) else _so(sentence, clock, later)
@@ -744,6 +744,7 @@ _TIME = re.compile(
     r"(?<![\w:.,])(\d{1,2})(?:\s*[:.]\s*([0-5]\d)(?!\d)|\s*(?:h|uhr|heures?|baje|baj\s?kar|बजकर|वाजून|વાગીને|வ)\s*([0-5]\d)(?!\d))?"
     r"(?P<mark>\s*(?:h\b|uhr\b|o'?clock\b|baje\b|बजे|वाजत|વાગ્ય|மணி|টা))?\s*(?P<half>a\.?\s?m\b\.?|p\.?\s?m\b\.?)?", re.I)
 _MORNING = re.compile(r"\b(?:morning|morgens|vormittags|matin|subah|de la mañana)\b|सुबह|सकाळ|સવાર|காலை|সকাল", re.I)
+_AT_NIGHT = re.compile(r"\b(?:night|nachts|nuit|noche|raat)\b|रात|રાત|இரவு|রাত", re.I)
 _EVENING = re.compile(r"\b(?:evening|night|afternoon|abends|nachts|nachmittags|soir|après-midi|noche|tarde|raat|shaam|sham|dopahar)\b|रात|शाम|दोपहर|संध्याकाळ|सायंकाळ|दुपार|રાત|સાંજ|બપોર|இரவு|மாலை|রাত|সন্ধ্যা|বিকেল|বিকাল", re.I)
 
 
@@ -760,6 +761,8 @@ def clocks(text: str) -> List[Clock]:
             sentence = re.split(r"[.!?।;,](?!\d)", text[: m.start()])[-1][-24:] + "|" + re.split(r"[.!?।;,](?!\d)", text[m.end():])[0][:16]
             early, late = bool(_MORNING.search(sentence)), bool(_EVENING.search(sentence))
             half = "" if early == late else "am" if early else "pm"
+            if half == "pm" and 1 <= hour <= 4 and _AT_NIGHT.search(sentence):  # "2 at night" is before the morning
+                half = "am"
         found.append(Clock(hour % 24, minute, half))
     return found
 
@@ -847,6 +850,9 @@ def _minutes(said: Clock) -> int:
     return hour * 60 + said.minute
 
 
+_URGENT = re.compile(r"\b(?:emergenc\w+|urgent\w*|very\s+(?:ill|sick)|badly|dying|bleed\w*|accident|serious\w*|collapsed|unconscious|terrible\s+pain|can'?t\s+breathe|hit\s+by)\b", re.I)
+
+
 def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     """ "19:00 is later than 18:30", for "I bring it back at 7 in the evening, does that cost extra?". Only times that are clear: with am, pm, evening, or written 18:30."""
     text = half_hours(in_digits(question))  # "eleven in the morning" and "half past five in the afternoon" as well
@@ -858,6 +864,9 @@ def times_compared(question: str, sources: Sequence[str]) -> List[str]:
     said, seen = [], []
     for sentence in dict.fromkeys(re.sub(r"(?<![\d:])(\d:[0-5]\d)(?![\d:])", r"0\1", s) for s in sources):
         theirs = [int(h) * 60 + int(m) for h, m in re.findall(r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])", sentence)]
+        always = re.search(r"\b(emergenc\w+|urgent\s+\w+|accidents?)\b[^.;]{0,40}\b(?:at\s+any\s+(?:hour|time)|any\s+time|day\s+and\s+night|24\s+hours|around\s+the\s+clock)", sentence, re.I)
+        if always and _URGENT.search(question):  # "My goat is very ill and it's 2 at night"
+            return [f"{always[1].capitalize()} are not bound to these hours."]
         if not theirs or any(sentence in other or other in sentence for other in seen):
             continue
         seen.append(sentence)
