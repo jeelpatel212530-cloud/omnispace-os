@@ -53,10 +53,16 @@ class TestASecondLook(ModelCase):
         self.assertIn("810 rupees", self.ask(ASKS)["response"])
         self.assertEqual(self.thoughts, [])
 
+    def test_when_it_thinks_in_circles_it_thinks_once_more(self) -> None:
+        self.answers = ["You will have spent 810 rupees: 720 rupees for the tents and 90 rupees for the guard."] * 3
+        self.thoughts = ["", "Your group will have spent 950 rupees: 720 for the tents, 140 for the firewood and 90 for the guard."]
+        self.assertIn("950 rupees", self.ask(ASKS)["response"])
+        self.assertEqual(self.thoughts, [])
+
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."
         for thought in ("I do not know that.", "", "They cost 720 rupees."):
-            self.answers, self.thoughts = [first] * 3, [thought]
+            self.answers, self.thoughts = [first] * 3, [thought] * (1 if thought else 2)
             self.assertEqual(self.ask("We take two tents for three nights and cook for ourselves. What do the tents cost?")["response"], first, thought)
             self.assertEqual(self.thoughts, [])
 

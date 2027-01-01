@@ -64,7 +64,7 @@ were added before are found by their words until they are added again.
 
 | Setting | What it does |
 | --- | --- |
-| `LOCAL_LLM_SECONDS` | How long an answer may take in all, 60 if it is not set. After that the assistant answers without the model. |
+| `LOCAL_LLM_SECONDS` | How long an answer may take in all, 60 if it is not set. After that the assistant answers without the model. 120 is better for a model that thinks (next line): if its thinking does not end in time, its first answer stays. |
 | `LOCAL_LLM_THINKING` | `no` lets a model that thinks first, such as `qwen3:14b`, answer at once (Ollama). `sums` lets it answer at once and think only where something has to be worked out: the best setting for `gemma4:12b`. On a computer of the institution: `"thinking": false` or `"thinking": "sums"` in `omnispace_computing.json`. |
 | `LOCAL_LLM_AT_ONCE` | How many people it answers at the same time, 2 if it is not set. |
 

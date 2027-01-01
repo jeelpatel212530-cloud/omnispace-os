@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional
 from backend.gpu_adapter import SpatialGPUAdapter
 
 Transport = Callable[[str, Dict[str, Any], float], Dict[str, Any]]
+THINKING_TOKENS = 1_600  # for one sum or date: most take 300 to 1,000. Who needs more goes round in circles, and a second try gets out of it
 ANSWER_TOKENS = 3_000  # with room for a model that thinks before it answers; the time limit ends it earlier
 SHORT_TOKENS = 1_000  # one that answers at once needs no more for a few sentences, also in Tamil or Gujarati. Small models sometimes go on without an end
 _THOUGHTS = re.compile(r"<think>.*?(?:</think>|\Z)", re.DOTALL)
@@ -34,6 +35,14 @@ def _part(part: Dict[str, Any]) -> Dict[str, Any]:
     if "mime" in part:
         return {"type": "image_url", "image_url": {"url": f"data:{part['mime']};base64,{part['data']}"}}
     return part if "type" in part else {"type": "text", "text": part["text"]}
+
+
+def _only_thoughts(said: Dict[str, Any]) -> bool:
+    """It was still thinking when its tokens were used up."""
+    try:
+        return not _THOUGHTS.sub("", said["choices"][0]["message"].get("content") or "").strip()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return False
 
 
 class LocalModel:
@@ -89,7 +98,7 @@ class LocalModel:
         at_once = not self.thinking or "instruct" in self.model or self.model.startswith("omnispace")  # models that do not think first
         body: Dict[str, Any] = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": SHORT_TOKENS if short and at_once else ANSWER_TOKENS, "stream": False}
         if think:
-            body["max_tokens"] = ANSWER_TOKENS
+            body["max_tokens"] = THINKING_TOKENS
             if self.url == "campus":
                 body["think_first"] = True  # for the program on that computer, which takes it out again
         elif not self.thinking:
@@ -101,8 +110,9 @@ class LocalModel:
             # Ollama could not read the call of a tool that the model wrote. Without tools it answers from what it has been given
             body.pop("tools")
             said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
-        if said is None and think and "HTTP Error 500" in (problem or "") and (give_up_at is None or give_up_at - monotonic() > 1):
-            # Ollama could not read what it thought. The same question at temperature 0 would end the same way
+        lost = "HTTP Error 500" in (problem or "") if said is None else _only_thoughts(said)
+        if think and lost and (give_up_at is None or give_up_at - monotonic() > 1):
+            # Ollama could not read what it thought, or it thought in circles until the end. The same question at temperature 0 would end the same way
             said, problem = self._line.invoke({**body, "temperature": 0.5}, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
         if said is None:
             raise LocalModelError(problem or "no answer")
