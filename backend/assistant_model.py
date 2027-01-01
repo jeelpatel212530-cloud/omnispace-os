@@ -25,7 +25,7 @@ from backend.knowledge import Passage, words
 from backend.local_llm import LocalModelError
 from backend.other_languages import NAMES, language_of, say, surely_foreign, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
-from backend.price_list import from_the_list, limits_of_things
+from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, the_rest, times_compared, usual_day, worked_out, years_on
 
 if TYPE_CHECKING:
@@ -64,6 +64,8 @@ _SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:cos
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
+_FORBIDS = re.compile(r"\b(?:(?:is|are|may|can|must)\s+not|cannot|can't|mustn't|never|nobody|no\s+one|forbidden|prohibited|not\s+allowed|(?:is|are)\s+[a-z]+\s+in\s+the\s+[a-z]+\s+only)\b(?!\s+(?:have|need)\b)", re.I)
+FORBIDS = 'A document says: "{sentence}" Is it allowed after that? Say your answer once more, and begin with yes only if this sentence allows it.'
 _YES_AND_NO = re.compile(
     r"^\W*(?:yes\b.*\b(?:not\s+(?:allowed|possible|permitted)|cannot|can't|must\s+not|forbidden|not\s+(?:with|in)\s+an?|(?:is|are)\s+not\s+(?:to|for|at)\s+the|however,?\s[^.]*\b(?:only|no|not))\b|yes\b[^.]*\b(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b|ja\b.*\b(?:nicht\s+(?:erlaubt|möglich|gestattet)|darfst?\s+(?:\w+\s+){0,2}nicht|dürfen\s+(?:\w+\s+){0,2}nicht|verboten)\b"
     r"|s[íi]\b.*\b(?:no\s+(?:está|se)\s+permit\w+|no\s+(?:se\s+)?puedes?|prohibid\w+|(?:y|pero)\s+no\s+se\s+\w+)\b|oui\b.*(?:pas\s+(?:permis|autorisé|possible)|interdit|ne\s+p(?:eut|ouvez|eux)\s+pas)"
@@ -165,6 +167,8 @@ def _given(texts: List[str]) -> set[str]:
     return numbers_in(text) | {str(int(hour) - 12) for hour in re.findall(r"\b(1[3-9]|2[0-3]):\d\d", text)}
 
 
+_AROUND_THE_CLOCK = re.compile(r"\b(?:at\s+any\s+(?:hour|time)|day\s+and\s+night|(?:a)?round\s+the\s+clock|24\s+hours|all\s+day\s+and\s+(?:all\s+)?night|always\s+open)\b", re.I)
+_HOUR_I_NAMED = re.compile(r"\b(\d{1,2})(?::\d\d)?\s*(?:at\s+night|in\s+the\s+(?:night|morning|afternoon|evening)|a\.?m\b|p\.?m\b|o'?clock)", re.I)
 _CODE = re.compile(r"\b[A-Z]{1,4}-?\d{1,4}[A-Z]?\b")
 
 
@@ -337,7 +341,7 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             own = worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            sizes = [*([*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *times_compared(question, sentences), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            sizes = [*(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *times_compared(question, sentences), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""
@@ -395,6 +399,8 @@ def ask_model(
     def not_given(text: str) -> set[str]:
         if re.search(r"\bhalf\b", " ".join(sources.values()), re.I):
             text = re.sub(r"(?<![\d.,])0[.,]5\b", "half", text)
+        if _AROUND_THE_CLOCK.search(" ".join(sources.values())):  # "emergencies at any hour"
+            text = re.sub(r"\b24\s*/\s*7\b|\b24\s+hours(?:\s+a\s+day)?\b", "always", text)
         said, given = numbers_in(text), _given(known if sources else [*known, *asked])
         # "5 days at 2 rupees are 10 rupees": one from the tools, one from the question, and both are there for everybody to check
         looked_up, sources_said = given & said, " ".join(known)
@@ -433,6 +439,13 @@ def ask_model(
         told = {(n, unit) for n, unit in quantities(question) if unit} if looked_up and _ABOUT_ME.search(question) else set()
         if looked_up and _ABOUT_ME.search(question):  # "My average is 8.2"
             given = given | {n for n in numbers_in(" ".join(re.findall(r"\d+[.,]\d{1,2}(?!\d)", question))) if re.search(rf"\d+[.,]{n}\b|\b{n}[.,]\d", text)}
+        if looked_up or sources:  # "It's 2 at night": "You can come at 2 a.m."
+            given = given | {h for h in _HOUR_I_NAMED.findall(text) if h in _HOUR_I_NAMED.findall(f"{question} {in_english}")}
+        percents = [int(n) for n, unit in quantities(text) if unit == "percent" and n in looked_up and 0 < int(n) < 100]
+        if percents:  # "58 rupees, and students get 10 percent off, which makes 52.20"
+            for whole, unit in quantities(text):
+                if unit == "rupee" and whole in looked_up:
+                    given = given.union(*(numbers_in(f"{worth:g}") | numbers_in(f"{worth:.2f}") for share in percents for worth in (int(whole) * share / 100, int(whole) * (100 - share) / 100)))
         if told:
             given = given | {n for n, unit in quantities(text) if (n, unit) in told}
         # "900 and 350 rupees, so 550 less", or "1250 together": both parts from the tools, and only what was asked for
@@ -484,6 +497,10 @@ def ask_model(
             again = CONTRADICTS
         if not again and limits and _MAY_I.search(in_english or question) and re.match(_YES, text.strip(), re.I):  # "Yes, 3 weeks are within the 12 days"
             again = OVER.format(sizes=" ".join(limits[:2]))
+        if not again and sources and not done.suggestion and re.match(_YES, text.strip(), re.I) and re.match(r"(?:may|can|could|am\s+i|are\s+we|is\s+it)\b", (in_english or question).strip(), re.I):
+            about = set(words(in_english or question))
+            against = next((s for s in [*(s.split(": ", 1)[-1] for _, s in near), *(s for t in sources.values() for s in re.split(r"(?<=[.!?])\s+", t))] if _FORBIDS.search(s) and len(about & set(words(s))) >= max(2, len(about) / 2)), "")
+            again = FORBIDS.format(sentence=against) if against else ""
         if not again and rooms and _NOT_KNOWN.search(text) and not any(r in text for r in rooms):
             again = CHOOSE
         codes = {c for c in _CODE.findall(" ".join(known)) if re.sub(r"\D", "", c) in numbers_in(text)}

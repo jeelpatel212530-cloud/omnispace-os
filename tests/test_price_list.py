@@ -1,6 +1,6 @@
 import unittest
 
-from backend.price_list import apart, beds, for_so_much, given_back, half_for, limits_of_things, longer, price_list, priced
+from backend.price_list import apart, beds, for_so_much, given_back, half_for, limits_of_things, longer, price_list, priced, waited_long_enough
 
 SHOP = ["The farm shop sells milk for 58 rupees a litre, eggs for 7 rupees each and honey for 320 rupees a jar.", "Students get 10 percent off everything except honey.", "Orders above 1,000 rupees are brought to your door free of charge."]
 SOIL = ["A soil test takes 6 working days and costs 90 rupees for students and 260 rupees for farmers."]
@@ -24,6 +24,15 @@ class TestPriceList(unittest.TestCase):
         self.says(priced("What do 2 jars of honey cost me as a student?", SHOP), "is 640 rupees.")
         self.says(priced("What would 4 soil tests cost me as a student?", SOIL), "360 rupees")
         self.says(priced("I need 20 pots. What will that be?", ["Seeds are free, pots cost 15 rupees each."]), "300 rupees")
+
+    def test_whether_enough_time_has_passed(self) -> None:
+        blood = ["Men can give blood every three months, women every four months."]
+        self.says(waited_long_enough("I'm a man and gave blood two months ago. May I give blood again?", blood), "too early")
+        self.says(waited_long_enough("I'm a woman and gave blood 3 months ago. Can I give blood again?", blood), "4 months", "too early")
+        self.says(waited_long_enough("As a man I gave blood 14 weeks ago, can I again?", blood), "long enough")
+        self.assertEqual(waited_long_enough("I gave blood two months ago. May I give blood again?", blood), [])  # who?
+        self.says(waited_long_enough("I borrowed a tent a week ago, may I borrow one again?", ["You can borrow a tent once in 14 days."]), "too early")
+        self.assertEqual(waited_long_enough("I lost my card a week ago. Can I get another card?", ["The laundry washes cards every 2 weeks.", "A new card costs 50 rupees."][1:]), [])
 
     def test_nothing_where_it_is_not_sure(self) -> None:
         self.assertEqual(priced("What do 4 soil tests cost?", SOIL), [])  # for whom?

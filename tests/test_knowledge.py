@@ -263,6 +263,20 @@ class ModelCase(KnowledgeCase):
 class TestTheModel(ModelCase):
     QUESTION = "I left my novel at home, will I be punished?"
 
+    def test_a_yes_that_a_document_forbids_is_asked_again(self) -> None:
+        self.add("Uniforms. Uniforms are not worn outside the campus. A third uniform costs 750 rupees.")
+        self.answers = [[("search_documents", {"query": "uniform outside"})], "Yes, you can go outside in your uniform.", "No, uniforms are not worn outside the campus."]
+        self.assertIn("No, uniforms", self.ask("Can I go outside in my uniform?")["response"])
+        self.assertIn("Uniforms are not worn outside the campus", self.asked[-1]["messages"][-1]["content"])
+
+    def test_numbers_that_say_the_same_in_another_way(self) -> None:
+        self.add("Animal clinic. Emergencies are treated at any hour. Milk costs 58 rupees a litre. Students get 10 percent off.")
+        for question, answer in (("My goat is very ill and it's 2 at night. Can I come to the clinic?", "Yes, the clinic is open 24/7 for emergencies, so you can come at 2 a.m."),
+                                 ("How much is a litre of milk?", "A litre of milk costs 58 rupees. Students get 10 percent off, so they pay 52.2 rupees.")):
+            with self.subTest(question):
+                self.answers = [[("search_documents", {"query": question})], answer, "It is 999."]
+                self.assertEqual(self.ask(question)["response"], answer)
+
     def test_it_uses_the_tools_and_names_the_source(self) -> None:
         self.add(LIBRARY)
         self.answers = [[("search_documents", {"query": "late book"})], "<think>hm</think>A late book costs 5 rupees a day."]

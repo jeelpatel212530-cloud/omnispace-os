@@ -567,6 +567,10 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             for s in sources:
                 each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)
                 if each and re.search(r"\blater?\b|\boverdue\b", s, re.I):
+                    of_them = next((int(m[1]) for m in re.finditer(r"\b(\d{1,2})\s+(?:[a-z]+\s+)?([a-z]{3,}?)s\b", in_digits(question).lower()) if int(m[1]) > 1 and m[2] != unit
+                                    and re.search(rf"\b(?:an?|each|every|per|and)\s+(?:late\s+|overdue\s+)?{m[2]}\b", s, re.I)), 1)  # "two books", when "a late book costs 3 rupees a day"
+                    if of_them > 1:
+                        return [f"{of_them} times {n} {unit}s at {each[1]} rupees each are {of_them * int(n) * int(each[1])} rupees."]
                     return [f"{n} {unit}s at {each[1]} rupees each are {int(n) * int(each[1])} rupees."]
     if not _ONLY_IF.search(question):  # "otherwise the cleaning costs 140 rupees" is no price for whoever just asks what it costs
         sources = [s for s in sources if not _ONLY_IF.search(s)]

@@ -248,6 +248,42 @@ def beds(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+_DAYS_IN = {"day": 1, "week": 7, "month": 30, "year": 365}
+
+
+def waited_long_enough(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I gave blood two months ago, may I again?", when men may every three months and women every four."""
+    asks = in_digits(question.lower()).replace("last month", "1 month ago").replace("last week", "1 week ago")
+    ago = re.search(r"\b(\d{1,3}|an?)\s+(day|week|month|year)s?\s+ago\b", asks)
+    if not ago or not re.search(r"\b(?:again|another|once\s+more|already|(?:a\s+)?(?:second|next))\b", asks):
+        return []
+    passed = 1 if ago[1].startswith("a") else int(ago[1])
+    me = re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+|an\s+)?((?:[a-z]+\s+)?[a-z]+)\b", asks)
+    who = {_stem(w).replace("women", "woman").replace("men", "man") for w in me[1].split()} if me else set()
+    about = {_stem(w) for w in re.findall(r"[a-z]{4,}", asks)} - {"month", "week", "year", "again", "once", "more", "already"}
+    for s in sources:
+        rule = digits(in_digits(re.sub(r"\bonce\b", "just one time", s))).lower()
+        found = [(m.start(), int(m[1] or 1), m[2]) for m in re.finditer(r"\bevery\s+(\d{1,3}\s+)?(day|week|month|year)s?\b", rule)]
+        found += [(m.start(), int(m[1]), m[2]) for m in re.finditer(r"\b1\s+time\s+(?:in|within)\s+(\d{1,3})\s+(day|week|month|year)s?\b", rule)]
+        if not found or not about & {_stem(w) for w in re.findall(r"[a-z]{4,}", rule)}:
+            continue
+        if len(found) > 1:  # one for men and another for women
+            begin = 0
+            mine = []
+            for place, n, unit in sorted(found):
+                if who & {_stem(w).replace("women", "woman").replace("men", "man") for w in re.findall(r"[a-z]{3,}", rule[begin:place])}:
+                    mine.append((place, n, unit))
+                begin = place
+            found = mine
+        if len(found) != 1:
+            return []
+        _, n, unit = found[0]
+        short = passed * _DAYS_IN[ago[2]] < n * _DAYS_IN[unit]
+        each = f"{n} {unit}{'' if n == 1 else 's'}"
+        return [f"Only {passed} {ago[2]}{'' if passed == 1 else 's'} have passed, and {each} have to pass in between, so that is too early: not yet." if short else f"The {each} in between have passed, so that is long enough."]
+    return []
+
+
 def from_the_list(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
     return given_back(question, sources) or half_for(question, sources) or apart(question, sources) or for_so_much(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)

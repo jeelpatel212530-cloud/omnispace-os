@@ -260,6 +260,11 @@ class TestWithAModel(ModelCase):
         self.answers = [[("search_documents", {"query": "loaf of bread"})], "Half of 65 rupees, so 32.5 rupees."]
         self.assertIn("32.5", self.ask("What does a loaf of bread from the day before cost?")["response"])
 
+    def test_several_things_that_are_late(self) -> None:
+        late = ["A late book costs 3 rupees a day."]
+        self.assertEqual(worked_out("I brought two books back 6 days late. What's the fine?", late), ["2 times 6 days at 3 rupees each are 36 rupees."])
+        self.assertEqual(worked_out("I brought a book back 6 days late. What's the fine?", late), ["6 days at 3 rupees each are 18 rupees."])
+
     def test_numbers_of_the_person_are_compared_for_the_model(self) -> None:
         self.add("Rooms can be swapped in the first 15 days of the term. Kettles with up to 1,000 watts are allowed.", "Living here.txt")
         self.answers = [[("search_documents", {"query": "swap rooms days of the term"})], "No, only in the first 15 days.", "No, only in the first 15 days."]
