@@ -490,7 +490,7 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         rows, cols = np.nonzero((grid == n).any(1))[0], np.nonzero((grid == n).any(0))[0]
         spans.append((slice(max(0, int(rows[0] * k) + oy - 2), int((rows[-1] + 1) * k) + oy + 3), slice(max(0, int(cols[0] * k) + ox - 2), int((cols[-1] + 1) * k) + ox + 3)) if len(rows) else (slice(0, 1), slice(0, 1)))
     edges = edges_of(grid)
-    holes = _holes(luck, edges, outdoor, px)
+    holes = _holes(luck, edges, outdoor, px) if luck.random() > 0.06 else []  # a sketch often shows no doors
 
     # How thick, and in what way
     outer_wall = max(2.0, luck.choice((0.1, 0.2, 0.23, 0.3, 0.3, 0.4)) * px)
@@ -968,6 +968,8 @@ def _worse(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np
         ink, answer = ink[:, ::-1].copy(), answer[:, ::-1].copy()
     high, wide = ink.shape
     clean = ink, answer
+    if luck.random() < 0.14:  # drawn by hand: no line is straight
+        ink, answer = _by_hand(ink, answer, luck, dice)
     how = luck.choices(("clean", "website", "scan", "photo", "fax"), (22, 28, 25, 17, 8))[0]
     if how in ("scan", "photo") or luck.random() < 0.06:
         angle = luck.gauss(0, 0.8) if luck.random() < 0.9 else luck.uniform(-45, 45)
@@ -1004,6 +1006,17 @@ def _worse(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np
     if how != "clean":
         ink = cv2.imdecode(cv2.imencode(".jpg", ink, [cv2.IMWRITE_JPEG_QUALITY, luck.randint(25, 92)])[1], cv2.IMREAD_GRAYSCALE)
     return (ink, answer) if _can_be_seen(ink, answer) else clean
+
+
+def _by_hand(ink: np.ndarray, answer: np.ndarray, luck: random.Random, dice: np.random.Generator) -> Tuple[np.ndarray, np.ndarray]:
+    """Each line trembles, and a long one wanders off a little."""
+    high, wide = ink.shape
+    move = np.zeros((2, high, wide), np.float32)
+    for step, by in ((luck.uniform(9, 22), luck.uniform(0.4, 1.6)), (luck.uniform(60, 160), luck.uniform(0, 4))):
+        for k in (0, 1):
+            move[k] += cv2.resize(dice.normal(0, by, (int(high / step) + 3, int(wide / step) + 3)).astype(np.float32), (wide, high), interpolation=cv2.INTER_CUBIC)
+    y, x = np.mgrid[:high, :wide].astype(np.float32)
+    return (cv2.remap(ink, x + move[0], y + move[1], cv2.INTER_LINEAR, borderValue=255), cv2.remap(answer, x + move[0], y + move[1], cv2.INTER_NEAREST, borderValue=OUTSIDE))
 
 
 def _can_be_seen(ink: np.ndarray, answer: np.ndarray) -> bool:
