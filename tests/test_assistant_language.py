@@ -249,6 +249,13 @@ class TestWithAModel(ModelCase):
         self.answers = ["Is there WLAN here?", nothing, nothing, *["Ja, es gibt WLAN auf dem Campus. Es ist in den meisten Räumen verfügbar."] * 3]
         self.assertNotIn("Ja, es gibt", self.ask("Gibt es hier WLAN?")["response"])
 
+    def test_a_price_is_not_looked_for_in_the_timetable(self) -> None:
+        self.add("Studio for hire. The studio costs 600 rupees for two hours. Cleaning is 90 rupees if you leave it dirty.", "Studio for hire.txt")
+        self.add_class("S101", self.days_from_now(0), self.days_from_now(0) + 50, "Studio lighting")
+        whole = "Two hours cost 600 rupees, and the cleaning 90 rupees: 600 + 90 = 690 rupees."
+        self.answers = [whole] * 3
+        self.assertEqual(self.ask("What does the studio cost for two hours if we leave it dirty?")["response"], whole)
+
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""
         self.add("The library is open on weekdays until 19:00.", "Library.txt")

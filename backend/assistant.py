@@ -839,6 +839,8 @@ class AICopilotAgent:
             return True
         if tool == "timetable" and _MAY_THEY.search(text) and self._in_documents(a, text, one_word=True):  # "Can my parents see the animal house on Thursday?" asks for a rule, not for the classes there
             return True
+        if tool in ("timetable", "find_available_spaces") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
+            return True
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
         # "Until what time is the practice room open?" asks for hours, "What is the temperature of the cold room?" for a number, and a document has them; no list of rooms that are free now

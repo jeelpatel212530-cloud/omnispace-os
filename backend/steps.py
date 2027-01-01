@@ -72,6 +72,7 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
     known = list(dict.fromkeys([*_numbers(said), *_numbers(told), *known]))
     values: Dict[str, Optional[float]] = {m: _value(m, said) for m in bare if ":" not in m and m not in _WEEK}
     known += [float(a) * float(b) for a, b in re.findall(r"\b(\d{1,3}) [a-z]+ (?:of|at) (\d{1,4})\b", told)]  # "four parts of 35 minutes"
+    known += [x for n in re.findall(r"\b(\d{1,2}) and a half hours?\b", both) for x in (int(n) + 0.5, 60.0 * int(n) + 30)] + ([1.5, 90.0] if re.search(r"\ban hour and a half\b", both) else [])  # "two and a half hours"
     known = [k for k in known if k not in values.values() or k in _numbers(told)]
     times, days = _times(told), _dates(told)
     left, percent = list(bare), bool(re.search(r"%|per\s?cent", both))
@@ -88,7 +89,7 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
             else:
                 value = values[m]
                 its_date = [d for d in _dates(said) if value is not None and d.day == value]
-                fine = value is not None and (_one_step(value, known, percent) or any(
+                fine = value is not None and (value in _numbers(told) or _one_step(value, known, percent) or any(
                     abs((d - (start + timedelta(days=way * int(n) * f))).days) <= 1 for d in its_date for start in days for n in known if n == int(n) and n < 400 for f in (1, 7) for way in (1, -1)))
                 if fine and value is not None and not (its_date and len(its_date) == said.count(m)):
                     known.append(value)

@@ -20,6 +20,8 @@ class TestSteps(unittest.TestCase):
             ({"104"}, "On a Sunday you get 104 rupees an hour.", JOB),
             ({"400", "355"}, "5 hours are 400 rupees, and after lunch 355 rupees are left.", JOB + " I work 5 hours on one day. What is left?"),
             ({"thursday"}, "It is ready on Thursday.", "Binding takes 2 days. I bring it on Tuesday."),
+            ({"20:45"}, "It starts at 18:15 and lasts two and a half hours, so it ends at 20:45.", "An evening has two and a half hours, always from 18:15."),
+            ({"2024"}, "Yours is from March 2024, so it is valid until March 2027.", "It is valid for three years. My certificate is from March 2024."),
             ({"82", "50"}, "That is 82.50 rupees for each of you.", "A table costs 330 rupees. We are 4."),
         ):
             self.assertTrue(follows(missing, answer, given), answer)
