@@ -512,7 +512,7 @@ def ask_model(
         if not again and sources and near and near[0][0] >= CLOSE and not done.suggestion:  # it took the number of another sentence, or says that it knows nothing
             theirs = numbers_in(" ".join(s for _, s in near))
             days, said_days = weekdays_in(" ".join(s for _, s in near)), weekdays_in(text) - weekdays_in(" ".join([*known[:2], *asked]))
-            if days and said_days - days or theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text)):
+            if days and said_days - days or theirs and (numbers_in(text) and not numbers_in(text) & theirs or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text) and not strange):  # nobody has heard of an acting course: that is so, however close the voice training is
                 again = READ_AGAIN.format(sentence=near[0][1])
         other = _other_language(question, text)
         if again:

@@ -899,7 +899,7 @@ class AICopilotAgent:
         own_model = self.models.order(a.org)[:1] == ["local"]
         parts = reading.questions_in(a.text) if reading.asked_change(a.text) is None and not answer.waiting and not answer.changed else [a.text]
         # "How big is L210 and where is it?": one sentence about the room answers both
-        both = answer.tool == "room_status" and all((_ROOM_FACTS.search(p) or re.search(r"\bwhere\s+is\b", p)) and (re.search(r"\bit\b", p) or Rooms(self.store, a.tenant_id).named(p)) for p in parts)
+        both = answer.tool == "room_status" and all((_ROOM_FACTS.search(p) or _FITS.search(p) or _FREE.search(p) or re.search(r"\bwhere\s+is\b", p)) and (re.search(r"\bit\b", p) or Rooms(self.store, a.tenant_id).named(p)) for p in parts)
         several = len(parts) > 1 and not both
         # The code answers in English only. With a model on the own server the same facts are said in the language of the question.
         abroad = own_model and not_english(spoken or a.said[0]) and not (answer.waiting or answer.changed or answer.private or answer.suggestion or answer.ui_action or answer.tool == "help")
@@ -1606,12 +1606,13 @@ class AICopilotAgent:
         if when and when.whole_day:
             return self._off(a, when.start.date()) + self._day_of(a, room, when)
         if when and not when.now:
-            return self._then(a, room, when)
+            return self._then(a, room, when) + (f" {self._facts(room)}" if _ROOM_FACTS.search(text) or _FITS.search(text) else "")
         if _TIMETABLE.search(text) and re.search(r"\b(?:today|timetable|schedule|classes|bookings)\b", text):
             midnight = a.now.replace(hour=0, minute=0, second=0, microsecond=0)
             return self._day_of(a, room, When(midnight, midnight + timedelta(days=1), whole_day=True))
         state = self._now(a, room)
-        return state if asks_free or _TIMETABLE.search(text) else f"{state} {self._facts(room)}"
+        both = _ROOM_FACTS.search(text) or _FITS.search(text)  # "How many people fit in S40 and is it free now?"
+        return state if (asks_free or _TIMETABLE.search(text)) and not both else f"{state} {self._facts(room)}"
 
     def _facts(self, room: Dict[str, Any]) -> str:
         building = self.store.buildings.get(room["building_id"], {}).get("name", "")

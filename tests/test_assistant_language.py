@@ -542,6 +542,12 @@ class TestWithAModel(ModelCase):
         self.answers = [look, "At 17:20. Do you want to know more?"]
         self.assertEqual(self.ask("When does the last boat go out?")["response"], "At 17:20. Do you want to know more?")
 
+    def test_how_large_a_room_is_and_whether_it_is_free(self) -> None:
+        for question in ("How many people fit in S102 and is it free now?", "Is S102 free tomorrow at 10 and how many seats does it have?"):
+            said = self.ask(question)["response"]
+            self.assertIn("free", said)
+            self.assertIn("120", said)
+
     def test_where_a_room_is_and_how_big_it_is(self) -> None:
         for question in ("How big is S102 and where is it?", "Where is S102 and how many seats does it have?"):
             said = self.ask(question)
