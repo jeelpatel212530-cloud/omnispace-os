@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from backend.other_languages import a_booking, hours_of, language_of
 from backend.room_sizes import about_sizes
@@ -93,8 +96,11 @@ B3 এখন ফাঁকা?
 """
 
 
+HOMES = {name: [r for r, (_, house, _) in zip(ROOMS, exam.ROOMS, strict=True) if house == short] for short, name in exam.HOUSES.items()}
+
+
 def sizes(text: str, *named: str, inside: str = "") -> str:
-    return about_sizes(text, ROOMS, [r for r in ROOMS if r["code"] in named], HOUSES, [inside] if inside else [], lambda found: ", ".join(f"{r['code']} ({r['capacity']} seats)" for r in found))
+    return about_sizes(text, ROOMS, [r for r in ROOMS if r["code"] in named], HOMES, [inside] if inside else [], lambda found: ", ".join(f"{r['code']} ({r['capacity']} seats)" for r in found))
 
 
 class TestRoomsAbroad(unittest.TestCase):
@@ -154,9 +160,26 @@ class TestSizes(unittest.TestCase):
         self.assertEqual(sizes("i have 50 students and d12 is too small. what else is there?", "D12"), "Larger than D12 (18 seats): F19 (90 seats), D70 (320 seats).")
         self.assertEqual(sizes("is d12 smaller than f06?", "D12", "F06"), "")
 
+    def test_two_rooms_and_whole_buildings(self) -> None:
+        self.assertEqual(sizes("how many seats do d12 and f06 have together?", "D12", "F06"), "Together 50 seats (D12: 18 seats, F06: 32 seats).")
+        self.assertEqual(sizes("what is the difference in seats between d12 and f06?", "D12", "F06"), "F06 has 14 seats more than D12 (D12: 18 seats, F06: 32 seats).")
+        self.assertEqual(sizes("how many people fit into the whole college?"), "All 5 rooms together have 505 seats.")
+        self.assertEqual(sizes("which building has the most seats?"), "Ink House has the most seats, 383. Paper Hall: 122.")
+        self.assertEqual(sizes("which rooms can take 80 people?"), "2 rooms with at least 80 seats: F19 (90 seats), D70 (320 seats).")
+
     def test_buildings(self) -> None:
         self.assertEqual(sizes("how many buildings do we have?"), "There are 2 buildings: Ink House, Paper Hall.")
         self.assertEqual(sizes("how many buildings are open at night?"), "")
+
+
+class TestWithoutAModel(unittest.TestCase):
+    def test_both_exams_about_rooms(self) -> None:
+        """All of them are right at an ordinary time of day; a few may depend on the hour at which this runs."""
+        for name, many in (("rooms", 95), ("rooms_two", 50)):
+            done = subprocess.run([sys.executable, "-m", "tests.without_a_model", f"tests/assistant_exam_{name}.py"], cwd=Path(__file__).parents[1], capture_output=True, text=True, timeout=200)
+            right, of_all = (int(n) for n in done.stdout.strip().split("\n")[-1].split(" of "))
+            self.assertEqual(of_all, many)
+            self.assertGreaterEqual(right, many - 4, done.stdout)
 
 
 if __name__ == "__main__":

@@ -18,13 +18,26 @@ _ASKS = re.compile(rf"\b(?:how\s+many|which|what|list|show|are\s+there|is\s+ther
 _ANOTHER = re.compile(r"\b(smaller|bigger|larger|roomier)\b")
 _TOO = re.compile(r"\b(?:is|are|was|would\s+be|seems)\s+(?:much\s+|far\s+|a\s+bit\s+)?too\s+(small|big|large|tiny)\b")
 _ANY = re.compile(rf"\b(?:do\s+(?:we|you)\s+have|have\s+(?:we|you)\s+got|is\s+there|are\s+there|does\s+the\s+(?:college|campus|school|university)\s+have)\b[^?]*\b(?:{_ROOMS}|anything|somewhere)\b")
+_CAN_TAKE = re.compile(rf"\b(?:which|what)\s+{_ROOMS}\s+(?:can|could|would|will)?\s*(?:takes?|holds?|seats?|fits?|accommodates?|(?:is|are)\s+(?:big|large)\s+enough)\b")
+_TOGETHER = re.compile(r"\b(?:together|altogether|combined|in\s+total|all\s+together)\b")
+_APART = re.compile(r"\b(?:difference|how\s+(?:many|much)\s+(?:more|fewer|less)|how\s+much\s+(?:bigger|larger|smaller))\b")
+_WHOLE = re.compile(r"\b(?:whole|entire|all\s+of\s+the)\s+(?:college|campus|school|university|institute)\b|\b(?:college|campus|school|university|institute)\s+(?:as\s+a\s+whole|all\s+together|altogether|in\s+total)\b")
+_SEAT_WORDS = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b|\bcapacity\b")
+_WHICH_HOUSE = re.compile(r"\b(?:which|what)\s+(?:building|house|block|hall)\s+(?:has|offers|holds|seats)\s+(?:the\s+)?(more|most|fewer|fewest)\s+(rooms|seats|people|places|chairs)\b")
+_ROOMS_OF = re.compile(rf"\bhow\s+many\s+{_ROOMS}\b")
 _HOUSES = re.compile(r"\bhow\s+many\s+(?:buildings|houses|blocks)\b(?!\s+(?:are|is)\s+(?:open|closed))")
 
 
-def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses: Sequence[str], inside: Sequence[str], listed: Callable[[List[Room]], str]) -> str:
+def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses: Dict[str, Sequence[Room]], inside: Sequence[str], listed: Callable[[List[Room]], str]) -> str:
     """The answer to one of these questions, or "". `rooms`: those that count; `named`: the ones in the sentence; `inside`: the building it names."""
     if _HOUSES.search(text) and not inside and len(houses) > 1:
         return f"There are {len(houses)} buildings: {', '.join(sorted(houses))}."
+    if which := _WHICH_HOUSE.search(text):
+        of_rooms, count = which[2] == "rooms", {name: sum(1 if which[2] == "rooms" else r["capacity"] for r in theirs) for name, theirs in houses.items() if theirs}
+        if len(count) > 1:
+            order = sorted(count, key=lambda name: (count[name] if which[1].startswith("few") else -count[name], name))
+            what = "rooms" if of_rooms else "seats"
+            return f"{order[0]} has the {'fewest' if which[1].startswith('few') else 'most'} {what}, {count[order[0]]}. " + ", ".join(f"{name}: {count[name]}" for name in order[1:6]) + "."
     place = f" in {inside[0]}" if len(inside) == 1 else ""
     people = read_people(text)[0]
     if len(named) == 1:
@@ -43,8 +56,23 @@ def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses:
             fit = sorted((r for r in others if (r["capacity"] < here["capacity"] if small else r["capacity"] > here["capacity"])), key=lambda r: r["capacity"])
             return f"{'Smaller' if small else 'Larger'} than {seats}: {listed(fit)}." if fit else f"No room is {'smaller' if small else 'larger'} than {seats}."
         return ""
+    if len(named) in (2, 3) and re.search(r"\bseats?\b|\bpeople\b|\bstudents\b|\bcapacity\b|\bbigger\b|\blarger\b|\bsmaller\b", text):
+        each = ", ".join(f"{r['code']}: {r['capacity']} seats" for r in named)
+        if _TOGETHER.search(text):
+            return f"Together {sum(r['capacity'] for r in named)} seats ({each})."
+        if len(named) == 2 and _APART.search(text):
+            small, large = sorted(named, key=lambda r: r["capacity"])
+            return f"{large['code']} has {large['capacity'] - small['capacity']} seats more than {small['code']} ({each})."
     if named:
         return ""
+    if _WHOLE.search(text) and _SEAT_WORDS.search(text) and rooms:
+        return f"All {len(rooms)} rooms together have {sum(r['capacity'] for r in rooms)} seats."
+    if place and _ROOMS_OF.search(text) and not re.search(r"\d|\b(?:booked|used|open|closed|clean|projector)\b", text):
+        return f"{inside[0]} has {len(rooms)} room{'' if len(rooms) == 1 else 's'}: {listed(list(rooms))}." if rooms else ""
+    if people and _CAN_TAKE.search(text):
+        fit = sorted((r for r in rooms if r["capacity"] >= people), key=lambda r: r["capacity"])
+        if fit:
+            return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with at least {people} seats: {listed(fit)}."
     for form, words, right in ((_MORE, "more than", lambda c, n: c > n), (_FEWER, "fewer than", lambda c, n: c < n), (_AT_MOST, "at most", lambda c, n: c <= n), (_AT_LEAST, "at least", lambda c, n: c >= n)):
         found = form.search(text)
         number = next((g for g in found.groups() if g), None) if found else None

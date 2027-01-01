@@ -120,7 +120,7 @@ _SUMMARY = re.compile(
     r"\b(?:campus\s+(?:status|summary|overview|briefing|occupancy)|status\s+briefing|(?:daily|live|campus)\s+(?:campus\s+)?briefing|briefing|room\s+summary"
     r"|occupancy\s+summary|executive\s+summary|what(?:'s|\s+is)\s+the\s+status)\b"
 )
-_ALL_ROOMS = re.compile(r"^what\s+(?:can\s+i\s+find|is\s+there|is)\s+in\s+(?:the\s+)?[\w' ]{3,40}\s(?:house|block|building|wing|hall|tower|pavilion|mill|annexe?)\W*$|\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|of|belong|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b"
+_ALL_ROOMS = re.compile(r"^what(?:'s|\s+can\s+i\s+find|\s+is\s+there|\s+is)\s+in\s+(?:the\s+)?[\w' ]{3,40}\s(?:house|block|building|wing|hall|tower|pavilion|mill|annexe?)\W*$|\b(?:list|show|which|what)\b.*\b(?:rooms?|halls?|spaces?|classrooms?|labs?)\b.*\b(?:have|has|with|in|of|belong|are\s+there|more\s+than|bigger)\b|\ball\s+(?:the\s+)?rooms\b"
                         r"|^(?:the\s+)?(?:rooms|classrooms|labs|halls)\s+(?:in|of)\s+(?!.*\b(?:are|is|was|were|costs?|for|free|dirty|need|have|with)\b)[\w' ]{2,40}[?.!,]*(?:\s*please)?[?.!]*$")
 _SEATS_OF_ALL = re.compile(r"\bhow\s+many\s+(?:seats|people|students|chairs|places|persons)\b(?!\s+(?:are|is)\s+(?:in|there\s+now))|\bcapacity\b|\b(?:total|all)\b.*\bseats\b")
 # Answers about rooms that a question gets because of one word in it, like "class" or "find", although no room is meant
@@ -147,13 +147,13 @@ _SEARCH = re.compile(
     r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|(?<!take )(?<!takes )(?<!took )(?<!taking )place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b"
 )
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
-_ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|house|floor))\b")
+_ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|house|floor)|in\s+(?:which|what)\s+(?:hall|wing))\b")
 _FITS = re.compile(r"\b(?:fits?|sit|holds?|accommodate|enough\s+(?:seats|room|space|chairs)|(?:big|large)\s+enough|roomier|bigger|smaller|larger)\b")  # "could a class of 110 sit in A101?"
 _WITH_PROJECTOR = re.compile(r"\bwith\s+(?:a\s+|the\s+)?projector\b")
 _MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
 _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
-_EXTREME = re.compile(r"\b(biggest|largest|smallest|most\s+seats|fewest\s+seats)\b")
+_EXTREME = re.compile(r"\b(biggest|largest|smallest|most\s+(?:seats|people|students)|fewest\s+seats)\b")
 _TIMETABLE = re.compile(r"\b(?:what|which|who|timetable|schedule|classes|class|lectures?|happening|going\s+on|programme|program|on|bookings?)\b")
 _IS_IT_OPEN = re.compile(r"^(?:and\s+)?(?:is|are|will)\s+(?:the|our|your)\s+(?:(?!class|lecture|lesson|seminar|booking|event)\w+\s+){1,4}(?:be\s+)?(?:open|closed|shut)\b")  # "Is the swimming pool open on Sunday?" asks for no classes
 _HOLIDAY = re.compile(r"\b(?:holidays?|days?\s+off|vacations?|chh?utti)\b|\bno\s+classes\b|\bdays?\s+without\s+classes\b")
@@ -1376,7 +1376,7 @@ class AICopilotAgent:
         if (not when or when.now) and not (_FREE.search(text) or _BUSY.search(text) or _MINE.search(text)):
             inside = [b["name"] for b in rooms.building_named(text)[0]]
             some = [r for r in rooms.all if r["type"] not in LEISURE_SPACE_TYPES | HOME_SPACE_TYPES and (not inside or self.store.buildings.get(r["building_id"], {}).get("name") in inside)]
-            sizes = about_sizes(text, some, named, [b["name"] for b in rooms.buildings if not is_place(b)], inside, lambda found: _some(list(map(self._seats, found))))
+            sizes = about_sizes(text, some, named, {b["name"]: [r for r in some if r["building_id"] == b["building_id"]] for b in rooms.buildings if not is_place(b)}, inside, lambda found: _some(list(map(self._seats, found))))
             if sizes:
                 return Answer(sizes, "rooms_by_size")
         if len(named) == 1 and not when and _ROOM_FACTS.search(text) and re.search(r"\bwhere\s+is\s+it\b|^where\s+is\b", text):  # the facts of a room say where it is as well
@@ -1419,7 +1419,7 @@ class AICopilotAgent:
         if not _FREE.search(text) and not when and _ALL_ROOMS.search(text):
             found = self._search(a, rooms, only_free=False)[0]
             return replace(found, tool="rooms_of_building") if houses and text.startswith("what") else found
-        if re.search(r"\b(?:which|what)\s+(?:room|hall|lab|classroom)\b.*\b(?:class|lecture|lesson|seminar)\b", text) and (taught := self._where_is_class(a, text)):
+        if re.search(r"\b(?:which|what)\s+(?:room|hall|lab|classroom)\b.*\b(?:class|lecture|lesson|seminar)\b|\b(?:which|what)\s+(?:room|hall|lab|classroom)\s+(?:is|will|are)\s+(?!free|empty|available)[\w\s]{4,40}\s(?:in|be|held)\b", text) and (taught := self._where_is_class(a, text)):
             return taught
         if _FREE.search(text) or _SEARCH.search(text) or (self._people(a) and (houses or re.search(r"\b(?:rooms?|halls?|spaces?|classrooms?|somewhere|venues?)\b", text) or when and re.search(r"\b(?:have|got|is\s+there|find)\b.*\b(?:anything|something)\b", text))):
             found = self._search(a, rooms)[0]
@@ -1515,7 +1515,7 @@ class AICopilotAgent:
     def _where_is_class(self, a: Asked, text: str) -> Optional[Answer]:
         """'Where is Chemistry tomorrow at 10?': the classes with this name, at that time or in the next 7 days."""
         asks_room = re.search(r"\b(?:where|(?:which|what)\s+(?:room|hall|lab|classroom))\b", text)
-        asks_time = re.search(r"\b(?:when|what\s+time)\b", text) and re.search(r"\b(?:class|lecture|lesson|seminar|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", text)
+        asks_time = re.search(r"\bhow\s+long\s+(?:does|is|will)\b.*\b(?:go(?:ing)?\s+on|last|run|be)\b", text) or re.search(r"\b(?:when|what\s+time)\b", text) and re.search(r"\b(?:class|lecture|lesson|seminar|today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", text)
         if not asks_room and not asks_time or re.search(r"\b(?:exams?|tests?|deadline|register|sign\s+up|apply|results?)\b", text):
             return None
         when, rest = reading.read_time(text, a.now)
