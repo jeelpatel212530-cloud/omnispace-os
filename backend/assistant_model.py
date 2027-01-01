@@ -166,7 +166,7 @@ _ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|h
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
 WORKED_OUT = "This was worked out from the documents and is right: {sums} Your answer has another result. Say your answer once more with this result, in one or two whole sentences."
-TO_THE_END = "Does the question need these numbers put together? Then work it out to the end, show the sum with its numbers, and say the result. If not, say your answer once more."
+TO_THE_END = "You named the parts. The person wants to know what it comes to for them: put together what counts in their case, show the calculation like 40 + 15 = 55, and end with the one result. Only if the question does not need that, say your answer once more."
 TOGETHER = "You named several prices. Say the sum of those that this person has to pay for what they asked, with the calculation, like: 40 + 15 = 55 rupees. Leave out prices that they did not ask about."
 _THOUSANDS = re.compile(r"(?<=\b\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))|(?<=\b\d\d\d) (?=\d{3}\s?(?:roupies?|rupias?|rupien|rupees?|₹|euros?|€))", re.I)  # "1 900 roupies" is one number
 
@@ -866,7 +866,7 @@ def _only_lists(answer: str, question: str) -> bool:
             money.discard(a)
     share = bool(re.search(r"\b\d{1,2}\s*(?:percent|%)\s+(?:more|less|off|extra|cheaper)\b", answer, re.I))
     if re.search(r"\bcosts?\b|\bpay\b|\bhow\s+much\b|\bprice\b|\bearn\w*|\bget\b[^?]*\bfor\b|\bleft\b|\bowe\b", question, re.I):
-        return 2 <= len(money) <= 4 and bool(re.search(r"\b(?:and|with|for|after)\b", question, re.I)) and not any(sum(some) in money for size in (2, 3) for some in combinations(sorted(money), size)) or len(money) == 1 and share
+        return 2 <= len(money) <= 4 and bool(re.search(r"\b(?:and|with|for|after)\b", question, re.I) or re.search(r"\b(?:back|off|extra|additional(?:ly)?|plus|on\s+top|in\s+addition|deducted)\b", answer, re.I)) and not any(sum(some) in money for size in (2, 3) for some in combinations(sorted(money), size)) or len(money) == 1 and share
     return bool(re.search(r"\b(?:over|ends?|finish\w*|until\s+when|until\s+what\s+time|how\s+long|begins?|starts?)\b", question, re.I)) and len(re.findall(r"\b\d{1,3}[\s-]minute", answer)) >= 1 and len(set(re.findall(r"\b\d{1,2}:\d\d\b", answer))) < 2
 
 

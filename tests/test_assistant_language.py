@@ -219,6 +219,7 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("What do I pay as a student for two hours on the ice rink with rented skates?")["response"], whole)
         lists, asks = "You pay 50 rupees an hour, which is 100 rupees for two hours. Skates cost another 25 rupees.", "What do I pay for two hours with rented skates?"
         self.assertTrue(_only_lists(lists, asks))
+        self.assertTrue(_only_lists("The course costs 3,600 rupees. If you bring a friend, you get 300 rupees back.", "I bring a friend to the course. What do I pay?"))
         for said, question in ((lists, "What does an hour cost?"), ("Two hours are 100 rupees and the skates 25, 125 rupees in total.", asks), ("You pay 100 rupees for two hours with skates.", asks)):
             self.assertFalse(_only_lists(said, question), said)
         left = "Helpers earn 80 rupees an hour, so 5 hours are 400 rupees. Without the 30 rupees for lunch, 370 rupees remain."

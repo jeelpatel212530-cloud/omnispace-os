@@ -43,6 +43,12 @@ class TestWhatIsLeft(unittest.TestCase):
         for question, said in (("Until what time can I get skates?", ["30 minutes before 20:15 is 19:45."]), ("Until when is the hall open?", []), ("When do the lights go off?", [])):
             self.assertEqual(what_is_left(question, 2027, [hall]), said, question)
 
+    def test_some_days_before_or_after_a_weekday(self) -> None:
+        shop = "Copy shop. Large orders are announced three days ahead. Binding takes 2 days."
+        for question, said in (("We want to place a large order for Friday. By which day do we announce it?", ["3 days before Friday is Tuesday."]), ("I bring my thesis for binding on Saturday. When is it ready?", ["2 days after Saturday is Monday."]),
+                               ("Is the copy shop open on Friday?", []), ("When is the copy shop open on Friday?", [])):
+            self.assertEqual(what_is_left(question, 2027, [shop]), said, question)
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)

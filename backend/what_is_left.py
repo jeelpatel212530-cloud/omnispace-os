@@ -204,5 +204,27 @@ def before_closing(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+_WEEK = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def on_which_weekday(question: str, passages: Sequence[str]) -> List[str]:
+    """ "We want to come on Thursday. By which day do we order?", when groups order two days ahead; "I bring it on Tuesday. When is it ready?", when it takes 2 days."""
+    named = {d for d in _WEEK if re.search(rf"\b{d}s?\b", question, re.I)}
+    if len(named) != 1 or not re.search(r"\b(?:when|(?:by|until|on)?\s*(?:which|what)\s+day|how\s+early|latest)\b", question, re.I):
+        return []
+    day, asked = named.pop(), {w[:5] for w in re.findall(r"[a-z]{3,}", question.lower())} - {"when", "which", "what", "want", "have"}
+    acts = {"order", "annou", "book", "sign", "reser", "cance", "regis", "send", "sent", "tell", "apply", "pay", "ask", "hand", "deliv", "reque"}
+    ready = re.search(r"\b(?:ready|finished|done|get\s+it\s+back|pick\s+(?:it|them)\s+up|collect|arrive)\b", question, re.I)
+    for passage in passages:
+        lines = _SENTENCES.split(digits(in_digits(passage)))
+        rules = {(int(n), back) for s in lines if ready or asked & acts & {w[:5] for w in re.findall(r"[a-z]{3,}", s.lower())}
+                 for n, back in [*((n, True) for n in re.findall(r"\b(\d)\s+days?\s+(?:ahead|before|in\s+advance|earlier|beforehand)\b", s, re.I) if not ready), *((n, False) for n in re.findall(r"\btakes?\s+(\d)\s+days?\b", s, re.I) if ready and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())})]}
+        if len(rules) == 1:
+            (n, back), = rules
+            then = _WEEK[(_WEEK.index(day) + (-n if back else n)) % 7]
+            return [f"{n} day{'s' if n != 1 else ''} {'before' if back else 'after'} {day.title()} is {then.title()}."]
+    return []
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return on_which_weekday(question, passages) or before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
