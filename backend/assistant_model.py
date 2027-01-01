@@ -673,6 +673,10 @@ def ask_model(
             messages.append({"role": "user", "content": OTHER_LANGUAGE.format(question=question) + (f" Write {NAMES['hinglish']}, like the question." if language_of(question) == "hinglish" else "")})
         return True
 
+    def will_think(text: str) -> bool:
+        """Something has to be worked out, and the model can think before it answers that. Then it need not be asked again first."""
+        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources))
+
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
         if sources and re.fullmatch(r"\W*[A-Z]{1,4}[- ]?\d{1,4}[A-Z]?\W*", text) and not re.search(r"\b(?:where|which|what|room|hall|lab)\b", in_english or question, re.I):  # "B40", to somebody who asked whether photos are allowed
@@ -693,8 +697,7 @@ def ask_model(
         nothing_new = any(last.startswith(line.split("{")[0]) for line in (OTHER_LANGUAGE, NOT_THERE, UNHEARD)) and (set(sources) == set(seen_first) or not near or near[0][0] < CLOSE)
         return nothing_new and bool(_NOTHING.search(first)) and not _NOTHING.search(text) and not _NOTHING_ABROAD.search(text)
 
-    second, seen_first, first, doubted, third, kept = False, sources, "", False, False, ""
-    has_thought = False  # then once more would say the same
+    second, seen_first, first, doubted, third, kept, has_thought = False, sources, "", False, False, "", False
     try:
         for turn in range(ROUNDS + 2):
             message = model.chat(messages, TOOLS if turn < ROUNDS and not second else None, give_up_at, short=True)
@@ -727,7 +730,7 @@ def ask_model(
                 if not_english(question) and near and near[0][0] >= CLOSE and len(weekdays_in(near[0][1])) > 1:
                     done.text = with_right_day(done.text, near[0][1], language_of(question))
                 before_it = dict(sources)
-                if second or not done.text or not done.tools or not once_more(done.text):
+                if second or not done.text or not done.tools or will_think(done.text) and not _NOTHING.search(done.text) and not _other_language(question, done.text) or not once_more(done.text):
                     break
                 second, seen_first, first = True, before_it, done.text
                 doubted = any(str(m["content"]).startswith((NOT_THERE.split("{")[0], UNHEARD.split("{")[0])) for m in messages[-2:] if m["role"] == "user")
@@ -747,8 +750,7 @@ def ask_model(
             done.text = kept
         else:
             sources = seen_first  # what it said before stays, and it had not seen the documents then
-    if getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and not (
-            _NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)) and is_worth_it(f"{in_english or question}", done.text, sources):
+    if will_think(done.text) and not (_NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)):
         try:
             thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", sources, name, now), None, give_up_at, think=True)
         except LocalModelError:
