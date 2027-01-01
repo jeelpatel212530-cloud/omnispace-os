@@ -10,6 +10,11 @@ KIOSK = "Kiosk job. Helpers earn 80 rupees an hour and work at most 15 hours a w
 
 
 class TestWhatIsLeft(unittest.TestCase):
+    def test_two_dates_in_one_sentence(self) -> None:
+        work = ["Internship. The contract is brought to the office at least three weeks before the start, and the report of 15 to 20 pages is due 30 days after the last day."]
+        self.assertEqual(what_is_left("My internship starts on 31 May. By when does the contract have to be in the office?", 2027, work), ["3 weeks before 31 May is 10 May."])
+        self.assertEqual(what_is_left("My last day is 2 August. When is the report due?", 2027, work), ["30 days after 2 August is 1 September."])
+
     def test_what_a_question_needs(self) -> None:
         for question, said in (
             ("I've got 31 points for the badge, how many do I still need?", "40 - 31 = 9 points are missing."),

@@ -146,8 +146,35 @@ def _minutes_of(clock: str) -> int:
     return int(hours) * 60 + int(minutes)
 
 
+def fits_before_closing(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I want the studio for two hours on Friday from 17:00. Does that work?", when it is open until 18:15."""
+    asks = half_hours(in_digits(question))
+    long = re.search(r"\bfor\s+(\d{1,2})\s+(hours?|minutes?)\b", asks, re.I)
+    asked = [c for c in clocks(asks) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", asks)]
+    if not long or len(asked) != 1 or not re.search(r"\b(?:work|possible|ok|okay|all\s+right|fine|can|could|may|enough)\b", question, re.I) or re.search(r"\b(?:costs?|pay|price|how\s+much)\b", question, re.I):
+        return []
+    begins, span = _minutes(asked[0]), int(long[1]) * (60 if long[2].lower().startswith("h") else 1)
+    stems = _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I))
+    theirs = [text for text in passages if _HOURS.search(text) and stems & _stems(re.split(r"[.\n]", text)[0])]
+    if len(theirs) != 1:
+        return []
+    days, hours = _on_days(question), [(found, _on_days(part)) for s in _SENTENCES.split(theirs[0]) for part in re.split(r"[,;]\s*(?:and\s+)?(?=on\b)|\s+and\s+(?=on\b)", s) for found in _HOURS.findall(part)]
+    hours = [(h, on) for h, on in hours if not on or not days or days <= on]
+    if len(hours) != 1:
+        return []
+    opens, closes = int(hours[0][0][0]) * 60 + int(hours[0][0][1]), int(hours[0][0][2]) * 60 + int(hours[0][0][3])
+    if closes <= opens or not opens <= begins < closes:
+        return []
+    ends = begins + span
+    said = f"{begins // 60:02d}:{begins % 60:02d} and {long[1]} {long[2].lower()} are {ends // 60:02d}:{ends % 60:02d}, and it closes at {closes // 60:02d}:{closes % 60:02d}"
+    return [said + (", so that is too late." if ends > closes else ", so that is still in time.")]
+
+
 def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     """ "Is the library open on Saturday at 2 pm?", when it is open on weekdays until 19:15 and on Saturdays from 9:30 to 13:45."""
+    passages = [re.sub(r"\b((?:mon|tues|wednes|thurs|fri|satur|sun)days?),?\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)", r"\1 from \2 to \3", text, flags=re.I) for text in passages]  # "from Tuesday to Friday, 10:30 to 18:15"
+    if fits := fits_before_closing(question, passages):
+        return fits
     asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", question)], _on_days(question)
     if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(re.split(r"(?<=[.!])\s+", question.strip())[-1]) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []

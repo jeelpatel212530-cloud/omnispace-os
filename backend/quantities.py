@@ -128,6 +128,8 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
     side = _BEFORE_IT if _SINCE.search(words) else _SINCE_IT if _UNTIL.search(words) else None
     sources = sorted(sources, key=lambda s: bool(side and side.search(digits(s))))
+    if re.search(r"\b\d+\s+(?:minutes?|hours?)\s+(?:too\s+)?late\b", words, re.I):  # not how long a booking is, but how late one may be
+        sources = sorted(sources, key=lambda s: not re.search(r"\blate\b", s, re.I))
     for n, unit in quantities(words):  # "three weeks ago" too
         if unit not in _COMPARED:
             continue
@@ -575,6 +577,13 @@ def next_ones(question: str, now: str, sources: Sequence[str]) -> List[str]:
     day = date(int(today[3]), list(_MONTHS).index(today[2].lower()) + 1, int(today[1]))
     for sentence in sources:
         if rule := _NTH.search(sentence):
+            named = re.search(rf"\b(?:in|of|during)\s+({'|'.join(_MONTHS)})\b(?!\s+\d)|\b(next\s+month)\b", question, re.I)
+            if named:  # "When are the pianos tuned in February?"
+                month = day.month % 12 + 1 if named[2] else _MONTHS[named[1].lower()]
+                year, n = day.year + (month < day.month), _WHICH[rule[1].lower()]
+                days = [d for d in range(1, monthrange(year, month)[1] + 1) if date(year, month, d).weekday() == _WEEK.index(rule[2].lower())]
+                then = date(year, month, days[n - 1 if n > 0 else -1])
+                return [f"The {rule[1].lower()} {rule[2].title()} of {then:%B} is {then:%A}, {then.day} {then:%B %Y}."]
             for ahead in range(3):
                 year, month = day.year + (day.month - 1 + ahead) // 12, (day.month - 1 + ahead) % 12 + 1
                 days = [d for d in range(1, monthrange(year, month)[1] + 1) if date(year, month, d).weekday() == _WEEK.index(rule[2].lower())]

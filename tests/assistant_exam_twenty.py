@@ -131,7 +131,7 @@ CASES = [
     Case(WISH, "S04 tomorrow, 16:30, an hour and a half, for the model railway", (), (DONE,), who="teacher", proposes=("book", "S04", 1, "16:30", "18:00")),
     Case(WISH, "I'd like to hold a talk in S40 tomorrow between 11 and 12:30", (), (DONE,), who="teacher", proposes=("book", "S40", 1, "11:00", "12:30")),
     Case(WISH, "The radiator in D11 is stone cold", (), (DONE,), proposes=("fault", "D11", "radiator|heat|cold")),
-    Case(WISH, "Two of the sockets in S17 give sparks", (), (DONE,), proposes=("fault", "S17", "socket|spark")),
+    Case(WISH, "Two of the chairs in S17 have lost their backs", (), (DONE,), proposes=("fault", "S17", "chair|back")),
     Case(WISH, "It smells burnt around the projector in S40", (), (DONE,), proposes=("fault", "S40", "burn|smell|projector")),
     Case(WISH, "D02 ki khidki ka kaanch toot gaya", (), (DONE,), language="", proposes=("fault", "D02", "window|glass")),
     Case(WISH, "S04 કાલે બપોરે 2 થી 4 જોઈએ છે", (), (DONE,), language="", who="teacher", proposes=("book", "S04", 1, "14:00", "16:00")),

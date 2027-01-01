@@ -7,7 +7,7 @@ import unittest
 from backend.over_time import by_time, for_a_longer_time
 from backend.price_list import from_the_list
 from backend.put_together import in_the_time_before, put_together, right_end, within_the_hours
-from backend.quantities import dates_compared, how_long, saved, worked_out
+from backend.quantities import compared, dates_compared, how_long, next_ones, saved, worked_out
 from backend.what_is_left import what_is_left
 
 CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
@@ -147,6 +147,11 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertEqual(dates_compared("I want to hand in my report on 21 April. Is that all right?", stars), ["21 April is after 16 April, so that is too late."])
         oar = ["Rooms. A bed in a shared room costs 3,100 rupees a month, a room of one's own 5,400 rupees. The deposit is two months' rent."]
         self.assertTrue(by_time("What does a room of my own cost for four months with the deposit?", oar, lambda q: [])[0].endswith("that is 32400 rupees."))
+        studio = ["Recording studio. The studio is open from Tuesday to Friday, 10:30 to 18:15. Bookings are made at least 4 days ahead."]
+        self.assertEqual(within_the_hours("I want the studio for two hours on Friday from 17:00. Does that work?", studio), ["17:00 and 2 hours are 19:00, and it closes at 18:15, so that is too late."])
+        self.assertTrue(within_the_hours("I want the studio for two hours on Friday from 14:00. Does that work?", studio)[0].endswith("still in time."))
+        self.assertEqual(next_ones("When are the pianos tuned in February?", "Friday, 1 January 2027, 14:00", ["All pianos are tuned on the first Monday of each month."]), ["The first Monday of February is Monday, 1 February 2027."])
+        self.assertIn("more than 15 minutes", compared("I come 20 minutes late to my cabin. Is it still mine?", ["One booking is for 90 minutes.", "If you are more than 15 minutes late, the cabin is given to somebody else."])[0])
         self.assertEqual(how_long("How many minutes is the club together on a Tuesday?", ["The club meets every Tuesday at 18:15 in S04 and works until 20:45.", "The railway runs for visitors from 11:00 to 15:00."]), ["From 18:15 to 20:45 is 2 hours and 30 minutes, 150 minutes."])
         self.assertEqual(how_long("How long is the library open on a Friday?", [library]), [])
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))

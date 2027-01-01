@@ -116,8 +116,12 @@ def from_my_date(question: str, year: int, passages: Sequence[str]) -> List[str]
     def stems(text: str) -> set[str]:
         return {w.removesuffix("s")[:5] for w in re.findall(r"[a-z]{4,}", text.lower())} - {w.removesuffix("s")[:5] for w in _NO_WORD} - {m[:5] for m in _MONTHS}
 
+    def parted(s: str) -> List[str]:  # "the contract three weeks before the start, and the report 30 days after the last day"
+        parts = re.split(r",\s+and\s+(?=the\b|an?\b)", s, flags=re.I)
+        return parts if len(parts) > 1 and all(len(re.findall(rf"\b{_LENGTH}\s+(?:before|ahead|earlier|after|later|from)\b", p, re.I)) == 1 for p in parts) else [s]
+
     found = []
-    for title, s in ((re.split(r"[.\n]", passage.strip())[0], s) for passage in passages for s in _each_sentence([passage])):
+    for title, s in ((re.split(r"[.\n]", passage.strip())[0], part) for passage in passages for s in _each_sentence([passage]) for part in parted(s)):
         spans = re.findall(rf"\b{_LENGTH}\b(?:\s+(before|ahead|earlier|after|later|from))?", s, re.I)
         if len(spans) != 1 or re.search(rf"\b{_DATE}\b", s, re.I):
             continue
