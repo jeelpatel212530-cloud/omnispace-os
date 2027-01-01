@@ -4,6 +4,17 @@
   "tags": ["science", "step-free", "open late"],
   "rooms": {"@corridor1": {"lower": "#2e5e7e"}, "@corridor3": {"lower": "#c98a3a"}, "@canteen": {"wall": "#f3e3c8"}},
   "outside": {},
+  "looks": [
+    {"what": "facade", "where": "floor:1", "set": {"surface": "stone"}},
+    {"what": "floor", "where": "room:@lobby", "set": {"surface": "marble"}},
+    {"what": "lamp", "where": "room:@lobby", "set": {"as": "pendant", "color": "#ffe2b8"}},
+    {"what": "wall", "where": "room:@library", "set": {"surface": "panels"}},
+    {"what": "ceiling", "where": "room:@library", "set": {"color": "#22384f"}},
+    {"what": "lamp", "where": "room:@library", "set": {"as": "round", "color": "#ffdca8", "bright": 1.15}},
+    {"what": "window", "where": "room:@library", "set": {"low": 0.45, "high": 2.2}},
+    {"what": "thing:canteen_table", "where": "building", "set": {"color": "#2f7d78"}},
+    {"what": "path", "where": "building", "set": {"surface": "stone"}}
+  ],
   "items": [
     {"id": "front", "kind": "logo", "spot": "entrance", "wide": 3.4},
     {"id": "hall", "kind": "screen", "shows": "video", "part": "@lobby", "side": "E", "at": 6, "high": 1.75, "wide": 2.1, "name": "Welcome", "file": "welcome", "poster": "first", "auto": true},

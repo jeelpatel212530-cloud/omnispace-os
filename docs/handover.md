@@ -3,6 +3,16 @@
 Written on 26 December 2026 and kept up to date by each Claude session. For the next one.
 State and order of work are in `progress.md`; this is only what one cannot see from the code.
 
+## 31 December 2026: every part of the 3D can be changed, and it is sharper and smoother, on the branch `claude/3d-every-detail`
+
+Jeel: "cook a better modal or modify it, if possible let admins select and dictate every single sand particle in it", meaning the 3D building; and after a look, that it gets pixelated while one moves, that the animation should be better, and that the 3D may use the devices of the people and the institution.
+Not in `main`: that waits for Jeel's own yes. What it does: [building_design.md](building_design.md), "Every single part" and "How it gets fast enough". Worth knowing:
+- Every part has an address, like `p6.window.N0` or `p6.thing:desk_for_two.4` (`piece` in `building_3d.js`, `tag` in `building_looks.js`). They hang on the plan: another plan, other addresses. `tests/building_looks_check.cjs` changes thousands of them by chance.
+- It was pixelated because one slow moment made the picture coarse for good (`lower` never went up again), because surfaces had 256 points for up to three metres, and because pieces of a wall only touched each other, so that points of what is behind them flickered (`LAP`).
+- The levels have other numbers than before: 0 is new, the old 0 to 3 are 1 to 4.
+- `backend/part_words.py` is new and small; `interior_words.py` calls it in one place.
+- Not done yet: adding trees, benches and lamps outside; choosing several parts at once by hand.
+
 ## 30 December 2026: walking, using and customising the 3D, on `main` since 31 December
 
 Jeel asked for a 3D view in which one moves through the floors and uses amenities, and in which an institution, or the assistant in its place, sets logos, videos and how the interaction works; then for own names and tags of buildings; and to play with it on a phone.

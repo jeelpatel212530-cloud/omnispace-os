@@ -116,6 +116,11 @@ equipment of a room, which booking looks at.
 
 Everything that can be done in 3D is also there without it: rooms, booking, ways and fault reports in the ordinary pages, and the texts and pictures of an institution as a list under *What is here*.
 
+**Every single part.** Whoever may change how buildings look can press any part they see, inside or outside: a wall, a window, a door, a lamp, a desk, a book shelf, a tree, the lawn, the sky. A page opens on which its size, place, material, colour and kind can be set, by hand with sliders that also
+have − and +, or as an exact number. What is chosen counts for that one part, for all of its kind in the room, on the floor, on that side of the building, or in the whole building; the smallest wins. A part can be taken away and brought back, and be as it was at first again. *Every part* lists them all, so nothing needs the
+picture or a mouse. The same in words: "make the desks in 204 dark wood and a little wider". It is a draft until somebody saves it. Rooms, walls, stairs and the size of doors come from the plan and stay as they are there; these pages change only what they look like.
+What was chosen is a list, `looks`, of `{what, where, set}` in the JSON of the building. `interior_looks.py` holds the table of what every kind of part can have, with the smallest and largest numbers, and checks each value; the page builds itself from the same table.
+
 ## What is real, and how it is drawn
 
 **What is real and what is made up.** Rooms, corridors, doors, stairs, lifts, sizes and the height of a floor are from the plan. The plan knows no windows, no furniture and no materials, so all of these are made up by fixed rules, and
@@ -127,18 +132,21 @@ doors (number and name from the plan) and the name of the building over its entr
 graphics chip that can do it, when the files do not come, when the chip gives up, or when one picture takes longer than about a fifth of a second even in the fastest setting. The flat plan is SVG as before: every room is an element
 that the keyboard and a screen reader reach, and everything that can be done in 3D can be done there.
 
-**What the two best levels add.** In the room where one stands: light from its lamps and windows, darker corners, soft shadows under and between things, sun through the windows, what shines reflects a lit room, and furniture within some metres
+**What the three best levels add.** In the room where one stands: light from its lamps and windows, darker corners, soft shadows under and between things, sun through the windows, what shines reflects a lit room, and furniture within some metres
 is finely made (bent tubes, single books, keys, cups). Outside: windows with a room behind the glass, trees with leaves, beds, clouds, hills. The light is worked out once for a floor and kept in the colours of its walls and things, so it costs
-nothing for each picture. Levels three and four leave all of it out, so a weak device draws what it drew before.
+nothing for each picture. The two fastest levels leave all of it out, so a weak device draws what it drew before. On the best level the furniture of an open floor, seen from above, is finely made too, unless there is too much of it.
 
-**How it gets fast enough.** It is drawn only while something moves. It begins with fine detail and goes down by itself (sharpness, shadows, simpler furniture) when a picture takes more than 45 ms: four steps, `LEVELS` in `building_3d.js`.
+**How it gets fast enough.** It is drawn only while something moves. Everything is worked out by the device of whoever looks at it; the server only sends the files once.
+While somebody moves, the picture has as many points as the device draws in time (`building_sharp.js`): never fewer than about two thirds of those of the screen, and never coarser than the page. Pictures that took long because something was being built do not count, and what was
+given up comes back when there is time again. As soon as nobody moves, the picture is drawn once more with all points, and with more than the screen has where the device can, so that edges are smooth. Only when even few points take too long does the building itself become simpler: five steps, `LEVELS` in `building_3d.js`.
+The view, the doors and whoever walks start and stop softly (`spring`, `ease`, `glide`), the same with many pictures in a second as with few. Whoever has asked their device for little movement gets none of it.
 From outside no furniture is drawn, and of an open floor only that one. Numbers are in [TEST_REPORT.md](TEST_REPORT.md).
 
 **Three.js** (MIT License) is in `frontend/vendor/`, one file with only the parts that are used, 552 kB, 137 kB compressed. It comes from the own server, not from the internet, and is loaded only when somebody opens 3D; there is still no build
-step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, brick, terrazzo, lawn) are calculated in `building_3d.js`, and the furniture is made of simple bodies in `building_furniture.js` and `building_fine.js`; posters, boards and leaves are drawn on a canvas in `building_pictures.js`: no picture, model or texture of anybody else is in it.
+step. For a newer version: `scripts/make_three.sh`. Pictures of surfaces (wood, brick, terrazzo, lawn) are calculated in `building_surfaces.js`: a small one at once, and on a good device a finer one, a little at a time while nobody moves, and the furniture is made of simple bodies in `building_furniture.js` and `building_fine.js`; posters, boards and leaves are drawn on a canvas in `building_pictures.js`: no picture, model or texture of anybody else is in it.
 
 Code: `backend/plan_words.py` (reading), `backend/plan_geometry.py` (drawing and checks), `backend/building_plans.py` (versions,
 publishing), `frontend/building_plans.js`, `frontend/plan_view.js` (the simple view, and which one is shown), `frontend/building_shapes.js` (walls, windows and steps from a plan),
-`building_furniture.js` (what stands where), `building_fine.js` (the same things finely made, what hangs on walls, plants), `building_light.js` (light and soft shadows, only numbers), `building_pictures.js`, `building_3d.js` (drawing). Walking and using: `building_walk.js` (where one can walk, ways), `building_live.js` (what can be used, where something of an institution goes), `building_inside.js` (the person), `building_own.js` (draws what an institution has put there),
-`building_rules.js` (when and then), `building_play.js` (what lies over the picture), `building_editor.js`. On the server: `interiors.py`, `interior_words.py`, `own_files.py`, `own_tags.py`, `routers/interiors.py`.
+`building_furniture.js` (what stands where), `building_fine.js` (the same things finely made, what hangs on walls, plants), `building_light.js` (light and soft shadows, only numbers), `building_pictures.js`, `building_surfaces.js`, `building_sharp.js` (how sharp and how smooth), `building_looks.js` (what single parts look like), `building_3d.js` (drawing). Walking and using: `building_walk.js` (where one can walk, ways), `building_live.js` (what can be used, where something of an institution goes), `building_inside.js` (the person), `building_own.js` (draws what an institution has put there),
+`building_rules.js` (when and then), `building_play.js` (what lies over the picture), `building_editor.js`, `building_parts.js` (its pages for single parts). On the server: `interiors.py`, `interior_looks.py`, `interior_words.py`, `part_words.py`, `own_files.py`, `own_tags.py`, `routers/interiors.py`.
 `scripts/make_3d_tryout.py` makes one file with three invented buildings that opens with a double click, to try the view on a device. Tests: `tests/test_building_plans.py`, `tests/test_building_3d.py`, `tests/test_interiors.py`, `tests/test_interior_words.py`, `tests/e2e/test_detailed_3d.py`.

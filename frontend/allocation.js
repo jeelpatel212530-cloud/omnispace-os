@@ -16,9 +16,10 @@
   const days = (p) => (p.first_day === p.last_day ? dayName(p.first_day, true) : `${dayName(p.first_day, true)} to ${dayName(p.last_day, true)}`);
   const buildings = () => state.data.buildings || [];
 
+  const newest = inOrder(() => api(address()));
   async function draw() {
     if (edited) return; // the data changed somewhere else, but somebody is typing here
-    shown = await api(address());
+    shown = await newest() || shown;
     if (open !== "new" && !current()) open = "";
     show();
   }
@@ -42,7 +43,10 @@
       ${bad.some((t) => t.exam) ? '<p class="muted">Exams get another room under Exams.</p>' : ""}` : '<p class="muted">Every class of the next 30 days has a room that is open, large enough and its own.</p>');
   }
   actions.openAlloc = ({ id }) => { open = id; edited = false; show(); $("allocTitle").focus({ preventScroll: true }); window.scrollTo(0, 0); };
-  actions.newAlloc = () => actions.openAlloc({ id: "new" });
+  actions.newAlloc = async () => {
+    if (shown === NOTHING) shown = await newest() || shown; // the wishes in the form come with the list
+    actions.openAlloc({ id: "new" });
+  };
   actions.closeAlloc = async () => {
     if (edited && !await ask("Leave without saving?", "What you have changed in this plan is lost.", "Leave")) return undefined;
     open = "";

@@ -9,6 +9,7 @@ const shapes = load("building_shapes.js", "buildingShapes");
 const furniture = load("building_furniture.js", "buildingFurniture");
 const light = load("building_light.js", "buildingLight");
 const fine = load("building_fine.js", "buildingFine");
+const looks = load("building_looks.js", "buildingLooks");
 const pictures = load("building_pictures.js", "buildingPictures");
 const BOTH = ["leaves", "foliage"]; // seen from both sides
 const mistakes = [];

@@ -7,10 +7,21 @@ const buildingFurniture = (() => {
   // ---- solids: corners, normals, colours --------------------------------------------------
   const linear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
   const known = new Map();
+  let swaps = null; // colours that an institution has chosen for the thing that is being made: Map of numbers
+  let noted = null; // which colours it has, for whoever wants to choose
   /** 0xrrggbb as the three numbers a graphics card calculates with. */
-  function rgb(hex) {
+  function rgb(was) {
+    noted?.add(was);
+    const hex = swaps?.get(was) ?? was;
     if (!known.has(hex)) known.set(hex, [16, 8, 0].map((n) => linear(((hex >> n) & 255) / 255)));
     return known.get(hex);
+  }
+  /** Makes something with other colours: {"c49a6c": "#2563eb"}. `note`: a Set that gets the colours it would have by itself. */
+  function painted(colors, make, note = null) {
+    const before = [swaps, noted];
+    swaps = colors ? new Map(Object.entries(colors).map(([from, to]) => [parseInt(from, 16), parseInt(to.slice(1), 16)])) : null;
+    noted = note;
+    try { return make(); } finally { [swaps, noted] = before; }
   }
   class Solids {
     constructor() { this.points = []; this.normals = []; this.colors = []; this.uv = []; this.order = []; this.skins = []; }
@@ -422,8 +433,9 @@ const buildingFurniture = (() => {
     }
   }
   const made = new Map();
-  /** The solids of a thing, made once. */
-  function thing(name, plain = false) {
+  /** The solids of a thing, made once. With other colours it is made for whoever asks. */
+  function thing(name, plain = false, colors = null) {
+    if (colors) { const s = new Solids(); painted(colors, () => THINGS[name](s, plain)); return s; }
     const key = `${name}${plain ? "-" : ""}`;
     if (!made.has(key)) { const s = new Solids(); THINGS[name](s, plain); made.set(key, s); }
     return made.get(key);
@@ -488,7 +500,7 @@ const buildingFurniture = (() => {
         for (let n = 0; n < many && left > 0; n += 1) if (put(name, start + across * (n + 0.5) + Math.floor(n / block) * gap, v, "front", across / 2 - 0.02, 0.45, holds)) left -= 1;
       }
     }
-    const board = (color, frame_color = STEEL, from = 0.95, to = 2.15, share = 0.5) => { const w = Math.min(4.5, wide * share); box(wide / 2 - w / 2 - 0.05, 0.02, wide / 2 + w / 2 + 0.05, 0.1, from - 0.05, to + 0.05, frame_color); box(wide / 2 - w / 2, 0.02, wide / 2 + w / 2, 0.115, from, to, color); writing.push({ name: color === WHITE ? (part.kind === "lecture_hall" || part.kind === "auditorium" ? "slide" : "marker") : color === 0x1b2027 ? "slide" : "chalk", u0: wide / 2 - w / 2, u1: wide / 2 + w / 2, low: from, high: to }); };
+    const board = (color, frame_color = STEEL, from = 0.95, to = 2.15, share = 0.5) => { const w = Math.min(4.5, wide * share); box(wide / 2 - w / 2 - 0.05, 0.02, wide / 2 + w / 2 + 0.05, 0.1, from - 0.05, to + 0.05, frame_color); box(wide / 2 - w / 2, 0.02, wide / 2 + w / 2, 0.115, from, to, color); for (const b of boxes.slice(-2)) b.push("board"); writing.push({ name: color === WHITE ? (part.kind === "lecture_hall" || part.kind === "auditorium" ? "slide" : "marker") : color === 0x1b2027 ? "slide" : "chalk", u0: wide / 2 - w / 2, u1: wide / 2 + w / 2, low: from, high: to }); };
     const along = (name, v, to, across, from = 0.3, end = wide - 0.3, halfV = 0.32, most = 99) => { let n = 0; for (let u = from + across / 2; u + across / 2 <= end + 0.01 && n < most; u += across) n += put(name, u, v, to, across / 2 - 0.03, halfV) ? 1 : 0; return n; };
     const table = (u0, v0, u1, v1, color = WALNUT) => { box(u0, v0, u1, v1, 0.7, 0.75, color); for (const u of [u0 + 0.25, u1 - 0.35]) for (const v of [v0 + 0.2, v1 - 0.3]) box(u, v, u + 0.1, v + 0.1, 0, 0.7, DARK); };
     const plants = (...places) => places.forEach(([u, v]) => put("plant", u, v, "front", 0.25, 0.25));
@@ -623,5 +635,5 @@ const buildingFurniture = (() => {
     return { things, boxes: [], seats: 0, writing: [] };
   }
 
-  return { Solids, thing, THINGS, moved, FLOORS, furnish, furnishCorridor, rgb };
+  return { Solids, thing, THINGS, moved, FLOORS, furnish, furnishCorridor, rgb, painted };
 })();
