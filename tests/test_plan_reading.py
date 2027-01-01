@@ -6,6 +6,7 @@ import base64
 import json
 import itertools
 import random
+from typing import Any
 from unittest.mock import patch
 
 import cv2
