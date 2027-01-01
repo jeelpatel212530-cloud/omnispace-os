@@ -12,6 +12,7 @@ backend/plan_reading.py. Where onnxruntime or the memory is missing there are no
 from __future__ import annotations
 
 import functools
+import itertools
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Sequence, Tuple
 
@@ -25,7 +26,7 @@ Box = Tuple[float, float, float, float]  # left, top, right, bottom
 MODELS = Path(__file__).parent / "models"
 NETS = ("words_find", "words_turn", "words_read")
 FIND_SIDE, LEAST_HEIGHT, LONGEST = 736, 60, 4  # pixels: what the first net wants at least, and how narrow a strip may be
-TILE, AROUND = 1024, 192  # pixels that the first net looks at in one go, and how much it sees of what is around them
+TILE, AROUND = 1472, 128  # pixels that the first net looks at in one go at most, and how much of them is only there to see what is around
 HIGH, TURN_WIDE, READ_WIDE = 48, 192, 320  # the size of one word for the other two
 SIDE, OVER = 2000, 250  # pixels of each part that the program looks at in one piece, and how far they overlap
 WHOLE = 2400  # up to this size there is one part: two that are nearly the same cost twice the time
@@ -62,11 +63,10 @@ class _Reader:
         zoom = max(1.0, FIND_SIDE / min(high, wide))
         small = pictures.scaled(paper, max(1, round(wide * zoom / 32)) * 32, max(1, round(high * zoom / 32)) * 32)
         share = np.zeros(small.shape, np.float32)
-        for y in range(0, small.shape[0], TILE):  # one after the other: all at once would take a gigabyte
-            for x in range(0, small.shape[1], TILE):
-                top, left = max(0, y - AROUND), max(0, x - AROUND)
-                said = self._ask(self.find, _for_the_net(small[top:y + TILE + AROUND, left:x + TILE + AROUND])[None])[0, 0]
-                share[y:y + TILE, x:x + TILE] = said[y - top:y - top + TILE, x - left:x - left + TILE]
+        for y0, y1, top, low in _tiles(small.shape[0]):  # one after the other: all at once would take a gigabyte
+            for x0, x1, left, right in _tiles(small.shape[1]):
+                said = self._ask(self.find, _for_the_net(small[top:low, left:right])[None])[0, 0]
+                share[y0:y1, x0:x1] = said[y0 - top:y1 - top, x0 - left:x1 - left]
         by = np.float32([wide / share.shape[1], high / share.shape[0]])
         down = np.float32([0, above if above > 1 else 0])
         found = [np.clip(np.round(c * by) - down, 0, (picture.shape[1] - 1, picture.shape[0] - 1)).astype(np.float32) for c in pictures.word_places(share)]
@@ -92,6 +92,13 @@ class _Reader:
     @staticmethod
     def _ask(net: Any, given: np.ndarray) -> np.ndarray:
         return np.asarray(net.run(None, {net.get_inputs()[0].name: given})[0])
+
+
+def _tiles(size: int) -> List[Tuple[int, int, int, int]]:
+    """As few pieces as possible: where each starts and ends, and the same with what is around it. All are multiples of 32, as the net wants it."""
+    count = 1 if size <= TILE else -(-(size - 2 * AROUND) // (TILE - 2 * AROUND))
+    at = [round(size * n / count / 32) * 32 for n in range(count + 1)]
+    return [(a, b, max(0, a - AROUND), min(size, b + AROUND)) for a, b in itertools.pairwise(at)]
 
 
 def _by_sixes(some: List[Any]) -> Iterator[List[Any]]:
