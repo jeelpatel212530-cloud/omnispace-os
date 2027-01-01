@@ -31,7 +31,7 @@ A server without any internet: do step 2 on another computer and copy the Docker
 
 ## Which model
 
-Choose one that can call tools and that answers without a long thinking step.
+Choose one that can call tools and that answers without a long thinking step, or, like `gemma4:12b`, thinks only where it is asked to (`LOCAL_LLM_THINKING` below).
 
 | Model | Size | What we measured |
 | --- | --- | --- |
@@ -40,7 +40,6 @@ Choose one that can call tools and that answers without a long thinking step.
 | **`qwen3:4b-instruct` on a graphics card** (Tesla T4, 16 GB, 29 December 2026) | 3.9 GB on the card | **Our advice.** 1.6 seconds in the middle, 4.4 at most. 44 of 47 questions right, 8 of 8 wishes for a task read right |
 | `qwen3:14b` on the same card | 10.5 GB on the card | Not better: 3.6 seconds in the middle, 20 at most. 44 of 47 questions right, 4 of 8 wishes for a task |
 | `qwen3:4b` | 2.5 GB | Too slow there: it thinks first, about 50 seconds for each step |
-
 | `gemma4:12b` on two Tesla T4 cards in Kaggle (1 January 2027) | 7.6 GB | The better answers: 593 of 625 new questions right, `qwen3:4b-instruct` 575. With the app's corrections of the same day, 605 (96.8 %). 6 seconds in the middle against 3. For a card with at least 12 GB, better 16; without one it takes minutes |
 
 These are single measurements on one computer, not a promise for yours. A bigger model needs a larger graphics card, and of the bigger ones here only `gemma4:12b` was better.
