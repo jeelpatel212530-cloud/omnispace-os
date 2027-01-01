@@ -13,6 +13,7 @@ from backend.quantities import clocks, digits, half_hours, in_digits, years_on
 
 _MONTHS = "january february march april may june july august september october november december".split()
 _A_TIME = r"(?<![\d:])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])"
+_WEEK_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 _ARRIVES = re.compile(r"\b(?:arriv\w+|reach\w*|get\s+(?:to|there)|be\s+(?:there|at\s+the|in\s+the|back)|(?:am|are|is)\s+(?:i|we|it|he|she|they|the\s+\w+)\s+(?:there|at\s+the|in\s+the|back))\b", re.I)
 _WHEN = re.compile(r"\b(?:when|what\s+time|at\s+what\s+time|how\s+early|by\s+when)\b", re.I)
 
@@ -36,6 +37,14 @@ def _long(number: str, unit: str) -> int:
 def arrival(question: str, sources: Sequence[str]) -> List[str]:
     """ "When am I there if I take the bus at 12:40?", when it takes 25 minutes."""
     at = _minute(question)
+    first = re.search(r"\b(first|earliest|last|latest)\s+(?:bus|train|ferry|shuttle|boat)\b", question, re.I)
+    if not at and first and _WHEN.search(question) and _ARRIVES.search(question):  # "I take the first bus. When do I arrive?", when it leaves at 5:50 and at 7:35
+        for s in sources:
+            leaves = re.search(rf"\b(?:leaves?|departs?|goes|starts?)\b[^.;]*?\bat\s+{_A_TIME}(?:(?:,|\s+and)\s+(?:at\s+)?{_A_TIME})+", s, re.I)
+            if leaves and re.search(r"\btakes?\b", s, re.I) and not any(re.search(rf"\b{day}", question, re.I) and any(re.search(rf"\b{day}", other, re.I) for other in sources) for day in _WEEK_DAYS):
+                times = [60 * int(h) + int(m) for h, m in re.findall(_A_TIME, leaves[0])]
+                at = [min(times) if first[1].lower() in ("first", "earliest") else max(times)]
+                break
     if not at or not _WHEN.search(question) or not _ARRIVES.search(question):
         return []
     there = [s for s in sources if at[0] in {60 * int(h) + int(m) for h, m in re.findall(_A_TIME, s)}]

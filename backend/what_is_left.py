@@ -111,7 +111,7 @@ def from_my_date(question: str, year: int, passages: Sequence[str]) -> List[str]
     """ "My internship starts on 1 June. When must the contract be in?", when it is handed in three weeks before you begin; "I borrowed a book on 4 January. When is it due?", when it is for 21 days."""
     dates = re.findall(rf"\b{_DATE}\b", in_digits(question), re.I)
     asks = re.split(r"(?<=[.!])\s+", question.strip())[-1]
-    if len(dates) != 1 or re.search(r"\bnotice\b", question, re.I) or not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day)|how\s+long|until|till|by)\b", asks, re.I) or not re.search(r"\b(?:when|which|what|how)\b", asks, re.I):
+    if len(dates) != 1 or re.search(r"\bnotice\b|\bwhen\s+(?:was|were|did)\b", question, re.I) or not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day)|how\s+long|until|till|by)\b", asks, re.I) or not re.search(r"\b(?:when|which|what|how)\b", asks, re.I):
         return []
     def stems(text: str) -> set[str]:
         return {w.removesuffix("s")[:5] for w in re.findall(r"[a-z]{4,}", text.lower())} - {w.removesuffix("s")[:5] for w in _NO_WORD} - {m[:5] for m in _MONTHS}

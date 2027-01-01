@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 
 from backend.put_together import in_the_time_before, put_together, right_end, within_the_hours
-from backend.quantities import dates_compared, worked_out
+from backend.quantities import dates_compared, saved, worked_out
 from backend.what_is_left import what_is_left
 
 CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
@@ -119,6 +119,9 @@ class TestTheSameForEach(unittest.TestCase):
             ("I'm a student. What does a sleeping mat cost me for three nights?", store, "45 rupees."),
         ):
             self.assertTrue((worked_out(question, sources) or [""])[0].endswith(total), question)
+        self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))
+        self.assertTrue(saved("Is it cheaper to buy the card if I climb 9 times?", wall)[0].endswith("without the card it is cheaper by 90 rupees."))
+        self.assertEqual(worked_out("What does the tent deposit and two nights cost me as a student?", [*store, "Each loan needs a deposit of 1,000 rupees."])[:1], [])
         self.assertEqual(worked_out("I lost two books that cost 300 and 400 rupees. What do I pay?", ["A lost book is paid at its full price plus 150 rupees."]), [])
         self.assertEqual(worked_out("Two entries and two pairs of shoes at the climbing wall: what do I pay?", wall), [])
         self.assertEqual(worked_out("How much is tea?", ["Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees."]), [])

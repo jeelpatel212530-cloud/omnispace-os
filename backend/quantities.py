@@ -262,6 +262,12 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
     """ "A lesson costs 380 rupees, ten lessons cost 3,500 rupees": what ten at once save, which a small model does not work out."""
     if not _SAVES.search(question):
         return []
+    often = re.search(r"\b(\d{1,3})\s+times\b", in_digits(question), re.I)
+    for sentence in sources if often and re.search(r"\b(?:card|pass|booklet)\b", question, re.I) else ():  # "Is the card cheaper if I climb 11 times?", when it is for 12
+        both = re.search(r"\b(?:an?|one|single)\s+[a-z]+\s+costs?\s+(\d+)\s*rupees[^.;]*?\b(?:card|pass|booklet)\s+(?:for|with|of)\s+(\d{1,3})\s+[a-z]+\s+(?:costs?\s+)?(\d+)\s*rupees", digits(in_digits(sentence)), re.I)
+        if both and int(often[1]) <= int(both[2]):  # type: ignore[index]
+            alone, card = int(often[1]) * int(both[1]), int(both[3])  # type: ignore[index]
+            return [f"{often[1]} times {both[1]} rupees is {alone} rupees, and the card costs {card} rupees: {'the card is cheaper by ' + str(alone - card) + ' rupees' if card < alone else 'without the card it is cheaper by ' + str(card - alone) + ' rupees' if card > alone else 'both are the same'}."]  # type: ignore[index]
     for sentence in sources:  # "520 rupees until 31 January and 700 rupees after that"
         early = re.search(r"(\d+)\s*rupees\s+(?:until|till|before|by|up\s+to)\b[^.;]*?\b(\d+)\s*rupees\s+(?:after|later|from\s+then|afterwards|on\s+the\s+day)", digits(sentence), re.I)
         if early and int(early[1]) < int(early[2]):
@@ -619,6 +625,10 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         price = next((int(m[1]) for s in sources if (m := re.search(r"(\d+)\s*rupees\s+(?:for|per|a|each)\s+(?:(?:each|every|a|the\s+whole)\s+)?(?:team|group|table|room|car|boat|court|hall|flat|class|family)\b", digits(s), re.I))), None)
         if len(heads) == 1 and price:
             return [f"{price} rupees shared by {heads[0]} is {price / heads[0]:g} rupees each."]
+    for s in sources if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+)?student\b", question, re.I) else ():
+        less = re.search(r"\bstudents?\b[^.;]{0,30}\b(?:half|less|free|off)\b(?:\s+for\s+([a-z]{3,}?)s?\b)?", s, re.I)
+        if less and (not less[1] or re.search(rf"\b{less[1]}", question, re.I)):  # one of the prices may be another one for a student
+            return []
     nights = re.search(r"\b(\d{1,2})\s+nights\b", in_digits(question), re.I)
     by_night = re.search(r"\b(?:with|including|and|plus)\s+(?:breakfast|dinner|lunch)\b", question, re.I) and nights and int(nights[1]) > 1 and any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+night\b", s, re.I) for s in sources)
     if not by_night and (several := _of_each(in_digits(question), sources) or _basket(question, sources)):

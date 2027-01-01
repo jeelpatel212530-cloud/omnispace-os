@@ -54,7 +54,7 @@ CASES = [
     Case(FACT, "What do two baskets of firewood cost?", (r"\b80\b",), unit="rupee"),
     Case(FACT, "When is the rescue training after the next one?", (r"23 jan|jan\w* 23",), unit="day"),
     Case(FACT, "I missed one meeting of the rescue training. Do I still get the badge?", (r"\byes\b|five|\b5\b",), (r"^no\b",)),
-    Case(FACT, "Does the rescue training take place when it rains?", (r"\byes\b|rain as well",), (r"^no\b",)),
+    Case(FACT, "Does the rescue training take place when it rains?", (r"\byes\b|rain as well|in the rain|in rain",), (r"^no\b",)),
     Case(FACT, "How long is one meeting of the rescue training?", (r"4[.,]5|four and a half|4 and a half|4 hours 30|4 hours and 30|4½",), unit="hour"),
     Case(FACT, "Do I have to bring my own helmet to the rescue training?", (NO,), (YES,)),
     Case(FACT, "May I take a map from 1932 home?", (NO,), (YES,)),

@@ -1338,6 +1338,14 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["I can look that up."] * 4
         self.assertIn("A101", self.ask("Please get me A101 tomorrow, 15:00 to 16:30, for a tasting with 20 guests", self.teacher)["suggestion"])
 
+    def test_a_hut_is_no_room_of_the_campus(self) -> None:
+        """Asked which hut is large enough, Gemma 4 looked for free rooms with 16 seats, although the huts are in a document."""
+        self.add("Mountain huts. The Cloud Hut has 20 beds, the Juniper Hut has 12 beds.", "Mountain huts.txt")
+        self.answers = [[("find_free_rooms", {"people": "16", "day": "today"})], "The Cloud Hut is large enough: it has 20 beds."]
+        said = self.ask("We are a group of 16. Which hut is large enough?")
+        self.assertIn("Cloud Hut", said["response"])
+        self.assertEqual([s["source"] if isinstance(s, dict) else s for s in said["sources"]][:1], ["Mountain huts.txt"])
+
     def test_the_last_evening_is_worked_out(self) -> None:
         """Gemma 4 took the day on which the next course begins, and was asked about its parts again when it was right about the end."""
         self.add("Evening courses. A course has eight evenings of two and a half hours, always from 18:15. Courses begin on 11 January and 8 March.", "Evening courses.txt")

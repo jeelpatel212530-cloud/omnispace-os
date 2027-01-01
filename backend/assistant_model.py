@@ -395,6 +395,9 @@ def ask_model(
             there = ", ".join(n[:60] for n in names[:25])
             return (first + "\n" if first else "") + "\n\n".join(f"[{p.source}]\n{p.text}" for p in found) or "Nothing was found with these words." + (f" The documents are called: {there}. If one of them could hold it, search once more with its words." if there else "")
         if tool == "find_free_rooms":
+            which = re.search(r"\bwhich\s+(?:of\s+the\s+)?([a-z]{3,}?)s?\b", in_english or question, re.I)  # "Which hut is large enough for 16?", when the huts are in a document
+            if which and not _A_PLACE_TO_BOOK.match(which[1]) and not said.get("building") and any(re.search(rf"\b{re.escape(which[1])}s?\b", p.text, re.I) for p in documents(in_english or question)):
+                return use("search_documents", {"query": question})
             people, building = re.search(r"\d+", said.get("people", "")), said.get("building", "")
             asked = f"Which rooms are free {said.get('day', 'today')} {said.get('start', '')}{' to ' + said['end'] if said.get('end') else ''}"
             asked += f" for {people.group()} people" if people else ""
@@ -869,6 +872,7 @@ def _has_an_exception(limit: str, sentences: Sequence[str]) -> bool:
     return any(re.search(rf"(?<!\d){t.lstrip('0') or '0'}(?!\d)|{t}", s) and re.search(r"\bkeys?\b|\bexcept\b|\bunless\b|\bbut\b|\bbell\b", s, re.I) for t in times[1:] for s in sentences)
 
 
+_A_PLACE_TO_BOOK = re.compile(r"(?:room|hall|lab|laborator|class|place|space|auditori|studio|workshop|court|librar|theat|building|floor|day|time|hour|week|one|is|are|can|has|have|do|does|would|could|will)", re.I)
 _A_MONTH = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
 _A_MOMENT = re.compile(rf"\b(\d{{1,2}})(?::(\d\d))?\s*([ap])\.?m\b|\b(\d{{1,2}}):(\d\d)|\b(\d{{1,2}})(?:st|nd|rd|th)?\.?\s+(?:of\s+)?{_A_MONTH}\b|\b{_A_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!:)", re.I)
 

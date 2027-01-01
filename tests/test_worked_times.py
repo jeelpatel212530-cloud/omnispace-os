@@ -14,6 +14,11 @@ class TestWorkedTimes(unittest.TestCase):
         for question, end in (("My avalanche certificate is from January 2025. Is it still valid in March 2027?", "not valid then."), ("My avalanche certificate is from January 2026. Is it still valid in March 2027?", "still valid.")):
             self.assertTrue(still_valid(question, "Friday, 1 January 2027, 10:00", course)[0].endswith(end), question)
 
+    def test_the_first_bus_arrives(self) -> None:
+        bus = ["The bus leaves Ridge House at 5:50 and at 7:35 and takes 55 minutes.", "On Sundays only the later morning bus runs."]
+        self.assertEqual(arrival("I take the first bus to the trailhead on a Tuesday. When do I arrive?", bus), ["05:50 and 55 minutes are 06:45."])
+        self.assertEqual(arrival("I take the first bus to the trailhead on a Sunday. When do I arrive?", bus), [])
+
     def test_up_to_the_hut_and_back_down(self) -> None:
         hut = ["Mountain huts. The walk to the Cloud Hut takes four hours, back down two and a half. A bed costs 150 rupees."]
         self.assertIn("6 hours and 30 minutes", up_and_down("How long is the walk up to the Cloud Hut and back down?", hut)[0])
