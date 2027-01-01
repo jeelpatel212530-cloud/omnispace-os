@@ -268,6 +268,13 @@ class TestDrawings(DrawingCase):
         self.assertEqual(len(found), 4)
         self.assertIn(hall, found)
         self.assertIn([(354.0, 104.0, 292.0, 192.0)], found)
+        # A corridor is as narrow as a crumb, but no crumb: on a dark photo nothing was seen between it, the lifts and the rooms.
+        picture[:] = 220
+        picture[43:49, 47:653] = picture[297:303, 47:653] = picture[43:303, 47:53] = picture[43:303, 647:653] = 40
+        for x in (200, 350, 500):
+            picture[130:300, x - 3:x + 3] = 40
+        floor = [[(54.0, 104.0, 592.0, 20.0)], *([(54.0 + 150 * k, 128.0, 142.0, 168.0)] for k in range(4)), [(54.0, 50.0, 20.0, 50.0)], [(626.0, 50.0, 20.0, 50.0)]]
+        self.assertEqual(_without_crumbs(floor, picture, 6, 900), floor)
 
     def test_a_row_of_rooms_is_no_furniture(self) -> None:
         from backend.plan_sight import _furniture

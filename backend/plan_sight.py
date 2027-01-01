@@ -1109,7 +1109,7 @@ def _without_crumbs(rooms: List[List[Box]], picture: Grey, wall: float, side: in
     single, own = {}, {}  # each box, and the room that it is a part of
     for room, (k, b) in zip([n for n, r in enumerate(rooms) for _ in r], enumerate(b for r in rooms for b in r), strict=True):
         single[k], own[k] = b, room
-    crumbs = {k for k, b in single.items() if min(b[2], b[3]) < 0.032 * side}
+    crumbs = {k for k, b in single.items() if min(b[2], b[3]) < 0.032 * side and max(b[2], b[3]) < 0.25 * side}  # what is longer is a corridor
     if len(crumbs) < 2 or len(single) - len(crumbs) < 3:
         return rooms
     usual = float(np.median([s[1] for k, b in single.items() if k not in crumbs for s in sides(b)]))
