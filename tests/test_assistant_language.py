@@ -15,7 +15,7 @@ from backend.assistant import _claims_a_change
 from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
 from backend.knowledge import best_sentences, for_readers
-from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel, unpack_vector
+from backend.local_llm import ANSWER_TOKENS, SHORT_TOKENS, LocalModel, LocalModelError, unpack_vector
 from backend.orders_in_documents import DIRECTIONS, EXAMPLES, ORDERS, ORDINARY, direction, like_an_order
 from backend.other_languages import SAY, language_of, weekdays_in, with_its_day, with_its_half, with_its_place, with_right_day, with_what_is_lost, words_for
 from backend.price_list import given_back
@@ -816,6 +816,21 @@ class TestWithAModel(ModelCase):
         self.add("Hostel leave. Who goes home for more than one night tells the warden.", "Hostel.txt")
         self.answers = ["Yes, tell the warden."] * 3
         self.assertNotIn("Attendance", self.ask("I am going home for a week. Do I have to tell somebody at the hostel?", self.student)["response"])
+
+    def test_when_the_server_stopped_the_model_it_is_asked_once_more(self) -> None:
+        left = [OSError("HTTP Error 500: Internal Server Error"), None, OSError("HTTP Error 500: Internal Server Error"), OSError("HTTP Error 500: Internal Server Error"), OSError("timed out")]
+
+        def transport(_url: str, _body: Dict[str, Any], _seconds: float) -> Dict[str, Any]:
+            if problem := left.pop(0):
+                raise problem
+            return {"choices": [{"message": {"role": "assistant", "content": "Yes."}}]}
+
+        model = LocalModel("http://model/v1", "gemma4:12b", transport=transport)
+        self.assertEqual(model.chat([{"role": "user", "content": "?"}])["content"], "Yes.")
+        for still in (1, 0):  # twice is enough, and after another problem there is no second time
+            with self.assertRaises(LocalModelError):
+                model.chat([{"role": "user", "content": "?"}])
+            self.assertEqual(len(left), still)
 
     def test_a_model_that_answers_at_once_cannot_go_on_for_ever(self) -> None:
         sent: List[Dict[str, Any]] = []

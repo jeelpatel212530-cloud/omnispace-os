@@ -111,9 +111,9 @@ class LocalModel:
             body.pop("tools")
             said, problem = self._line.invoke(body, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
         lost = "HTTP Error 500" in (problem or "") if said is None else _only_thoughts(said)
-        if think and lost and (give_up_at is None or give_up_at - monotonic() > 1):
-            # Ollama could not read what it thought, or it thought in circles until the end. The same question at temperature 0 would end the same way
-            said, problem = self._line.invoke({**body, "temperature": 0.5}, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
+        if lost and (think or said is None) and (give_up_at is None or give_up_at - monotonic() > 1):
+            # Ollama stopped the model, which happens when memory is short, and starts it again. Or it could not read what the model thought, or that went in circles until the end: at temperature 0 it would end the same way
+            said, problem = self._line.invoke({**body, "temperature": 0.5 if think else 0}, override_url=f"{self.url}/chat/completions", timeout_seconds=self.seconds if give_up_at is None else min(self.seconds, give_up_at - monotonic()))
         if said is None:
             raise LocalModelError(problem or "no answer")
         try:
