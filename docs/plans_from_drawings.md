@@ -40,7 +40,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
    If a model of your own answers within a minute, it reads the same rooms once more in another order, and a room that was not the same both times is marked as guessed. Of 385 rooms on good drawings, scans and photos
    373 were the same twice, and 368 of those right; of the other 12, 11 were wrong the first time (30 December 2026). On poor photos this helps less: of 104 that were the same twice, 32 were wrong. Take a better photo there.
-4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the measures along the walls, the scale on the sheet, the doors, and last the usual size of a room.
+4. Rooms become rectangles in metres that share their walls. How large a metre is comes, in this order, from: your length, the drawing program, the sizes written in the rooms, the measures along the walls, the scale on the sheet, the doors (wider ones where there are classrooms or laboratories, narrower ones in a home), and last the usual size of a room.
 
 ## The language model
 

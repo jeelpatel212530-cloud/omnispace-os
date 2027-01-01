@@ -67,6 +67,27 @@ class TestHowLarge(unittest.TestCase):
         self.assertEqual(metre_from_the_whole([wide, deep], ROW, WALL), 0.0)
         self.assertAlmostEqual(metre_from_the_whole([wide, deep._replace(text="7.70 m")], ROW, WALL), 20, delta=0.3)
 
+    def test_from_the_doors_of_a_home_and_of_a_school(self) -> None:
+        """Nothing is written about the size. With the same door for both, homes came out a quarter too large and schools too small."""
+        sheet = {"rooms": [[(0.0, 0.0, 90.0, 80.0)], [(94.0, 0.0, 90.0, 80.0)]], "door": 17.6}
+        for names, things, metre in ((("Bedroom 1", "Kitchen"), {}, 22), (("Classroom", "Office"), {}, 16), (("Office", "Store"), {}, 18.5), ((), {"0": {"bed": 0.3}}, 22), ((), {"1": {"desks": 0.3}}, 16), ((), {}, 18.5)):
+            with self.subTest(names=names, things=things):
+                found, by = how_large({**sheet, "things": things}, {n: understood(name) for n, name in enumerate(names)})
+                self.assertEqual(by, "door")
+                self.assertAlmostEqual(found, metre, delta=0.1)
+
+    def test_a_length_that_was_read_wrongly(self) -> None:
+        """With 89.90 m for 39.90 m the doors would be 2.7 m wide."""
+        sheet = {"rooms": [[(0.0, 0.0, 200.0, 160.0)], [(204.0, 0.0, 200.0, 160.0)]], "door": 24.0, "metre_from": "measures"}
+        self.assertEqual(how_large({**sheet, "metre": 20.0}, {}), (20.0, "measures"))
+        self.assertEqual(how_large({**sheet, "metre": 8.9}, {})[1], "door")
+
+    def test_a_small_flat(self) -> None:
+        """Its middle room has less than 4 square metres, as bath, entry and hall have. What the doors say was thrown away, and everything came out twice as large."""
+        rooms = [[(0.0, 0.0, 320.0, 320.0)], [(324.0, 0.0, 240.0, 240.0)], [(0.0, 324.0, 140.0, 150.0)], [(144.0, 324.0, 120.0, 160.0)], [(268.0, 324.0, 130.0, 160.0)]]
+        metre, by = how_large({"rooms": rooms, "door": 64.0, "things": {"0": {"bed": 0.3}}}, {})
+        self.assertEqual((round(metre), by), (80, "door"))
+
 
 if __name__ == "__main__":
     unittest.main()

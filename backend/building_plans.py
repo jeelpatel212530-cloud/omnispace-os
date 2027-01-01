@@ -259,7 +259,8 @@ class BuildingPlans:
         if not sees["own"] and not (outside and sees["outside"]):
             raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
         key = (tenant_id, plan_id, version, floor, outside)
-        sheet = {"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}
+        place = layout["pictures"][str(floor)]
+        sheet = {"picture": kept["picture"], "size": [place["w"] * place["metre"], place["h"] * place["metre"]], "rooms": [[p["seen"]] for p in some]}
         found, by, doubtful = self._once(key, lambda: ask_twice(sheet, list(range(len(some))), self._asker(tenant_id, outside), READ_AGAIN if sees["own"] and not outside else 0.0))  # a service outside costs money each time
         if not by:
             self._answers.pop(key, None)  # so that trying again asks again

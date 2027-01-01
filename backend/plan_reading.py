@@ -24,6 +24,7 @@ Box = Tuple[float, float, float, float]
 UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
+DOOR_AT_HOME, DOOR_OF_A_CLASS = 0.8, 1.1  # on 40 real plans of homes the middle one was 0.77; rooms for many people have doors of 1 to 1.2
 SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
 A_DOOR, A_BORDER = 3, 6  # the numbers of a door, and of two rooms that are open to each other, in backend/wall_model.py
 SURE_BORDER = 0.3
@@ -354,6 +355,16 @@ def _part_of(a: Box, b: Box) -> float:
 
 
 # ---- metres --------------------------------------------------------------------------------------------------------------
+def _usual_door(sheet: Dict[str, Any], said: Dict[int, Said]) -> float:
+    """Metres. The names of the rooms tell a home from a school, and where none can be read, what stands in them."""
+    stands = [_kind_by_furniture(things) for things in sheet.get("things", {}).values()]
+    kinds = {s.kind for s in said.values()} | {kind for kind, _ in stands}
+    if kinds & {"classroom", "computer_lab", "wet_lab", "lecture_hall"}:
+        return DOOR_OF_A_CLASS
+    names = "\n".join([s.name for s in said.values()] + [name for _, name in stands])
+    return DOOR_AT_HOME if re.search(r"\b(?:bed ?rooms?|kitchen|living|dining)\b", names, re.IGNORECASE) else DOOR
+
+
 def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0) -> Tuple[float, str]:
     """Pixels for a metre, and from what: "length", "units", "measures", "scale", "sizes", "unit", "door" or "guess"."""
     boxes = [b for room in sheet["rooms"] for b in room]
@@ -362,13 +373,13 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
         return wide / length, "length"
     if sheet.get("metre_from") == "units":
         return sheet["metre"], "units"
-    if sheet.get("metre_from") == "measures":
+    if sheet.get("metre_from") == "measures" and (not sheet.get("door") or 0.5 < sheet["door"] / sheet["metre"] < 2.5):  # with a number that was read wrongly the doors are not possible
         return sheet["metre"], "measures"
 
     def can_be(guess: float) -> bool:
         """A building between 5 m and the longest one possible, whose rooms have the size of rooms."""
         rooms = sorted(b[2] * b[3] / guess ** 2 for b in boxes)
-        return 5 < wide / guess < geometry.MOST_LENGTH and bool(rooms) and 4 < rooms[len(rooms) // 2] < 400
+        return 5 < wide / guess < geometry.MOST_LENGTH and bool(rooms) and 2 < rooms[len(rooms) // 2] < 400
 
     each = []
     for n, words in said.items():
@@ -385,12 +396,12 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
             return middle, "sizes"
     if sheet.get("metre_from") == "no unit":  # a drawing with numbers, but nobody says of what: the usual ones, and the doors tell which
         some = [guess for u in UNITS if can_be(guess := sheet["metre"] / u)] or [guess for u in UNITS if 6 < wide / (guess := sheet["metre"] / u) < 400]
-        usual = sheet["door"] / DOOR if sheet.get("door") else some[0] if some else 0
+        usual = sheet["door"] / _usual_door(sheet, said) if sheet.get("door") else some[0] if some else 0
         return (min(some, key=lambda guess: abs(math.log(guess / usual))), "unit") if some else (max(wide / 40.0, 1e-6), "guess")
-    if sheet.get("metre") and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
+    if sheet.get("metre") and sheet.get("metre_from") != "measures" and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
         return sheet["metre"], "scale"
     if sheet.get("door"):
-        guess = sheet["door"] / DOOR
+        guess = sheet["door"] / _usual_door(sheet, said)
         if can_be(guess):
             return guess, "door"
     each, half = sorted((b[2] * b[3] for b in boxes), reverse=True), sum(b[2] * b[3] for b in boxes) / 2
