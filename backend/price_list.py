@@ -112,6 +112,19 @@ def priced(question: str, sources: Sequence[str]) -> List[str]:
     return [f"{n} times {p.rupees:g} rupees is {n * p.rupees:g} rupees{text.format(n=n * p.rupees, left=n * p.rupees * (1 - off)) if off else ''}."]
 
 
+def brought_back_dirty(question: str, sources: Sequence[str]) -> List[str]:
+    """ "I brought two costumes back dirty", when "the cleaning costs 140 rupees for each costume"."""
+    if not re.search(r"\b(?:dirty|unwashed|stained|muddy|not\s+(?:washed|clean(?:ed)?)|(?:un|with)out\s+(?:washing|cleaning))\b", question, re.I):
+        return []
+    many = {words[0]: n for n, words in _wanted(question) if words}
+    for s in sources:
+        each = re.search(r"\b(?:clean\w*|wash\w*)\b[^.;]*?\b(\d+)\s*rupees\s+(?:for\s+(?:each|every|an?)|per|an?|each)\s+([a-z]+)", digits(s).lower())
+        n = next((int(n) for word, n in many.items() if each and _stem(word) == _stem(each[2])), 0)
+        if each and n > 1:
+            return [f"{n} times {each[1]} rupees is {n * int(each[1])} rupees."]
+    return []
+
+
 def _discount(p: Price, asks: str, sources: Sequence[str], who: str) -> Tuple[float, str]:
     """ "Students get 10 percent off everything except honey": for a student who asks, and for nobody else."""
     if p.who or not who or re.search(r"\bwithout\b", asks):
@@ -287,4 +300,4 @@ def waited_long_enough(question: str, sources: Sequence[str]) -> List[str]:
 
 def from_the_list(question: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return given_back(question, sources) or half_for(question, sources) or apart(question, sources) or for_so_much(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)
+    return given_back(question, sources) or brought_back_dirty(question, sources) or half_for(question, sources) or apart(question, sources) or for_so_much(question, sources) or priced(question, sources) or longer(question, sources) or beds(question, sources)

@@ -27,7 +27,8 @@ def tried(job: Tuple[int, str, bytes]) -> Tuple[int, str, str]:
     from tests import drawings
     from tests.plan_evaluation import REAL, read, score
     number, off, data = job
-    plan_files.SECONDS = 600.0
+    here: Any = {"picture": plan_files._picture, "pdf": plan_files._pdf, "svg": plan_files._svg, "dxf": plan_files._dxf}
+    setattr(plan_files, "read_apart", lambda kind, drawing, *_: here[kind](drawing))  # in this program: another one would not know what is switched off
     before: Any = getattr(plan_sight, off, None)
     if off in ROOMS:
         setattr(plan_sight, off, lambda rooms, *_a, **_k: rooms)

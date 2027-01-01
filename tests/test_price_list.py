@@ -1,6 +1,6 @@
 import unittest
 
-from backend.price_list import apart, beds, for_so_much, given_back, half_for, limits_of_things, longer, price_list, priced, waited_long_enough
+from backend.price_list import apart, beds, brought_back_dirty, for_so_much, given_back, half_for, limits_of_things, longer, price_list, priced, waited_long_enough
 
 SHOP = ["The farm shop sells milk for 58 rupees a litre, eggs for 7 rupees each and honey for 320 rupees a jar.", "Students get 10 percent off everything except honey.", "Orders above 1,000 rupees are brought to your door free of charge."]
 SOIL = ["A soil test takes 6 working days and costs 90 rupees for students and 260 rupees for farmers."]
@@ -24,6 +24,11 @@ class TestPriceList(unittest.TestCase):
         self.says(priced("What do 2 jars of honey cost me as a student?", SHOP), "is 640 rupees.")
         self.says(priced("What would 4 soil tests cost me as a student?", SOIL), "360 rupees")
         self.says(priced("I need 20 pots. What will that be?", ["Seeds are free, pots cost 15 rupees each."]), "300 rupees")
+
+    def test_several_things_that_come_back_dirty(self) -> None:
+        store = ["Costumes are lent for five days, 60 rupees each.", "Bring them back washed; otherwise the cleaning costs 140 rupees for each costume."]
+        self.says(brought_back_dirty("I brought two costumes back dirty. What will they charge me?", store), "280 rupees")
+        self.assertEqual(brought_back_dirty("I brought two costumes back. What will they charge me?", store), [])
 
     def test_whether_enough_time_has_passed(self) -> None:
         blood = ["Men can give blood every three months, women every four months."]

@@ -342,6 +342,15 @@ def _open_ends(lines: Mask, across: Mask, stops: Mask) -> Tuple[np.ndarray, np.n
     return rows[ok], starts[ok], ends[ok]
 
 
+def _between_two_ends(lines: Mask, across: Mask, stops: Mask, most: float) -> Mask:
+    """The gaps along the rows, not longer than this, with the end of a wall on both sides, in one line: nearly always doors."""
+    rows, starts, ends = _gaps(lines | across)
+    width = lines.shape[1] - 1
+    stops = _closed(stops, 4) | stops
+    ok = stops[rows, np.maximum(starts - 2, 0)] & stops[rows, np.minimum(ends + 1, width)] & (ends - starts <= most)
+    return _painted(lines.shape, rows[ok], starts[ok], ends[ok])
+
+
 def _shut(lines: Mask, across: Mask, stops: Mask, most: int, wall: float, door: float = 0) -> Mask:
     """The lines with these gaps filled, up to this length. A line much thinner than the walls is only closed where it goes on: it may be the line of a measure."""
     lines = _closed(lines, 3) if wall > 14 else lines
@@ -863,6 +872,8 @@ def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors:
         level, up = level & ~things, up & ~things
     stops = _where_walls_stop(level, up, wall), _where_walls_stop(up.T, level.T, wall)
     bare = (level & ~_leaves(level.T, up.T, wall, doors[0]).T, up & ~_leaves(up, level, wall, doors[0])) if doors else (level, up)
+    usual = 1.35 * doors[0] if doors else 0.0
+    sure = _between_two_ends(bare[0], up, stops[0] & bare[0], usual) | _between_two_ends(bare[1].T, level.T, stops[1] & bare[1].T, usual).T
     best: Tuple[float, List[List[Box]], float] = (-1.0, [], 0.0)
     for door in doors or [0]:
         for factor in (1.2, 1.6, 2.1) if door else (1.0,):
@@ -872,9 +883,10 @@ def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors:
             sizes = np.array([sum(b[2] * b[3] for b in r) for r in rooms] or [0.0])
             part = sizes / max(1.0, sizes.sum())
             single = part[[len(r) == 1 for r in rooms] or [False]].sum()  # what goes round corners is mostly several rooms with an open door between them
-            # Every gap that is closed has to be worth it: with long ones everything can be closed, also what is open. And one single room is no building.
+            closed = (shut[0] | shut[1]) & ~(level | up)
+            # Every gap that is closed has to be worth it, but the one between two ends of a wall in one line, as wide as a door, is better closed than open: with long ones everything can be closed, also what is open. And one single room is no building.
             # And where one space takes nearly everything, doors are still open: the stairs were closed in, and all the other rooms run into each other.
-            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.4 * (len(rooms) > 1 and part.max() > 0.75) - 0.7 * ((shut[0] | shut[1]) & ~(level | up)).sum() / max(1, (level | up).sum()) - 0.5 * (len(rooms) == 1)
+            score = share + 0.15 * single + 0.2 * (1 - (part ** 2).sum()) - 0.4 * (len(rooms) > 1 and part.max() > 0.75) - 0.7 * (closed.sum() - 1.6 * (closed & sure).sum()) / max(1, (level | up).sum()) - 0.5 * (len(rooms) == 1)
             if score > best[0]:
                 best = (score, rooms, wide or float(door))
     # The gaps of a shaky hand are no doors: most rooms are not wider than 14 doors.
@@ -1129,6 +1141,21 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
         (_x, y, w, d), (_a, b, c, e) = one, two
         return bool(max(d, e) < 0.032 * side and min(w, c) > 2.2 * max(d, e) and b - y - d < 0.6 * wall)
 
+    def with_a_door(strip: np.ndarray, usual: float) -> bool:
+        """A short wall is mostly its door: as dark as the other walls from both corners on, or from one of them, and one empty hole."""
+        if min(strip.shape) < 3 or strip.shape[1] < 12:
+            return False
+        most = int(strip.mean(1).argmax())
+        drawn = strip[max(0, most - 1):most + 2].max(0) > 0.6 * usual
+        edge = max(2, strip.shape[1] // 14)
+        _, starts, ends = _gaps(np.concatenate([[True], drawn, [True]])[None, :])
+        if not len(starts):
+            return False
+        hole = int((ends - starts).argmax())
+        begin, end = int(starts[hole]) - 1, int(ends[hole]) - 1
+        rest = np.concatenate([drawn[:begin], drawn[end:]])
+        return bool(0.15 * len(drawn) < end - begin < 0.8 * len(drawn) and rest.mean() > 0.88 and (drawn[:edge].mean() > 0.8 or drawn[-edge:].mean() > 0.8))
+
     def no_wall(rows: np.ndarray, lines: Mask, one: Box, two: Box) -> bool:
         (x, y, w, d), (a, b, c, e) = one, two
         left, right = int(max(x, a) + 0.08 * w), int(min(x + w, a + c) - 0.08 * w)
@@ -1139,6 +1166,8 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
             return True
         others = [darkest(rows[max(0, int(y) - near):int(y) + 2, left:right], 1), darkest(rows[max(0, int(b + e) - 2):int(b + e) + near, left:right], 1),
                   darkest(rows[top:bottom, max(0, int(x) - near):int(x) + 2], 0), darkest(rows[top:bottom, max(0, int(x + w) - 2):int(x + w) + near], 0)]
+        if with_a_door(rows[first:last, int(max(x, a)) + 1:int(min(x + w, a + c)) - 1], float(np.median(others))):
+            return False
         share = darkest(rows[first:last, left:right], 1) / max(1.0, float(np.median(others)))
         if share < (0.36 if wall > 14 else 0.42) or share < 0.75 and (b - y - d > 1.6 * wall or wall > 14 and b - y - d < 0.35 * wall and max(d, e) < min(w, c) < 0.07 * side and d + e > 0.95 * max(w, c)):  # higher than a wall, or across a small room and much thinner
             return True
