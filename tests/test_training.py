@@ -85,6 +85,15 @@ class TestTheExam(unittest.TestCase):
                 case = exam.Case(exam.FACT, "?", (rf"\b{number}\b",))
                 self.assertEqual(not exam.wrong_in(case, answer, ""), right, answer)
 
+    def test_every_exam_to_work_with_is_complete(self) -> None:
+        kept = (exam.OTHER, exam.DOCUMENTS, exam.ORDERS, exam.CASES, exam.WISHES)
+        try:
+            for path in sorted(Path(__file__).parent.glob("assistant_exam_*.py")):
+                exam.take(path)
+                self.assertTrue(all(hasattr(exam.OTHER, name) for name in ("OPEN", "NAME", "HOUSES", "ROOMS", "NOW", "TOMORROW")) and exam.CASES, path.name)
+        finally:
+            exam.OTHER, exam.DOCUMENTS, exam.ORDERS, exam.CASES, exam.WISHES = kept
+
     def test_luck_and_verdict(self) -> None:
         self.assertAlmostEqual(exam.chance(9, 1), 2 * (comb(10, 9) + 1) / 2**10)
         self.assertEqual((exam.chance(0, 0), exam.chance(3, 3)), (1.0, 1.0))
