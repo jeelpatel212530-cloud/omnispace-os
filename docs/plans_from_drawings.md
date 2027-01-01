@@ -31,7 +31,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
 
 1. `backend/plan_files.py`, a separate program with a limit of time and memory and without any secret of the server, opens the file.
 2. `backend/plan_sight.py` finds walls, closes doors, and takes what is enclosed as rooms. This is arithmetic (NumPy and OpenCV), no language model: the same drawing always gives the same rooms, and nobody can write
-   something into a drawing that changes it.
+   something into a drawing that changes it. A scan or a photo is looked at in three ways, and what most of them see counts.
 3. Words that the file holds are used as they are. Otherwise the rooms are cut out and shown, numbered, to the language model (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
    If a model of your own answers within a minute, it reads the same rooms once more in another order, and a room that was not the same both times is marked as guessed. Of 385 rooms on good drawings, scans and photos
@@ -51,7 +51,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
 
 ## How well it works
 
-Measured on 29 December 2026. "At the right place" means that the found room and the real one overlap by at least half.
+Measured on 29 December 2026 where no other day is named. "At the right place" means that the found room and the real one overlap by at least half.
 
 **Drawings made for the test** (their rooms are known, 120 modern ones, half of them with windows, and 12 like a surveyor's drawing of an old building; with double, solid and thin walls, with desks, hatching and a sheet frame, clean, scanned and photographed):
 
@@ -61,16 +61,33 @@ Measured on 29 December 2026. "At the right place" means that the found room and
 | Modern building, 60 with windows | 813 of 880 (92 of 100) | 84 |
 | Old building with thick walls, all 12 | 156 of 176 (89 of 100) | 18 |
 
-A second program draws in another way, with doors and their swings, windows, gaps and colours: 781 of 786 rooms in 80 drawings, and 4 that are not there. Both programs were written by the same hand as the reader, so real plans of a campus are the test that counts.
+On 1 January 2027 the reader was asked about 128 new drawings of eight kinds, as poor photos (small, blurred, from the side, with a shadow) and as crooked scans, each counted once (`python -m tests.plan_rooms_exam 33000 8`):
+
+| Rooms found | poor photo | scan |
+|---|---|---|
+| Thin walls | 111 of 112 | 113 of 115 |
+| Double walls | 110 of 114 | 116 of 116 |
+| Thick walls | 123 of 123 | 120 of 120 |
+| Rows of desks | 111 of 111 | 114 of 121 (94 %) |
+| Windows | 108 of 111 | 128 of 128 |
+| Coloured plans | 116 of 118 | 124 of 124 |
+| Houses without a corridor | 142 of 149 (95 %) | 143 of 149 |
+| Old buildings | 112 of 116 | 126 of 130 |
+| **Together** | **933 of 954 (98 %)** | **984 of 1,003 (98 %)** |
+
+After that, dark photos, pale plans in a black frame and the looks at clean pictures were corrected. On 256 more new drawings, eight kinds as clean pictures, scans, photos and poor photos (seeds 36000 to 36003 and 37000 to 37003, each counted once), 3,772 of 3,826 rooms were at the right place (98.6 %). 31 of these 32 kinds were above 95 %.
+The one below it, old buildings on clean pictures, had 106 of 114 (93 %). Clean pictures are looked at more than once since then, and the other four such sets had 169 of 173 (98 %). A clean picture takes about 10 seconds now, before it took 3.
+
+These programs were written by the same hand as the reader, so real plans of a campus are the test that counts.
 
 **Real drawings from Wikimedia Commons, walls alone.** Much worse. Take these as a first sketch and correct it, or draw the building new:
 
 | Drawing | Rooms at the right place |
 | --- | --- |
-| Measured drawing of a dormitory, clean | 7 of 12, and 13 pieces too many |
-| Photo of an old, creased copy of a school | 2 of 10, and 47 pieces too many |
+| Measured drawing of a dormitory, clean | 9 of 12, and 10 pieces too many |
+| Photo of an old, creased copy of a school | 3 of 10, and 22 pieces too many |
 | House as a coloured SVG, two floors on one sheet | 2 of 13 |
-| Sketch by hand with open rooms | 3 of 7, and 3 pieces too many |
+| Sketch by hand with open rooms | 5 of 7, and 3 pieces too many |
 
 **Names and kinds**, read by `qwen3-vl:4b-instruct` in the rooms that were at the right place:
 

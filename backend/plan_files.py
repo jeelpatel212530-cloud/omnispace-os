@@ -65,7 +65,7 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
     from backend.pictures import jpeg
     from backend.plan_sight import find
 
-    plans = find(picture, flat)
+    plans = find(picture, flat)  # rooms and words have their place in a picture of 1600 pixels, also where a larger one is kept to read the names in
     too_many(len(plans), "floors on one sheet")
     boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.shape[1] / p.place[2], p.place[1] + p.picture.shape[0] / p.place[2]) for p in plans]
     words = list(texts) if flat else []  # a photo is turned and straightened, so its words have no place of their own
@@ -73,7 +73,7 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
     for n, plan in enumerate(plans):
         left, top, zoom = plan.place
         sheets.append({
-            "name": name, "picture": base64.b64encode(jpeg(plan.picture, 72)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
+            "name": name, "picture": base64.b64encode(jpeg(plan.picture if plan.fine is None else plan.fine, 72 if plan.fine is None else 64)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
             "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
     return sheets
@@ -100,14 +100,20 @@ def _picture(data: bytes) -> List[Dict[str, Any]]:
 
 
 def _dark_on_light(grey: Any) -> Any:
-    """A real blueprint has white lines on blue: turned round."""
+    """A real blueprint has white lines on blue: turned round. A photo in poor light is dark as well, but its lines are darker still."""
     import numpy as np
 
-    counts = np.bincount(grey.ravel(), minlength=256)
+    from backend.plan_sight import fitted, flattened, stand_out
+
+    sheet = flattened(grey)  # not the dark table under it
+    counts = np.bincount(sheet.ravel().astype(np.uint8), minlength=256)
     # The paper is the most common brightness. If much more of the rest is lighter than darker, the lines are light.
     value = int((counts.cumsum() >= counts.sum() / 2).argmax())
     dark, light = counts[:max(0, value - 25)].sum(), counts[value + 25:].sum()
-    return 255 - grey if value < 150 and light > 1.5 * dark else grey
+    if value >= 150 or light <= 1.5 * dark:
+        return grey
+    lines = stand_out(fitted(sheet, 1200) if max(sheet.shape) > 1200 else sheet)
+    return 255 - grey if lines > 0 else grey
 
 
 _SCALE = re.compile(r"(?<![\d:.])1\s*[:/]\s*(\d{2,4})(?![\d:.])")

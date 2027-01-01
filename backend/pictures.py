@@ -214,6 +214,18 @@ def more_contrast(a: Grey, cut: float = 1.0) -> Grey:
 
 
 # ---- masks: what is ink and what is not ------------------------------------------------------------------------------
+def softer(a: Grey, by: float) -> Grey:
+    """Without the grain of a photo."""
+    return cv2.GaussianBlur(a, (0, 0), by)
+
+
+def most_around(a: Grey, size: int) -> Grey:
+    """The colour that the middle one of the pixels around each pixel has, in a square as wide as `size` twice."""
+    h, w = a.shape
+    half = cv2.resize(a, (max(1, w // 2), max(1, h // 2)), interpolation=cv2.INTER_AREA).astype(np.uint8)
+    return cv2.resize(cv2.medianBlur(half, min(255, size | 1)), (w, h))
+
+
 def pieces(mask: np.ndarray) -> Tuple[np.ndarray, int]:
     """Every True pixel gets the number of the connected piece that it belongs to, from 1. Pixels that only touch at a corner are not connected."""
     count, numbers = cv2.connectedComponents(mask.view(np.uint8) if mask.flags.c_contiguous else mask.astype(np.uint8), connectivity=4, ltype=cv2.CV_32S)

@@ -37,11 +37,12 @@ def size_of_words(text: str, wide: float, scale: float) -> float:
     return min(0.6 * scale, wide / max(len(line) for line in text.split("\n")) * 1.6)
 
 
-def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1, font: str = "sans") -> Grey:
+def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: float = 24, labels: bool = True, furniture: bool = True, sizes: bool = False, desks: bool = False, hatched: bool = False, windows: bool = False, margin: int = 90, seed: int = 1, font: str = "sans", within: bool = False) -> Grey:
     """
     One floor as a picture. `walls`: "solid" (thick black), "double" (two thin lines) or "thin" (one line). `scale`: pixels for a metre.
     `desks`: long benches drawn as rows of touching boxes. `hatched`: slanting lines inside of double walls.
     `windows`: most of each outer wall is glass, drawn as three fine lines across the opening. `font`: the file of another one than the usual.
+    `within`: a name is never higher than its small room, so that its white ground wipes out no wall.
     """
     luck = random.Random(seed)
     parts = [p for p in layout["parts"] if p["floor"] == floor]
@@ -129,7 +130,8 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
             text = f"{p['code']}\n{p['name']}" if p.get("code") else p["name"]
             if sizes:
                 text += f"\n{p['w']:.1f} x {p['d']:.1f} m"
-            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, size_of_words(text, x2 - x1, scale), paper=True)
+            size = size_of_words(text, x2 - x1, scale)
+            d.text(((x1 + x2) / 2, (y1 + y2) / 2), text, min(size, 0.85 * size_of_words(text, x2 - x1 - 2 * half, scale), 0.6 * (y2 - y1) / (text.count("\n") + 1)) if within else size, paper=True)
     (x1, y1), (x2, y2) = at(0, 0), at(width, depth)  # a line with the length, outside
     d.line((x1, y1 - 45, x2, y1 - 45), fill=0, width=1)
     for x in (x1, x2):
@@ -137,6 +139,65 @@ def draw(layout: Dict[str, Any], floor: int = 1, walls: str = "solid", scale: fl
     d.text(((x1 + x2) / 2, y1 - 58), f"{width:.2f} m", 16)
     d.text((x1, y2 + 45), f"FLOOR PLAN  LEVEL {floor}   SCALE 1:100   SHEET {luck.randint(1, 20)}", 18, middle=False)
     return picture
+
+
+def crooked(seed: int = 1) -> Dict[str, Any]:
+    """
+    A floor without a corridor through the middle, as houses and old schools have it: a rectangle that is divided again and again at no even measure, so that rooms of all sizes
+    lie beside each other and open into each other. Some of the rooms at the edge are missing, so the outline has corners.
+    """
+    luck = random.Random(f"crooked {seed}")
+    width, depth = luck.uniform(14, 30), luck.uniform(11, 22)
+
+    def divided(x: float, y: float, w: float, d: float) -> List[Tuple[float, float, float, float]]:
+        long = max(w, d)
+        if long < 5.2 or w * d < luck.uniform(14, 45) and long < 2.6 * min(w, d):
+            return [(x, y, w, d)]
+        cut = round(max(2.1, min(long - 2.1, long * luck.uniform(0.28, 0.72))), 2)
+        return [*divided(x, y, cut, d), *divided(x + cut, y, w - cut, d)] if w > d else [*divided(x, y, w, cut), *divided(x, y + cut, w, d - cut)]
+
+    boxes = divided(0, 0, round(width, 2), round(depth, 2))
+    corners = [b for b in boxes if (b[0] == 0 or b[0] + b[2] > width - 0.02) and (b[1] == 0 or b[1] + b[3] > depth - 0.02)]
+    for box in luck.sample(corners, min(len(corners), luck.randint(0, 2))) if len(boxes) > 5 else []:
+        boxes.remove(box)
+    left, top = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    names = [("classroom", "Class Room"), ("office", "Office"), ("storage_room", "Store"), ("library", "Library"), ("washroom", "Toilet"), ("canteen", "Kitchen"), ("staff_room", "Staff Room")]
+    parts: List[Dict[str, Any]] = []
+    for n, (x, y, w, d) in enumerate(boxes, 1):
+        kind, name = luck.choice(names if w * d > 9 else names[2:3] + names[4:5])
+        parts.append({"floor": 1, "x": x - left, "y": y - top, "w": w, "d": d, "kind": kind, "name": name, "code": str(100 + n) if seed % 3 else "", "doors": []})
+    joined = {0}
+    while len(joined) < len(parts):  # a door from each room to one that can be reached already
+        ways = []
+        for a in sorted(joined):
+            for b in set(range(len(parts))) - joined:
+                p, q = parts[a], parts[b]
+                for side, touch, lo, hi, begin in (("E", abs(p["x"] + p["w"] - q["x"]), max(p["y"], q["y"]), min(p["y"] + p["d"], q["y"] + q["d"]), p["y"]), ("W", abs(q["x"] + q["w"] - p["x"]), max(p["y"], q["y"]), min(p["y"] + p["d"], q["y"] + q["d"]), p["y"]),
+                                                   ("S", abs(p["y"] + p["d"] - q["y"]), max(p["x"], q["x"]), min(p["x"] + p["w"], q["x"] + q["w"]), p["x"]), ("N", abs(q["y"] + q["d"] - p["y"]), max(p["x"], q["x"]), min(p["x"] + p["w"], q["x"] + q["w"]), p["x"])):
+                    if touch < 0.02 and hi - lo > 1.7:
+                        ways.append((a, b, side, (lo + hi) / 2 - begin))
+        if not ways:
+            break
+        a, b, side, at = luck.choice(ways)
+        parts[a]["doors"].append({"side": side, "at": at, "w": luck.choice((0.8, 0.9, 1.0))})
+        joined.add(b)
+    return {"parts": [parts[n] for n in sorted(joined)]}
+
+
+def coloured(picture: Grey, layout: Dict[str, Any], floor: int = 1, scale: float = 24, margin: int = 90, seed: int = 1) -> Grey:
+    """The same drawing as an architect colours it for a brochure: every kind of room in a colour of its own, tiles in some, the walls in a dark colour, often a lawn around."""
+    luck = random.Random(f"colours {seed}")
+    parts = [p for p in layout["parts"] if p["floor"] == floor]
+    of_kind = {kind: luck.randint(168, 246) for kind in sorted({p["kind"] for p in parts})}
+    ink, lawn = luck.choice((0, 0, 50, 85, 110)), luck.choice((255, 255, 225, 190))
+    colours = np.full(picture.shape, lawn, np.uint8)
+    for p in parts:
+        x1, y1, x2, y2 = (round(v * scale) + margin for v in (p["x"], p["y"], p["x"] + p["w"], p["y"] + p["d"]))
+        colours[y1:y2, x1:x2] = of_kind[p["kind"]]
+        if p["kind"] in ("washroom", "canteen", "corridor") and seed % 2:  # tiles
+            step = max(6, round(luck.choice((0.3, 0.45, 0.6)) * scale))
+            colours[y1:y2:step, x1:x2] = colours[y1:y2, x1:x2:step] = max(120, of_kind[p["kind"]] - 35)
+    return np.minimum(np.maximum(picture, ink), colours)
 
 
 def surveyed(layout: Dict[str, Any], floor: int = 1, scale: float = 26, labels: bool = True, seed: int = 1) -> Grey:
