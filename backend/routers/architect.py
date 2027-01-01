@@ -29,7 +29,7 @@ class DrawingReq(Body):
 class FileReq(Body):
     filename: str = Field(max_length=200)
     bytes: int = Field(ge=0, le=4_000_000_000)
-    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    sha256: str = Field(pattern=r"^([0-9a-f]{64})?$")  # empty where the browser cannot count it: then only the size is compared
 
 
 class DoReq(Body):

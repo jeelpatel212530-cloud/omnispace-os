@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=31423e5ba6f6" />
-  <link rel="stylesheet" href="/static/styles.css?v=31423e5ba6f6" />
+  <link rel="stylesheet" href="/static/building_play.css?v=85487a2f497e" />
+  <link rel="stylesheet" href="/static/styles.css?v=85487a2f497e" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -69,6 +69,7 @@
         <button type="button" class="tab" data-tab="tab-vertical-ops">Visitors and shifts</button>
         <button type="button" class="tab" data-tab="tab-spatial-stage5">3D campus</button>
         <button type="button" class="tab" data-tab="tab-building-plans">Plan a building</button>
+        <button type="button" class="tab" data-tab="tab-architect">From an architect</button>
         <button type="button" class="tab" data-tab="tab-foresight">Look ahead</button>
       </div>
       <div class="nav-group"><h2>Institution</h2>
@@ -832,6 +833,61 @@
       </div>
     </section>
 
+    <!-- FROM AN ARCHITECT -->
+    <section id="tab-architect" class="panel" aria-labelledby="h-arch">
+      <div class="section-head"><h2 id="h-arch" tabindex="-1">From an architect</h2></div>
+      <div id="archList">
+        <section class="card"><h3>A building with everything in its walls</h3>
+          <p class="muted">Bring the architect's drawings: walls, water, drainage, wiring. OmniSpace lays them on each other, floor by floor, and raises them into 3D. Every layer can be switched on and off, and a pipe says what it is when you press it. Or bring a finished 3D model and pictures, which are shown exactly as they came.</p>
+          <form id="archNew" class="filters"><label>Name of the building <input name="name" required maxlength="100" /></label><button type="submit" class="btn primary">Begin</button></form></section>
+        <section class="card"><h3>Your buildings</h3><ul id="archProjects" class="rows"></ul><p id="archUsed" class="muted small"></p></section>
+        <section class="card"><h3>Only look at a 3D file</h3><p class="muted">The file stays on your device and nothing is sent, however large it is.</p>
+          <label class="btn file-button">Choose a GLB file<input id="archLocal" type="file" class="sr-only" accept=".glb,model/gltf-binary" /></label></section>
+      </div>
+      <div id="archOne" class="hidden">
+        <div class="card-head"><h3 id="archTitle" tabindex="-1"></h3><span class="inline-actions"><button type="button" class="btn small" data-kept data-act="renameArch">Rename</button><button type="button" class="btn small" data-act="closeArch">Back to all buildings</button></span></div>
+        <p id="archEmpty" class="hidden" data-kept>Nothing is in this building yet. Bring drawings, a model or pictures below.</p>
+        <section id="archLook" class="card" data-large data-shown="">
+          <div id="archWhat" class="pills" role="group" aria-label="What to look at"></div>
+          <div class="arch-see">
+            <div class="stage arch-stage"><canvas id="archCanvas" class="model" tabindex="0" role="img" aria-label="The building in 3D. Arrow keys turn it or walk, plus and minus come closer."></canvas>
+              <div id="archAround" class="model arch-picture hidden" tabindex="0" role="group"><canvas class="hidden"></canvas><img class="hidden" alt="" draggable="false" /><div class="spots"></div></div>
+              <div id="archPad" class="arch-pad hidden" role="group" aria-label="Walk"><button type="button" data-hold="left" aria-label="Turn left">⟲</button><button type="button" data-hold="forward" aria-label="Forwards">↑</button><button type="button" data-hold="right" aria-label="Turn right">⟳</button>
+                <button type="button" data-hold="stepLeft" aria-label="A step to the left">←</button><button type="button" data-hold="back" aria-label="Backwards">↓</button><button type="button" data-hold="stepRight" aria-label="A step to the right">→</button></div></div>
+            <div id="archInfo" class="arch-info hidden" role="region" aria-label="What you have pressed" aria-live="polite"></div>
+            <p id="archSays" class="muted small" role="status"></p>
+            <div id="archTools">
+              <div class="filters"><span id="archModes" class="pills" role="group" aria-label="What a finger does"><button type="button" class="pill" data-act="archMode" data-mode="turn" aria-pressed="true">Turn</button><button type="button" class="pill" data-act="archMode" data-mode="walk" aria-pressed="false">Walk</button><button type="button" class="pill" data-act="archMode" data-mode="measure" aria-pressed="false">Measure</button></span>
+                <button type="button" class="btn small" data-act="archHome">See all of it</button><button type="button" class="btn small" data-act="archLarge" aria-pressed="false">Large</button><button type="button" class="btn small" data-act="archPicture">Save as a picture</button></div>
+              <div class="filters"><span id="archFloors" class="pills" role="group" aria-label="Floor"></span>
+                <label class="arch-cut">Cut open from above <input id="archCut" type="range" min="2" max="100" value="100" /></label><label class="check"><input id="archThrough" type="checkbox" /> See through the walls</label></div>
+            </div>
+            <div id="archPictureTools" class="hidden">
+              <div class="filters"><button type="button" class="btn small" data-act="archZoom" data-by="1.4" aria-label="Closer">+</button><button type="button" class="btn small" data-act="archZoom" data-by="0.7" aria-label="Further away">−</button><button type="button" class="btn small" data-act="archPoint">Add a point</button><button type="button" id="archPlaceIt" class="btn small" data-act="archPlace">Show where it was taken</button><button type="button" class="btn small" data-act="archLarge" aria-pressed="false">Large</button>
+                <label class="check"><input id="archAroundToo" type="checkbox" /> This picture goes all around (360°)</label></div>
+              <ul id="archPoints" class="rows"></ul>
+            </div>
+          </div>
+          <details id="archLayersBox" open><summary>Layers</summary>
+            <div id="archPresets" class="pills" role="group" aria-label="Show"><button type="button" class="pill" data-act="archPreset" data-group="">Everything</button><button type="button" class="pill" data-act="archPreset" data-group="water">Only water and drains</button><button type="button" class="pill" data-act="archPreset" data-group="electricity">Only electricity</button><button type="button" class="pill" data-act="archPreset" data-group="air">Only air</button></div>
+            <div id="archLayers" class="arch-layers"></div></details>
+          <p id="archNote" class="muted small"></p>
+        </section>
+        <section id="archNotes" class="card notice hidden" data-kept></section>
+        <section class="card" data-kept><h3>Drawings</h3>
+          <p class="muted">DXF, PDF or SVG with their layers. One file for each subject and floor is fine: OmniSpace lays them on each other by their walls. From a DWG, save a DXF in the drawing program.</p>
+          <label class="btn primary file-button">Add drawings<input id="archDrawings" type="file" class="sr-only" multiple accept=".dxf,.pdf,.svg" /></label>
+          <p id="archDrawingsSay" class="small" role="status"></p>
+          <ul id="archSheets" class="rows"></ul></section>
+        <section class="card" data-kept><h3>3D models and pictures</h3>
+          <p class="muted">GLB or IFC models, and pictures as JPEG, PNG or WebP. A picture all around (360°) can be stood in; points lead from one picture to the next. Nothing is made smaller. Usual pictures do not become a building to walk in: for that the drawings or a 3D model are needed.</p>
+          <label class="btn primary file-button">Add models or pictures<input id="archFiles" type="file" class="sr-only" multiple accept=".glb,.ifc,.jpg,.jpeg,.png,.webp" /></label>
+          <p id="archFilesSay" class="small" role="status"></p>
+          <ul id="archFileList" class="rows"></ul></section>
+        <div class="inline-actions" data-kept><button type="button" class="btn danger" data-act="deleteArch">Delete this building</button></div>
+      </div>
+    </section>
+
     <!-- YEAR CALENDAR -->
     <section id="tab-year" class="panel" aria-labelledby="h-year">
       <div class="section-head"><h2 id="h-year" tabindex="-1">Year calendar</h2>
@@ -1123,56 +1179,61 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=31423e5ba6f6"></script>
-  <script src="/static/ui.js?v=31423e5ba6f6"></script>
-  <script src="/static/app.js?v=31423e5ba6f6"></script>
-  <script src="/static/rooms.js?v=31423e5ba6f6"></script>
-  <script src="/static/qr.js?v=31423e5ba6f6"></script>
-  <script src="/static/bookings.js?v=31423e5ba6f6"></script>
-  <script src="/static/agent.js?v=31423e5ba6f6"></script>
-  <script src="/static/allocation.js?v=31423e5ba6f6"></script>
-  <script src="/static/exams.js?v=31423e5ba6f6"></script>
-  <script src="/static/sources.js?v=31423e5ba6f6"></script>
+  <script src="/static/roles.js?v=85487a2f497e"></script>
+  <script src="/static/ui.js?v=85487a2f497e"></script>
+  <script src="/static/app.js?v=85487a2f497e"></script>
+  <script src="/static/rooms.js?v=85487a2f497e"></script>
+  <script src="/static/qr.js?v=85487a2f497e"></script>
+  <script src="/static/bookings.js?v=85487a2f497e"></script>
+  <script src="/static/agent.js?v=85487a2f497e"></script>
+  <script src="/static/allocation.js?v=85487a2f497e"></script>
+  <script src="/static/exams.js?v=85487a2f497e"></script>
+  <script src="/static/sources.js?v=85487a2f497e"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=31423e5ba6f6"></script>
-  <script src="/static/plan_view.js?v=31423e5ba6f6"></script>
-  <script src="/static/places.js?v=31423e5ba6f6"></script>
-  <script src="/static/buildings.js?v=31423e5ba6f6"></script>
-  <script src="/static/building_plans.js?v=31423e5ba6f6"></script>
-  <script src="/static/way.js?v=31423e5ba6f6"></script>
-  <script src="/static/foresight.js?v=31423e5ba6f6"></script>
-  <script src="/static/tasks.js?v=31423e5ba6f6"></script>
-  <script src="/static/parts.js?v=31423e5ba6f6"></script>
-  <script src="/static/festive.js?v=31423e5ba6f6"></script>
-  <script src="/static/festive_edit.js?v=31423e5ba6f6"></script>
-  <script src="/static/year.js?v=31423e5ba6f6"></script>
-  <script src="/static/attendance.js?v=31423e5ba6f6"></script>
-  <script src="/static/repairs.js?v=31423e5ba6f6"></script>
-  <script src="/static/visitors.js?v=31423e5ba6f6"></script>
-  <script src="/static/assistant.js?v=31423e5ba6f6"></script>
-  <script src="/static/computers.js?v=31423e5ba6f6"></script>
-  <script src="/static/branches.js?v=31423e5ba6f6"></script>
-  <script src="/static/institution.js?v=31423e5ba6f6"></script>
-  <script src="/static/people.js?v=31423e5ba6f6"></script>
-  <script src="/static/platform.js?v=31423e5ba6f6"></script>
-  <script src="/static/platform_access.js?v=31423e5ba6f6"></script>
-  <script src="/static/advanced.js?v=31423e5ba6f6"></script>
-  <script src="/static/workspace_spatial.js?v=31423e5ba6f6"></script>
-  <script src="/static/vertical_and_upgrades.js?v=31423e5ba6f6"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=85487a2f497e"></script>
+  <script src="/static/plan_view.js?v=85487a2f497e"></script>
+  <script src="/static/places.js?v=85487a2f497e"></script>
+  <script src="/static/buildings.js?v=85487a2f497e"></script>
+  <script src="/static/building_plans.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=85487a2f497e"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=85487a2f497e"></script>
+  <script src="/static/architect.js?v=85487a2f497e"></script>
+  <script src="/static/way.js?v=85487a2f497e"></script>
+  <script src="/static/foresight.js?v=85487a2f497e"></script>
+  <script src="/static/tasks.js?v=85487a2f497e"></script>
+  <script src="/static/parts.js?v=85487a2f497e"></script>
+  <script src="/static/festive.js?v=85487a2f497e"></script>
+  <script src="/static/festive_edit.js?v=85487a2f497e"></script>
+  <script src="/static/year.js?v=85487a2f497e"></script>
+  <script src="/static/attendance.js?v=85487a2f497e"></script>
+  <script src="/static/repairs.js?v=85487a2f497e"></script>
+  <script src="/static/visitors.js?v=85487a2f497e"></script>
+  <script src="/static/assistant.js?v=85487a2f497e"></script>
+  <script src="/static/computers.js?v=85487a2f497e"></script>
+  <script src="/static/branches.js?v=85487a2f497e"></script>
+  <script src="/static/institution.js?v=85487a2f497e"></script>
+  <script src="/static/people.js?v=85487a2f497e"></script>
+  <script src="/static/platform.js?v=85487a2f497e"></script>
+  <script src="/static/platform_access.js?v=85487a2f497e"></script>
+  <script src="/static/advanced.js?v=85487a2f497e"></script>
+  <script src="/static/workspace_spatial.js?v=85487a2f497e"></script>
+  <script src="/static/vertical_and_upgrades.js?v=85487a2f497e"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=31423e5ba6f6"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=31423e5ba6f6"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=85487a2f497e"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=85487a2f497e"></script>
 </body>
 </html>

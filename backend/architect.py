@@ -21,7 +21,7 @@ from datetime import timedelta
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from backend.architect_files import read_layers
-from backend.architect_layers import LINES_WITH_SIZE, STOREY, SYSTEMS
+from backend.architect_layers import LINES_WITH_SIZE, STOREY, SYSTEMS, thing_of
 from backend.architect_models import kind_of, look
 from backend.architect_store import PIECE, ArchitectStore, new_id, total_limit
 from backend.core import ConflictError, OmniSpaceStore, TenantIsolationError, iso_now, utc_now
@@ -176,6 +176,10 @@ class Architect:
         if not packed:
             raise TenantIsolationError("This drawing is not there any more.")
         found: Dict[str, Any] = json.loads(gzip.decompress(packed))[sheet["number"]]
+        for layer in found["layers"]:
+            for one in layer["things"]:
+                if known := thing_of(one["name"]):
+                    one.update(title=known.title, height=known.height, upright=known.upright, outlet=known.outlet)
         return found
 
     @staticmethod
@@ -234,7 +238,7 @@ class Architect:
         for old in [f for f in project["files"] if not f["ready"] and f["added_at"] < long_ago]:  # the connection broke, and nobody came back
             self._throw_away(tenant_id, old)
             project["files"].remove(old)
-        if any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):
+        if sha256 and any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):
             raise ConflictError(f"{filename} is here already.")
         if len(project["files"]) >= MOST_FILES:
             raise ValueError(f"A building can have {MOST_FILES} models and pictures at most.")
@@ -278,10 +282,12 @@ class Architect:
 
     def _look(self, tenant_id: str, one: Dict[str, Any]) -> Tuple[Any, Any, str]:
         data = b"".join(self.files.all(tenant_id, one["file_id"], one["bytes_of_file"]))
-        if len(data) != one["bytes_of_file"] or hashlib.sha256(data).hexdigest() != one["sha256"]:
+        found = hashlib.sha256(data).hexdigest()
+        if len(data) != one["bytes_of_file"] or found != (one["sha256"] or found):
             return None, "The file did not arrive as it was sent. Please choose it again.", ""
         try:
-            return (*look(one["filename"], data), new_id())
+            about, view = look(one["filename"], data)
+            return {**about, "sha256": found}, view, new_id()
         except ValueError as exc:
             return None, str(exc), ""
 
