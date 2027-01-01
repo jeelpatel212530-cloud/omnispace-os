@@ -1,0 +1,58 @@
+"""Which rooms have more or fewer seats than a number or than another room, whether any is large enough, and how many buildings there are (for backend/assistant.py)."""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Callable, Dict, List, Sequence
+
+from backend.assistant_reading import read_people
+
+Room = Dict[str, Any]
+_ROOMS = r"(?:rooms?|halls?|classrooms?|lecture\s+halls?|spaces?)"
+_SEATS = r"(?:\s+(?:seats?|places|chairs|people|students|persons))?"
+_MORE = re.compile(rf"\b(?:more\s+than|over|above|bigger\s+than|larger\s+than)\s+(\d{{1,4}}){_SEATS}\b")
+_FEWER = re.compile(rf"\b(?:fewer\s+than|less\s+than|under|below|smaller\s+than)\s+(\d{{1,4}}){_SEATS}\b")
+_AT_LEAST = re.compile(rf"\b(?:at\s+least|no\s+fewer\s+than|(\d{{1,4}})\s+or\s+more)\s*(\d{{1,4}})?{_SEATS}\b")
+_AT_MOST = re.compile(rf"\b(?:at\s+most|up\s+to|no\s+more\s+than)\s+(\d{{1,4}}){_SEATS}\b")
+_ASKS = re.compile(rf"\b(?:how\s+many|which|what|list|show|are\s+there|is\s+there|do\s+(?:we|you)\s+have|give\s+me)\b[^?]*\b{_ROOMS}\b")
+_ANOTHER = re.compile(r"\b(smaller|bigger|larger|roomier)\b")
+_TOO = re.compile(r"\b(?:is|are|was|would\s+be|seems)\s+(?:much\s+|far\s+|a\s+bit\s+)?too\s+(small|big|large|tiny)\b")
+_ANY = re.compile(rf"\b(?:do\s+(?:we|you)\s+have|have\s+(?:we|you)\s+got|is\s+there|are\s+there|does\s+the\s+(?:college|campus|school|university)\s+have)\b[^?]*\b(?:{_ROOMS}|anything|somewhere)\b")
+_HOUSES = re.compile(r"\bhow\s+many\s+(?:buildings|houses|blocks)\b(?!\s+(?:are|is)\s+(?:open|closed))")
+
+
+def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses: Sequence[str], inside: Sequence[str], listed: Callable[[List[Room]], str]) -> str:
+    """The answer to one of these questions, or "". `rooms`: those that count; `named`: the ones in the sentence; `inside`: the building it names."""
+    if _HOUSES.search(text) and not inside and len(houses) > 1:
+        return f"There are {len(houses)} buildings: {', '.join(sorted(houses))}."
+    place = f" in {inside[0]}" if len(inside) == 1 else ""
+    people = read_people(text)[0]
+    if len(named) == 1:
+        here = named[0]
+        seats = f"{here['code']} ({here['capacity']} seats)"
+        others = [r for r in rooms if r["space_id"] != here["space_id"]]
+        if (too := _TOO.search(text)) and re.search(r"\b(?:else|other|another|instead|alternatives?|which|where)\b", text):
+            small = too[1] in ("small", "tiny")
+            least = max(people or 0, here["capacity"] + 1) if small else people or 0
+            fit = sorted((r for r in others if (r["capacity"] >= least if small else least <= r["capacity"] < here["capacity"])), key=lambda r: r["capacity"])
+            if fit:
+                return f"{'Larger' if small else 'Smaller'} than {seats}: {listed(fit)}."
+            return f"No room is {'larger' if small else 'smaller'} than {seats}{f' and has {people} seats' if people else ''}."
+        if (kind := _ANOTHER.search(text)) and re.search(r"\bthan\b", text) and re.match(r"(?:is|are)\s+there|(?:which|what|any|do\s+(?:we|you)\s+have|how\s+many|show|list)\b", text):
+            small = kind[1] == "smaller"
+            fit = sorted((r for r in others if (r["capacity"] < here["capacity"] if small else r["capacity"] > here["capacity"])), key=lambda r: r["capacity"])
+            return f"{'Smaller' if small else 'Larger'} than {seats}: {listed(fit)}." if fit else f"No room is {'smaller' if small else 'larger'} than {seats}."
+        return ""
+    if named:
+        return ""
+    for form, words, right in ((_MORE, "more than", lambda c, n: c > n), (_FEWER, "fewer than", lambda c, n: c < n), (_AT_MOST, "at most", lambda c, n: c <= n), (_AT_LEAST, "at least", lambda c, n: c >= n)):
+        found = form.search(text)
+        number = next((g for g in found.groups() if g), None) if found else None
+        if number and _ASKS.search(text):
+            n = int(number)
+            fit = sorted((r for r in rooms if right(r["capacity"], n)), key=lambda r: r["capacity"])
+            return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with {words} {n} seats: {listed(fit)}." if fit else f"There is no room{place} with {words} {n} seats."
+    if people and _ANY.search(text) and rooms and all(r["capacity"] < people for r in rooms):
+        largest = max(rooms, key=lambda r: r["capacity"])
+        return f"No, there is no room{place} for {people} people. The largest one is {listed([largest])}."
+    return ""

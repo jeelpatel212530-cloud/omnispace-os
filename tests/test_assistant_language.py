@@ -203,7 +203,7 @@ class TestWithAModel(ModelCase):
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
     def test_facts_that_the_code_knows_are_said_in_the_language_of_the_question(self) -> None:
-        right, asks, translated = "Im Science Block sind 2 Räume: S101 (60 Plätze) und S102 (120 Plätze).", "Welche Räume gibt es im Science Block?", "Which rooms are in Science Block?"
+        right, asks, translated = "Im Science Block sind 2 Räume: S101 (60 Plätze) und S102 (120 Plätze).", "Erzähl mir bitte etwas über die Räume im Science Block.", "Which rooms are in Science Block?"
         self.answers = [translated, right]
         said = self.ask(asks)
         self.assertEqual((said["response"], said["llm_provider"]), (right, "local_llm"))
