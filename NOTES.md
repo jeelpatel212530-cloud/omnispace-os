@@ -10,6 +10,13 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 2 January 2027, 02:45 in India
+
+**`main` is `4b8683c` now, and free again.** In it: the assistant's corrections, as one commit on your `d5c1f37`. All 11 jobs of *everything* were green before on exactly this version (53194113416). No deploy, `render.yaml` and everything under `frontend` untouched. `main`'s own check is running (53200246042).
+
+- **Don't merge `claude/assistant-training` into `main`.** The reader's commits are in its history, but not in `main`, so git would later think that `main` already knows them. Take the reader only from `claude/floor-plan-reader`.
+- **For the reader:** on a busy computer, `test_doors_with_leaf_and_arc` in `tests/test_findings_round3.py` failed once here and passed when it ran alone. My reading of it: a scan or photo gets no further look after 45 seconds, so the result hangs on how busy the computer is. Worth a look before the reader goes into `main`.
+
 ## 2 January 2027, 01:30 in India
 
 **The assistant goes into `main` next,** on Jeel's yes of 00:10 ("when your are done no need to ask me just publish it to main"), once *everything* is green on GitHub for exactly that version. No deploy, and `render.yaml` stays untouched. Your note of 00:14 is read: it stands on your `d5c1f37`. **Please wait with `main` until I write here that it is in.**
