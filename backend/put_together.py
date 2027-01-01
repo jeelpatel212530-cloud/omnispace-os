@@ -171,9 +171,34 @@ def cheaper_from_then_on(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+def each_of_a_group(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What does a ticket cost for each of us if 25 visitors come?", when groups of 20 and more get a fifth off."""
+    text = in_digits(question)
+    many = re.search(r"\b(\d{1,3})\s+(?:\w+\s+)?(?:visitors|people|guests|adults|students|persons|tourists|parents|friends|of\s+us)\b|\bwe\s+are\s+(\d{1,3})\b|\bgroup\s+of\s+(\d{1,3})\b", text, re.I)
+    if not many or not re.search(r"\b(?:costs?|pay|price|how\s+much|charged?|owe)\b", question, re.I):
+        return []
+    n, each = int(next(g for g in many.groups() if g)), re.search(r"\b(?:each|apiece|per\s+(?:person|head)|a\s+head|everyone|every\s+one)\b", question, re.I)
+    for passage in passages:
+        said = digits(in_digits(passage))
+        less = re.search(r"\bgroups?\s+(?:of\s+|from\s+|over\s+)?(?:at\s+least\s+)?(\d{1,3})\b[^.;]{0,40}?\b(?:get|gets|have|has|pay|pays|receive)\b[^.;]{0,12}?(?:(\d{1,2})\s*(?:percent|%)|(?:an?|one|1)\s+(half|third|quarter|fifth|tenth))\s+(?:off|less|discount|cheaper)", said, re.I)
+        prices = re.findall(r"\b(?:an?|one|1)\s+(?:ticket|visit|entry|tour|place|seat|person|visitor)\s+costs?\s+(\d+)\s*rupees", said, re.I)
+        theirs = re.search(r"\brupees\b[^.;\d]{0,30}?\b(?:for\s+)?students?\b[^.;,\d]{0,20}?(\d+)\s*rupees", said, re.I)
+        if not less or len(set(prices)) != 1:
+            continue
+        study = bool(re.search(r"\bstudents\b", many[0], re.I))
+        full = int(theirs[1]) if theirs and study else int(prices[0])
+        if n < int(less[1]):
+            return [f"{n} times {full} rupees is {n * full} rupees."] if not each else [f"{n} is less than {less[1]}, so each pays {full} rupees."]
+        part = int(less[2]) / 100 if less[2] else {"half": 1 / 2, "third": 1 / 3, "quarter": 1 / 4, "fifth": 1 / 5, "tenth": 1 / 10}[less[3].lower()]
+        one = round(full * (1 - part), 2)
+        off = f"{less[2]} percent" if less[2] else f"a {less[3].lower()}"
+        return [f"{full} rupees with {off} off are {one:g} rupees for each."] if each else [f"{full} rupees with {off} off are {one:g} rupees, and {n} times {one:g} rupees is {round(n * one, 2):g} rupees."]
+    return []
+
+
 def put_together(question: str, passages: Sequence[str]) -> List[str]:
     """What is paid in all, for a question in English."""
-    return cheaper_from_then_on(question, passages) or with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages) or taken_along(question, passages)
+    return each_of_a_group(question, passages) or cheaper_from_then_on(question, passages) or with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages) or taken_along(question, passages)
 
 
 _CLOSES = re.compile(r"\b(?:clos(?:e|es|ed|ing)|shuts?|ends?|until\s+(?:when|what\s+time)|how\s+long\b[^?]*\bopen)\b", re.I)

@@ -253,6 +253,7 @@ def in_their_language(model: AiModel, answer: str, question: str) -> Optional[st
 
 
 _LOOP = re.compile(r"(.{10,90}?)\1{2,}", re.S)  # a small model that says the same words again and again
+_TODAY = re.compile(r"\b(?:today|tonight|now|heute|jetzt|aujourd\W?hui|hoy|ahora|aaj|abhi)\b|आज|अभी|आत्ता|આજ|અત્યારે|இன்று|আজ|এখন", re.I)
 _BY_WEIGHT = re.compile(r"\b(?:an?|one|per|each|every)\s+(kilo(?:gram)?|kg|litre|liter|metre|meter)\b", re.I)
 _HALF = re.compile(r"\bhalf\b|\bhalb\w*|\bhälfte\b|\bmitad\b|\bmoitié\b|आध|અડધ|अर्ध|निम्म|பாதி|অর্ধেক|\baadh[aei]\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|in\s+all|altogether|total|sum|combined|zusammen|insgesamt|gesamt\w*|beide\w*|ensemble|au\s+total|en\s+tout|les\s+deux|juntos?|juntas?|en\s+total|ambos|ambas|kul|dono|milakar)\b|कुल|दोनों|मिलाकर|एकूण|दोन्ही|કુલ|બંને|மொத்த|இரண்டும்|মোট|দুটো", re.I)
@@ -505,6 +506,9 @@ def ask_model(
         other_times = {t for t in _other_times(text, " ".join([*known[1:], *asked]), " ".join(asked)) if t not in now}
         given = given | {str(int(n)) for h, m in _CLOCK_TIME.findall(text) if ":" in text and f"{h}:{m}" not in other_times for n in (h, m)}
         other_units = _in_other_units(text, sources_said) - {f"{n} ({unit})" for n, unit in told} - {f"{n} ({unit})" for n, unit in quantities(text) if apart and shares & said and n in {str(abs(one - other)) for one, other in combinations(parts_of_it, 2)}}
+        # "The semester begins on 1 January 2027", said on that day: it took the date from the clock, and no source speaks of it
+        if (today := re.search(r"\b(\d{1,2}) \w+ (20\d\d)\b", now)) and {today[1], today[2]} <= said and today[2] not in numbers_in(" ".join([*sources.values(), *known[2:], question])) and not _TODAY.search(f"{text} {question}"):
+            given = given - {today[2]}
         bare = lambda c: re.sub(r"[\s-]", "", c).upper()  # noqa: E731
         rooms_there = bare(" ".join([*known, *asked, question]))  # S103 is no sum of S101 and two rooms
         given = given - {re.sub(r"\D", "", c) for c in _CODE.findall(text) if bare(c) not in rooms_there}

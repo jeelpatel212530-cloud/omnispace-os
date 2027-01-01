@@ -202,6 +202,18 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("Is S102 free the day after tomorrow from 11:00 to 12:00?")["suggestion"], "")  # a student may not
         self.assertIn("Booked", self.ask(said["suggestion"], self.teacher)["response"])
 
+    def test_today_is_no_answer_to_when(self) -> None:
+        """Asked when the semester begins, a small model took the date of today from the clock."""
+        self.add("The library is open on weekdays until 19:00.", "Library.txt")
+        today = utc_now().astimezone(campus_timezone(self.store.organizations[COLLEGE]))
+        said = f"Das neue Semester beginnt am {today.day}. {today:%B} {today.year}."
+        self.answers = ["When does the new semester start?", said, said, said]
+        self.assertNotIn(str(today.year), self.ask("Wann beginnt das neue Semester?")["response"])
+
+    def test_a_noise_in_a_room_is_no_question_about_the_room(self) -> None:
+        self.answers = ["The fan in S101 is making a lot of noise."] * 4
+        self.assertIn("S101", self.ask("S101 में पंखा बहुत आवाज़ कर रहा है", self.teacher)["suggestion"])
+
     def test_the_steps_of_a_larger_model_are_followed(self) -> None:
         """A small model guesses such numbers, so it has to keep to those of the document. A larger one shows how it came to them, and they are checked."""
         text = "The climbing exam has four parts of 35 minutes each and a break of 15 minutes. It starts at 9:30 and costs 1,600 rupees; a repeat costs half."

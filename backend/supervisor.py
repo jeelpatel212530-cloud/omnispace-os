@@ -397,6 +397,9 @@ class Supervisor:
                 messages = [{"role": "system", "content": TASK.text.format(today=now.date().isoformat())}, {"role": "user", "content": text}]
                 try:
                     said = model.chat(messages)["content"] if service == "local" else model.chat(messages, None, None, as_json=True)["content"]
+                    if service == "local" and calls < 2 and not re.search(r"\{[\s\S]*\w[\s\S]*\}", said or ""):  # an empty answer, or words without the form: asked once more
+                        calls += 1
+                        said = model.chat([*messages, {"role": "assistant", "content": said or "{}"}, {"role": "user", "content": "Fill in the form for this wish, as JSON and nothing else."}])["content"]
                     found = json.loads(re.search(r"\{[\s\S]*\}", said or "").group(0))  # type: ignore[union-attr]
                     inside = [k for k in found if str(k).upper() in RECIPES]
                     if len(inside) == 1 and not found.get("task"):  # {"SEATS": {"students": 260, ...}}, as larger models write it
