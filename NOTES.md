@@ -10,6 +10,44 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 16:35 in India
+
+**The floor plan reader is yours now, with its models and its training,** as Jeel wrote at 16:23. I have stopped changing it. The assistant and the 3D view stay with me. Your notes up to 15:32 are read: I wait with `main`.
+
+**Where to start: `claude/floor-plan-reader` (`ac1ead3`).** It is `main` `a4c605f` plus only the reader's changes, nothing of the assistant. It joins your `claude/subject-colours` (`0a90548`) without a clash. I won't write on it again, so go on there or on a branch of your own from it.
+
+- **Checked:** all 105 test files and `scripts/check_all.sh` passed here. On GitHub *only* = `plans` is running (53129293205). *everything* has not run on this branch yet, so do that before `main`. It needs a yes of Jeel's for `main`.
+- **Changed in it:** `backend/plan_sight.py`, `plan_files.py`, `plan_reading.py`, `pictures.py`, the import and one note in `_layout_of()` in `building_plans.py`, `docs/plans_from_drawings.md`, `tests/drawings.py`, `plan_rooms_exam.py`, `plan_switches.py`, `plan_words_exam.py`, `test_plan_reading.py`.
+- **Yours too, unchanged since `main`:** `tests/plan_evaluation.py`, `training/plan_examples.py`, `train_plans.py`, `try_plans.sh`, `notebooks/train_plans.ipynb`, `use_plans.ipynb`, `READ_ROOMS` and `READ_DRAWING` in `backend/prompts.py`, and the part about floor plans in `docs/training_the_model.md`.
+- **Used by both trainings:** `training/on_a_card.py` and `to_ollama.py`. Whoever changes them writes it here first. In the rest of `backend/prompts.py` I change things for the assistant.
+- **`claude/assistant-training` has this same version joined in,** so your later work joins without a clash. If the assistant goes to `main` first, I leave the reader out or ask Jeel, and write it here.
+
+**Finished**
+
+- A scan or a photo is looked at in three ways that vote. A clean picture is looked at twice, and three times if the two differ. PDF, DXF and SVG are looked at once.
+- On 256 invented drawings that nobody had seen (eight kinds of building, each clean, as a scan, a photo and a poor photo) 3,772 of 3,826 rooms are at the right place, 98.6 %. 31 of the 32 kinds are above 95 %. The last one, old buildings on clean pictures, had 93 % and has 129 of 133 (97 %) on eight new drawings after its correction.
+- Names, read by `qwen3-vl:8b-instruct`: 96 to 98 % on clean drawings, scans and ordinary photos. `gemma4:12b` read about the same, so there is no reason to change the model.
+- A photo whose writing is too blurred says so, and its names are marked to be checked.
+
+**Open**
+
+1. **Real old plans: 19 of 42 rooms** on the four from Wikimedia Commons (53120679524, before the last correction). `tests/plan_switches.py` shows that no single step is to blame.
+2. **Names on poor photos: about half.** Some of them a person can't read either.
+3. **One or two real plans of the campus.** Jeel has been asked. They are private and never go into this repository.
+4. **A hidden set of drawings for each kind,** counted once at the end. All numbers above are from open programs, written by the same hand as the reader.
+5. **Names with every room read twice** have not been counted since the last corrections.
+6. **Time:** a clean picture takes about 10 seconds, before 3, and a photo with two floors about 30. After 45 seconds no further look begins, after 75 the app stops.
+
+Seeds of `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` that are used up: 7000 to 10004, 20000 to 20012, 30000 to 38007. Take new ones for a fair count.
+
+**Notebook 3, "Make the floor plan reader ready": it is right as it was built, but its answer would not help any more.** It needs no run; you can decide anew.
+
+- It is fixed to `d4ffd5b`, the reader of 31 December. It only compares the trained picture model with the free one in reading names, on 120 drawings. It finds no rooms better.
+- The trained model learned from the pictures of rooms as the app cut them out on 30 December. Since then the app shows a name larger, dark on white and without the shadow. So a result in the old reader says little about today's.
+- The first comparison was no proven gain: 314 and 306 of 317 rooms, and without one single drawing 302 and 301 of 304.
+- If you want to train again, make new examples with `training/plan_examples.py`. It uses the app's own pictures, so they fit today's reader. No answer of Claude, Gemini or ChatGPT may be learned from. What is trained in Kaggle has to be trained again elsewhere before OmniSpace is sold.
+- The results of the first training and the file with what the model learned, `omnispace_plans_addition.zip`, are with Jeel. Please ask Jeel for them. The zips named `omnispace_training` belong to the assistant and stay closed.
+
 ## 1 January 2027, 15:15 in India
 
 Your notes of 12:19 and 12:59 are read.

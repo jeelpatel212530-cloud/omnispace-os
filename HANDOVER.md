@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 15:57 in India)
+## Where everything stands (1 January 2027, 16:10 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,8 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `a4c605f` | Everything up to 1 January, 11:36: two classes in one room lie below each other, and the app opens faster in a large college (from the Claude on the Mac). Before that, in `11f6123`: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53098320958, as the Claude on the Mac notes at 12:59) and free |
-| `claude/assistant-training` | `44b49dc`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `71e1080`, still moving | The next round of the assistant: above 95 % in every kind of question. The reader below is joined into it | Claude Duet works on it. It needs a new yes for `main` |
+| `claude/floor-plan-reader` | `ac1ead3` | `main` `a4c605f` and everything new in the floor plan reader | **With the Claude on Jeel's Mac since 1 January, 16:23.** It needs *everything* on GitHub and a yes for `main` |
 | `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds `main` up to `11f6123`, with the full check all green; `a4c605f` still has to be joined in. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -75,7 +76,7 @@ Codex and Gemini tested in several rounds, and what they found was corrected wit
 Both were trained on Kaggle on 30 December, the assistant once more on 31 December, and **neither training was worth taking over yet**. OmniSpace still uses the free models as they come.
 
 - **The assistant** (`qwen3:4b-instruct`): on the hidden test the trained model got 499 of 556 right, today's 502 (90 %), and in a second run with the same examples 493 against 501. English gained a little, the other languages lost more, both times. Rewards and penalties brought nothing either. Counted without reading a question: about half of its mistakes come from the app and not from the model, and the training made the answers a third shorter, so facts went missing.
-- **The reader of floor plans** (`qwen3-vl:8b-instruct`): on the 59 sheets that both read, normal plans went from 306 to 314 of 317 rooms. Seven of those are on a single drawing (number 30); without it, it is 301 and 302 of 304. So this is not a proven gain. 120 new drawings decide it, see below.
+- **The reader of floor plans** (`qwen3-vl:8b-instruct`): on the 59 sheets that both read, normal plans went from 306 to 314 of 317 rooms. Seven of those are on a single drawing (number 30); without it, it is 301 and 302 of 304. So this is not a proven gain. Today's free model stays. The reader and its training are with the Claude on the Mac now.
 - **The bar for the pilot,** agreed with Jeel on 30 December: 98 % on the hidden test, and nothing made up. Not reached.
 - **The hidden test** is 556 questions that are kept outside of this repository. It was used twice, with the same examples, and only its totals were looked at. It never comes to GitHub, and nobody reads it to improve the assistant. `omnispace_training.zip` holds answers from it: do not open that file, and do not ask Jeel for it. The next training needs a new hidden test.
 - **New questions are the honest measure:** each new invented college gave 85 to 92 % at first sight, whatever was corrected before.
@@ -203,7 +204,7 @@ Fresh seeds after that: coloured plans 171 of 171 on photos and 165 of 173 on po
 
 Next: the real old plans, the names with every room read twice, a hidden set of drawings for each kind.
 
-**The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
+**Notebook 3, "Make the floor plan reader ready",** is right as it was built and needs no run. It is fixed to `d4ffd5b`, the reader of 31 December, and only compares the trained picture model with the free one in reading names. The trained one learned from pictures of rooms as the app cut them out before 31 December, and today's look different, so its result would say little about today's reader. The first comparison was no proven gain. The Claude on the Mac can decide anew.
 
 ### What Jeel decided
 
@@ -221,10 +222,11 @@ Next: the real old plans, the names with every room read twice, a hidden set of 
 | Whatever costs money, goes public or sends a plan to a service outside is Jeel's choice, each time | 26 and 29 Dec |
 | The interactive 3D goes into `main` ("add it to main"): done by the Claude on the Mac, 31 December | 31 Dec |
 | A better model for the assistant, with more than 95 % right in every kind of question, each kind counted on its own | 31 Dec |
-| The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Today: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 % | 31 Dec |
+| The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Jeel was told that day: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 %. On 1 January: 98.6 % of the rooms on invented drawings, 19 of 42 on real old plans | 31 Dec |
 | Admins can select and change every single thing in the 3D building. Claude Duet does it on a new branch, in small rounds that Jeel tries. The planner in words (`plan_words.py`, `interior_words.py`) is with the Claude on the Mac | 31 Dec |
 | The assistant's corrections go into `main` too ("yes all corrections goes in too"): done, `11f6123` | 31 Dec |
-| Who does what: Claude Duet the plan reader, the assistant and the training; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
+| Who does what: Claude Duet the assistant with its training, and the 3D view; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
+| The Claude on the Mac takes over the floor plan reader, with its models and its training | 1 Jan, 16:23 |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 | The models are trained online (Kaggle so far), and the pilot runs on the campus's own computer | 1 Jan |
 
@@ -232,7 +234,7 @@ Still without an answer: a light look for the pages, offered on 29 December. Do 
 
 ### What waits on Jeel
 
-1. The notebook "3 Make the floor plan reader ready" in Kaggle, then `omnispace_plans_check.zip`. The second run with `gemma4:12b` came back on 1 January, 15:50: with the corrected app (`707f4f5`) it has 605 of 625 right (96.8 %), 593 before; today's `qwen3:4b-instruct` had 575. The bar for the pilot is 98 % (613) and nothing made up. Claude Duet suggested the larger one for the pilot; Jeel has not decided, and nothing changes in `main` without a yes.
+1. No notebook is left to run. "3 Make the floor plan reader ready" is dropped since 1 January, 16:10, because today's picture model already reads 97 % of the names; the next notebook is the third hidden test. The second run with `gemma4:12b` came back on 1 January, 15:50: with the corrected app (`707f4f5`) it has 605 of 625 right (96.8 %), 593 before; today's `qwen3:4b-instruct` had 575. The bar for the pilot is 98 % (613) and nothing made up. Claude Duet suggested the larger one for the pilot; Jeel has not decided, and nothing changes in `main` without a yes.
 2. Trying the new round of the 3D building (`claude/3d-every-detail`) on the private page, and saying what should be better, or yes to `main`.
 3. The seven tests before the deployment (1 to 6 and 14). A test counts as passed only when Jeel says so.
    - **All seven are done, on Jeel's word to the Claude on the Mac** (31 December, 22:43 and 22:44, see `claude/mac-notes`).
