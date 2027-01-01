@@ -1359,6 +1359,12 @@ class TestWhatTheModelKnewAndTheAppTookAway(ModelCase):
         self.answers = ["The last evening of the evening class is on 10 March."]
         self.assertIn("10 March", self.ask("When is the last evening of the evening class?")["response"])
 
+    def test_what_it_comes_to_is_said(self) -> None:
+        """ "You pay only for the evenings that are left": right, and the person still does not know what to pay."""
+        self.add("Evening classes. Each class has nine evenings of two hours. The fee of 3,150 rupees includes 20 kilos of clay. Whoever joins late pays only for the evenings that are left.", "Evening classes.txt")
+        self.answers = ["You pay only for the evenings that are left."] * 4
+        self.assertIn("2100 rupees", self.ask("I join the evening class after the first three evenings. What do I pay?")["response"].replace(",", ""))
+
     def test_a_word_that_the_document_does_not_use(self) -> None:
         """ "For how many days can visitors see the show?": the 14 days were right, and were thrown away because no document says "visitors"."""
         self.add("End-of-year show. The show runs from 4 June to 17 June, daily from 11:00 to 19:00.", "End-of-year show.txt")

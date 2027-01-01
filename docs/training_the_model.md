@@ -78,9 +78,9 @@ It needs an NVIDIA card with at least 12 GB, better 16, beside the model that re
 
 **What the app does with a model's sums.** Most mistakes in the open question sets are sums: a price for several things, a date some days before another one, a time after two parts and a break.
 
-- The program works out what it can read for certain and gives it to the model as a line "Compared: ..." (`backend/quantities.py`, `price_list.py`, `put_together.py`, `over_time.py`, `worked_times.py`, `what_is_left.py`). Where the document or the question leaves a doubt, it says nothing.
+- The program works out what it can read for certain and gives it to the model as a line "Compared: ..." (`backend/quantities.py`, `price_list.py`, `put_together.py`, `over_time.py`, `worked_times.py`, `what_is_left.py`, `by_amount.py`, `one_more_rule.py`). Where the document or the question leaves a doubt, it says nothing.
 - A number that no document holds is not believed from a small model. A model with 10 billion parameters or more keeps it when it follows step by step from the document and the question (`backend/steps.py`). It reckons badly in its head, so for a time or a date it is asked to write every step with its result, and the program corrects a wrong one.
-- `tests/assistant_exam_sums.py` and `tests/assistant_exam_sums_two.py` hold 64 questions about nothing but sums.
+- `tests/assistant_exam_sums.py`, `assistant_exam_sums_two.py` and `assistant_exam_sums_three.py` hold 106 questions about nothing but sums. On the third, in other words than before, `gemma4:12b` had 33 of 42 right at first sight and `qwen3:4b-instruct` 29: new wordings are still the weakest point.
 
 ### The first training of the assistant (Kaggle, 30 and 31 December 2026): no gain, twice
 

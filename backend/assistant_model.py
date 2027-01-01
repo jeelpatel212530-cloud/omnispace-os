@@ -557,6 +557,8 @@ def ask_model(
     def other_price(text: str) -> bool:
         """The program has worked out what the person pays, and the answer names other prices, neither that one nor one that it is a part of."""
         said = {n for n, unit in quantities(text) if unit == "rupee"}
+        if results and sources and not said and not done.suggestion and not _NOTHING.search(text):  # "You pay only for the evenings that are left", and not what that comes to
+            return bool(re.search(r"\b(?:what|how\s+much)\b[^?]*\b(?:pay|costs?|price|come\s+to|owe)\b|\bhow\s+much\s+(?:is|are)\b", in_english or question, re.I)) and not re.search(r"\bfree\b|\bno\s+(?:charge|cost)", text, re.I) and not {f"{float(results[0]):g}"} & numbers_in(text)
         if not results or done.suggestion or not said or _NOTHING.search(text) or not (_PRICE.search(in_english or question) or left and re.search(r"\b(?:earn\w*|get|gets|paid)\b", in_english or question, re.I)):
             return False
         prices = [float(n) for n, unit in quantities(" ".join(sources.values())) if unit == "rupee"]
