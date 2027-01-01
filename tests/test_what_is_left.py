@@ -32,6 +32,12 @@ class TestWhatIsLeft(unittest.TestCase):
         for question in ("Do I have to bring music to the dance exam?", "What does the dance exam cost?", "What does the second try of the dance exam cost?"):
             self.assertEqual(what_is_left(question, 2027, [dance]), [], question)
 
+    def test_everybody_together_and_points_for_being_late(self) -> None:
+        tour = "Museum tour. Two guides and 25 visitors come along. An essay that is late loses 3 points for each day, and after 4 days it is not accepted."
+        for question, said in (("How many people go on the museum tour altogether?", ["2 guides and 25 visitors are 27 people."]), ("My essay is 2 days late. How many points do I lose?", ["2 days at 3 points each are 6 points."]),
+                               ("My essay is five days late. How many points do I lose?", ["5 days late is more than 4 days, so it is not accepted any more."]), ("How many guides come along?", []), ("How many points does the essay have?", [])):
+            self.assertEqual(what_is_left(question, 2027, [tour]), said, question)
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)

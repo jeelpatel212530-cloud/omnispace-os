@@ -64,17 +64,24 @@ def days_and_a_fee(question: str, passages: Sequence[str]) -> List[str]:
 
 def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     """ "How much cheaper is a ride with the card than a single one?", when a ride costs 15 rupees and a card for 30 rides 360."""
-    asked = re.search(r"\b(?:cheaper|less|save|saves|saved)\b", question, re.I) and re.search(r"\b(?:an?|one|each|every|per)\s+(?:single\s+)?([a-z]{3,}?)s?\b(?=[^?]*\b(?:card|pass|pack\w*|booklet|ticket\s+for)\b)", question, re.I)
-    if not asked or re.search(r"\b\d+\s+[a-z]{3,}s\b", in_digits(question)):
+    asked = re.search(r"\b(?:an?|one|each|every|per)\s+(?:single\s+)?([a-z]{3,}?)s?\b(?=[^?]*\b(?:card|pass|pack\w*|booklet|ticket\s+for)\b)", question, re.I)
+    less = bool(re.search(r"\b(?:cheaper|less|save|saves|saved)\b", question, re.I))
+    whole = re.search(r"\b(?:save|cheaper|less)\b[^?]*\b(?:card|pass|pack|booklet)\b[^?]*?\b(\d{1,3})\s+([a-z]{3,}?)s\b", in_digits(question), re.I)  # "How much do I save with the card for ten meals?"
+    if not whole and (not asked or re.search(r"\b\d+\s+[a-z]{3,}s\b", in_digits(question)) or not less and not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", question, re.I)):
         return []
-    thing = re.escape(asked[1].lower())
+    called = (whole[2] if whole else asked[1]).lower()  # type: ignore[index]
+    thing = re.escape(called)
     for text in passages:
         plain = digits(in_digits(text))
-        single = re.search(rf"\b(?:an?|one|single|each|1)\s+(?:single\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
+        single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
         many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+{thing}s?\b[^.;]{{0,20}}?\b(?:costs?|is|for)\s+(\d+)\s*rupees", plain, re.I)
         if single and many and int(many[1]) > 1 and int(many[2]) < int(many[1]) * int(single[1]):
-            each = round(int(many[2]) / int(many[1]), 2)
-            return [f"{many[2]} rupees for {many[1]} are {each:g} rupees for one {asked[1].lower()}, and that is less than {single[1]} rupees by {round(int(single[1]) - each, 2):g} rupees."]
+            each, apart = round(int(many[2]) / int(many[1]), 2), int(many[1]) * int(single[1])
+            if whole:
+                return [f"{many[1]} times {single[1]} rupees is {apart} rupees, and the card costs {many[2]} rupees: that saves {apart - int(many[2])} rupees."] if whole[1] == many[1] else []
+            if not less:
+                return [f"{many[2]} rupees for {many[1]} are {each:g} rupees."]
+            return [f"{many[2]} rupees for {many[1]} are {each:g} rupees for one {called}, and that is less than {single[1]} rupees by {round(int(single[1]) - each, 2):g} rupees."]
     return []
 
 

@@ -152,5 +152,38 @@ def bring_your_own(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+_PEOPLE = r"(?:people|persons|students|teachers|members|guests|visitors|helpers|children|adults|girls|boys|players|doctors|nurses|trainers|guides|drivers|workers)"
+
+
+def all_of_them(question: str, passages: Sequence[str]) -> List[str]:
+    """ "How many people go on the trip, teachers included?", when three teachers and 36 students come along."""
+    if not re.search(r"\bhow\s+many\s+(?:people|persons|of\s+(?:us|them))\b", question, re.I) or not re.search(r"\b(?:includ\w*|altogether|together|in\s+all|in\s+total|counting)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"many", "peopl", "inclu", "toget", "altog", "total"}
+    for passage in passages:
+        lines = _SENTENCES.split(digits(in_digits(passage)))
+        found = {(a, x.lower(), b, y.lower()) for s in lines for a, x, b, y in re.findall(rf"\b(\d{{1,4}})\s+({_PEOPLE})\s+and\s+(\d{{1,4}})\s+({_PEOPLE})\b", s, re.I)}
+        if len(found) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", lines[0].lower())}:
+            (a, x, b, y), = found
+            return [f"{a} {x} and {b} {y} are {int(a) + int(b)} people."]
+    return []
+
+
+def points_lost(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I hand in three days late. How many points do I lose?", when it is 4 points for each day, and after 6 days it is not accepted any more."""
+    late = re.search(r"\b(\d{1,3})\s+(days?|hours?|weeks?)\s+(?:too\s+)?late\b", in_digits(question), re.I)
+    if not late or not re.search(r"\b(?:points?|marks?|percent)\b", question, re.I):
+        return []
+    unit, n = late[2].lower().rstrip("s"), int(late[1])
+    rules = {(int(k), what.lower().rstrip("s")) for s in _each_sentence(passages) for k, what in re.findall(rf"\b(\d{{1,2}})\s+(points?|marks?|percent)\s+(?:off\s+|less\s+)?(?:for\s+(?:each|every)|a|an|per|each|every)\s+(?:late\s+)?{unit}\b", s, re.I)}
+    ends = {int(k) for s in _each_sentence(passages) for k in re.findall(rf"\bafter\s+(\d{{1,2}})\s+{unit}s?\b[^.;]*\bnot\s+(?:accepted|taken|marked)\b", s, re.I)}
+    if len(rules) != 1 or len(ends) > 1:
+        return []
+    (each, what), = rules
+    if ends and n > min(ends):
+        return [f"{n} {unit}s late is more than {min(ends)} {unit}s, so it is not accepted any more."]
+    return [f"{n} {unit}{'s' if n != 1 else ''} at {each} {what}{'s' if each != 1 and what != 'percent' else ''} each are {n * each} {what}{'s' if what != 'percent' else ''}."]
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)

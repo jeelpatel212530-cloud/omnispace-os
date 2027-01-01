@@ -107,6 +107,7 @@ def _script(text: str) -> str:
 _ENGLISH = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|for|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|costs?|days?|rooms?|free|rupees)\b", re.I)
 
 
+_ENGLISH_TOO = re.compile(r"\b(?:may\s+(?:i|we)|i|we|us|our|should|would|could|keep|take|bring|use|get|buy|find|need|want|please|tell|still|any|without|before|after|here|there)\b", re.I)  # "May I keep a goldfish in Oar House?"
 _ENGLISH_ONLY = re.compile(r"\b(?:the|is|are|what|which|how|who|when|where|does|can|cannot|with|my|and|of|you|your|it|we|there|this|that|has|have|from|to|not|costs|days|rooms|open|until|between)\b", re.I)
 
 
@@ -116,7 +117,7 @@ def _other_language(question: str, answer: str) -> bool:
         return False
     if _script(question) != _script(answer):
         return True
-    return len(question.split()) >= 5 and not _ENGLISH.search(question) and len(_ENGLISH.findall(answer)) >= 2
+    return len(question.split()) >= 5 and not _ENGLISH.search(question) and not _ENGLISH_TOO.search(question) and len(_ENGLISH.findall(answer)) >= 2
 
 
 _ABROAD = re.compile(

@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
 from backend import deps
-from backend.assistant_model import _only_lists
+from backend.assistant_model import _only_lists, _other_language
 from backend.assistant import _claims_a_change
 from backend.assistant_model import _MAY_I, _YES_AND_NO, _other_half, _right_english, _without_a_doubtful_yes, _without_a_loop, _without_a_yes_that_is_taken_back, _without_the_question, in_simple_english, in_their_language, in_their_language, not_english, numbers_in, still_english, to_translate
 from backend.core import campus_timezone, utc_now
@@ -229,6 +229,10 @@ class TestWithAModel(ModelCase):
         self.add("The rowing club meets on Mondays at 16:45 at the pier. A snack costs 16.50 rupees.", "Rowing club.txt")
         self.answers = ["The rowing club meets on Mondays at 16.45."] * 3
         self.assertIn("at 16:45", self.ask("When does the rowing club meet?")["response"])
+
+    def test_a_short_question_is_english_too(self) -> None:
+        self.assertFalse(_other_language("May I keep a goldfish in Oar House?", "Yes, you may keep a goldfish in Oar House."))
+        self.assertTrue(_other_language("Darf man im Haus einen Goldfisch halten?", "Yes, you may keep a goldfish in the house."))
 
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""
