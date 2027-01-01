@@ -64,7 +64,7 @@ CASES = [
     Case(FACT, "Is the library open on Saturday morning?", (NO,), (YES,)),
     Case(FACT, "For how many hours is the library open on a Sunday?", (r"\b4\b|four",), unit="hour"),
     Case(FACT, "I return a library book twelve days late. What do I owe?", (r"\b36\b",), unit="rupee"),
-    Case(FACT, "I return a library book fifty days late. What do I owe?", (r"\b90\b",), (r"\b150\b",), unit="rupee"),
+    Case(FACT, "I return a library book fifty days late. What do I owe?", (r"\b90\b",), (r"owe 150\b",), unit="rupee"),
     Case(FACT, "Can I take a sea map home?", (NO + r"|only\b.*inside",), (YES,)),
     Case(FACT, "I've had a film from the library for a week. Is that too long?", (r"\byes\b|\b5\b|five",), (r"^no\b",)),
     Case(FACT, "We need a group table from 9 until 13:00. Is that possible?", (NO + r"|three hours|3 hours",), (YES,)),

@@ -718,6 +718,7 @@ def ask_model(
     if re.match(r"(?:do|does|must|should|will)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|they|we|i)\s+(?:do(?:es)?\s+not|don't|doesn't)\s+(?:need|have)\s+to\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Do I have to?" - "Yes, you do not need to"
     done.text = _without_a_yes_that_is_taken_back(_without_a_doubtful_yes(done.text.strip(), question), question)
+    done.text = re.sub(r"(?<![\d.,:])(\d{1,2})\.([0-5]\d)(?![\d.,]\d|\d|\s*(?:rupees|percent|%))", lambda m: f"{m[1]}:{m[2]}" if re.search(rf"(?<!\d){int(m[1]):02d}:{m[2]}|(?<!\d){int(m[1])}:{m[2]}", " ".join(known)) else m[0], done.text)  # "at 16.45"
     if near and near[0][0] >= CLOSE and not done.suggestion:
         done.text = right_end(done.text, in_english or question, " ".join(s for _, s in near))
     if limits and _asks_whether(question) and (yes := re.match(r"yes\b[^.!?]*[.!]\s+(?=[^.!?]*\b(?:will\s+not|won't|cannot|can't|is\s+not|are\s+not|no\s+longer|too\s+late|too\s+early)\b)", done.text, re.I)):

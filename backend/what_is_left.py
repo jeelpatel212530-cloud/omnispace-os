@@ -119,5 +119,38 @@ def earned(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+def with_a_repeat(question: str, passages: Sequence[str]) -> List[str]:
+    """ "I failed once. What have I paid after the second try?", when the exam costs 150 rupees and trying again 75, or half."""
+    if not re.search(r"\b(?:second\s+(?:try|attempt|time)|repeat\w*|again|failed?\s+once|retake|resit)\b", question, re.I) or not re.search(r"\b(?:together|altogether|in\s+(?:all|total)|have\s+(?:i|we)\s+paid|after\s+the\s+second)\b", question, re.I) or not re.search(r"\b(?:pay|paid|costs?|price|rupees)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())}
+    for passage in passages:
+        text = digits(passage)
+        if not asked & {w[:5] for w in re.findall(r"[a-z]{4,}", _SENTENCES.split(text)[0].lower())}:
+            continue
+        again = re.search(r"\b(?:repeat\w*|(?:try|take\s+it|sit\s+it)\s+again|second\s+(?:try|attempt|time)|retake|resit)\b([^.;]*)", text, re.I)
+        half, price = (bool(re.search(r"\bhalf\b", again[1], re.I)), re.search(r"\b(\d+)\s*rupees", again[1])) if again else (False, None)
+        first = {int(n) for n in re.findall(r"\b(?:(?:it|exam|test|course|first\s+(?:try|attempt))\s+costs?|fee\s+is)\s+(\d+)\s*rupees", text, re.I)}
+        if len(first) != 1 or not half and not price:
+            continue
+        one = first.pop()
+        other = one / 2 if half and not price else int(price[1]) if price else 0
+        return [f"{one} rupees and {other:g} rupees for the second time are {one + other:g} rupees."]
+    return []
+
+
+def bring_your_own(question: str, passages: Sequence[str]) -> List[str]:
+    """ "Do I have to bring gloves?", when "ropes are provided, gloves are not": a small model takes that for a no."""
+    asks = re.search(r"\b(?:bring|have|need)\s+(?:along\s+)?(?:my\s+(?:own\s+)?|our\s+(?:own\s+)?|an?\s+|some\s+)?([a-z]{4,}?)s?\b", question, re.I) if re.match(r"\W*(?:do|must|should|will)\b", question, re.I) else None
+    if not asks:
+        return []
+    for s in _each_sentence(passages):
+        hit = re.search(rf"\b(?:provided|lent|given\s+out|there\s+for\s+everybody|included)\b[^.;]*?\b({re.escape(asks[1])}s?)\s+(?:is|are)\s+not\b|\b({re.escape(asks[1])}s?)\s+(?:is|are)\s+not\s+(?:provided|lent|given\s+out|included)\b", s, re.I)
+        if hit:
+            thing = hit[1] or hit[2]
+            return [f"{thing[0].upper()}{thing[1:].lower()} {'are' if thing.endswith('s') else 'is'} not provided, so everybody has to bring their own."]
+    return []
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)

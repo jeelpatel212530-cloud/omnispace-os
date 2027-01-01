@@ -23,6 +23,15 @@ class TestWhatIsLeft(unittest.TestCase):
         ):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [said], question)
 
+    def test_a_second_try_and_what_is_not_provided(self) -> None:
+        dance = "Dance exam. It costs 300 rupees, and whoever fails can try again for 120 rupees. Music is provided, shoes are not."
+        half = "Dance exam. The fee is 300 rupees; a repeat costs half."
+        self.assertEqual(what_is_left("I failed the dance exam once. What do I pay altogether with the second try?", 2027, [dance]), ["300 rupees and 120 rupees for the second time are 420 rupees."])
+        self.assertEqual(what_is_left("What do the dance exam and one repeat cost together?", 2027, [half]), ["300 rupees and 150 rupees for the second time are 450 rupees."])
+        self.assertEqual(what_is_left("Do I have to bring shoes to the dance exam?", 2027, [dance]), ["Shoes are not provided, so everybody has to bring their own."])
+        for question in ("Do I have to bring music to the dance exam?", "What does the dance exam cost?", "What does the second try of the dance exam cost?"):
+            self.assertEqual(what_is_left(question, 2027, [dance]), [], question)
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)

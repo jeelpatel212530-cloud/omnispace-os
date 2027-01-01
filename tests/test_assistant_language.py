@@ -225,6 +225,11 @@ class TestWithAModel(ModelCase):
         self.answers = [left, left, "I do not know that."]
         self.assertEqual(self.ask("I work 5 hours on one day as a helper at the ice rink. What is left after lunch is deducted?")["response"], left)
 
+    def test_a_time_with_a_dot(self) -> None:
+        self.add("The rowing club meets on Mondays at 16:45 at the pier. A snack costs 16.50 rupees.", "Rowing club.txt")
+        self.answers = ["The rowing club meets on Mondays at 16.45."] * 3
+        self.assertIn("at 16:45", self.ask("When does the rowing club meet?")["response"])
+
     def test_today_is_no_answer_to_when(self) -> None:
         """Asked when the semester begins, a small model took the date of today from the clock."""
         self.add("The library is open on weekdays until 19:00.", "Library.txt")
