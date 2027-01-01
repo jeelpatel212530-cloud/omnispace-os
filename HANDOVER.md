@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 13:25 in India)
+## Where everything stands (1 January 2027, 14:01 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `11f6123` | Everything up to 1 January, 00:51: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53024416200) and free |
-| `claude/assistant-training` | `6a24503`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `707f4f5`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
 | `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds the newest `main` (`11f6123`), and the full check is all green. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -136,7 +136,8 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
 9. **Orders hidden in documents:** by their words (`TOLD_WHAT_TO_ANSWER` in `backend/prompts.py`), and by their meaning with one direction learned from about 660 examples (`backend/orders_examples.py`, `backend/orders_in_documents.py`, ridge regression) instead of the three nearest. `tests/orders_exam.py` measures it. After a change of the examples run it on GitHub (*only* = `try`, *runs* = `tests.orders_exam`, *model* = `qwen3:0.6b`) and put its last two lines into `DIRECTIONS`; a test says when that was forgotten.
 10. **Also on 1 January:** questions about rooms need no model any more, in nine languages (`backend/rooms_abroad.py`, `backend/room_words.py`, `backend/room_sizes.py`; `tests/without_a_model.py EXAM` asks a set without a model: 95 of 95 and 50 of 50 new questions about rooms). A larger model keeps its sums when they follow step by step from the document (`backend/steps.py`, only where the name of the model says 10 billion parameters or more: `reckons_well` in `backend/local_llm.py`), and is asked to go on when it stops before the last sum (`TO_THE_END`). More is worked out by the program: `backend/what_is_left.py` (what is missing, still fits or is left, dates before and after, wages, a second try), `backend/over_time.py` (the first hour free, a highest late fee, a monthly fee for a year), and in `backend/put_together.py` group prices, cheaper from the nth on, and hours of the thing that is meant. `main` at `a4c605f` is joined into the branch.
 11. **What was learned from Gemma's sums:** it reckons well, but the app threw some of its right answers away, because no document holds the result. `backend/steps.py` now follows up to two steps at once (13:30, 40 and 20 minutes: 14:30), half hours and years. `counted` in `backend/quantities.py` no longer compares a child's age with a number of people. Of all open questions, the program works out a sum for 117, and 115 are right.
-12. Next: read 53109703562 and 53109714297, then hand over a shorter notebook with Gemma alone for the hidden test, better training examples (complete answers, more in the other languages).
+12. **Handed to Jeel on 1 January:** a shorter notebook with Gemma alone for the hidden test, at version `707f4f5`. Its result comes back as `omnispace_gemma.zip`.
+13. Next: read 53109703562 and 53109714297 to the end, better training examples (complete answers, more in the other languages).
 
 ### Work in progress: the floor plan reader's round
 
