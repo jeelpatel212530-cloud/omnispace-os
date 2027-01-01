@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=71412304bab5" />
-  <link rel="stylesheet" href="/static/styles.css?v=71412304bab5" />
+  <link rel="stylesheet" href="/static/building_play.css?v=8a9e9a82242c" />
+  <link rel="stylesheet" href="/static/styles.css?v=8a9e9a82242c" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -186,17 +186,22 @@
             <button type="button" class="pill" data-act="ttSpan" data-span="day" aria-pressed="true">Day</button>
             <button type="button" class="pill" data-act="ttSpan" data-span="week" aria-pressed="false">Week</button>
           </span>
+          <span id="ttShift" class="pills hidden" role="group" aria-label="Shift"></span>
           <span class="date-steps">
             <button type="button" class="btn" data-act="ttMove" data-by="-1" aria-label="Earlier">‹</button>
             <label><span class="sr-only">Date</span><input id="ttDate" type="date" /></label>
             <button type="button" class="btn" data-act="ttMove" data-by="1" aria-label="Later">›</button>
             <button type="button" class="btn" data-act="ttMove" data-by="0">Today</button>
           </span>
+          <label><span class="sr-only">Class of students</span><select id="ttGroup"></select></label>
           <label><span class="sr-only">Building</span><select id="ttBuilding"></select></label>
           <label><span class="sr-only">Room</span><select id="ttRoom"></select></label>
           <button type="button" class="btn" data-act="daysOff" data-may="daysOff">Days without classes</button>
+          <button type="button" class="btn" data-act="dayPlan" data-may="daysOff">Shifts and breaks</button>
         </div>
         <h3 id="ttTitle" aria-live="polite"></h3>
+        <div id="sameNames"></div>
+        <div id="ttBreaks"></div>
         <div id="timetable"></div>
         <div class="inline-actions"><button type="button" class="btn" data-act="exportIcs">Save the timetable as a calendar file</button></div>
       </div>
@@ -271,7 +276,7 @@
             <p class="muted">A weekly timetable as CSV. Names, email addresses and phone numbers in it are left out.</p>
             <form id="csvForm" class="form-grid">
               <label class="full">CSV file <input id="csvFile" type="file" accept=".csv,text/csv" /></label>
-              <label class="full">Or paste it here <textarea name="csv_text" rows="5" class="code-area" required placeholder="course_code,room_code,day,start_time,end_time,expected_headcount"></textarea></label>
+              <label class="full">Or paste it here <textarea name="csv_text" rows="5" class="code-area" required placeholder="course_code,room_code,day,start_time,end_time,expected_headcount,teacher"></textarea></label>
               <label>First day of the term <input name="first_day" type="date" required /></label>
               <label>Last day of the term <input name="last_day" type="date" required /></label>
               <div class="inline-actions full"><button type="submit" class="btn primary">Look at it first</button>
@@ -315,7 +320,7 @@
           <div class="inline-actions"><button type="submit" class="btn">Save</button><button type="button" class="btn primary" data-act="solveAlloc">Work it out</button>
             <button type="button" class="btn danger" data-act="deleteAlloc">Delete this plan</button></div>
         </form>
-        <section id="allocResult" class="card hidden" aria-label="The rooms"><div id="allocWithout"></div><p id="allocFigures"></p>
+        <section id="allocResult" class="card hidden" aria-label="The rooms"><p id="allocOld" class="notice hidden" role="status">You have changed something. What you see here was worked out before that. Save, and work it out again.</p><div id="allocWithout"></div><p id="allocFigures"></p>
           <ul id="allocNotes" class="notes"></ul><div id="allocTable"></div><div id="allocButtons" class="inline-actions"></div></section>
       </div>
     </section>
@@ -356,7 +361,7 @@
             <button type="button" class="btn danger" data-act="deleteExams">Delete this plan</button></div>
         </form>
         <div id="examRemark" class="result hidden"></div>
-        <section id="examResult" class="card hidden" aria-label="The plan"><form class="filters"><label>Show <select id="examGroup"></select></label></form>
+        <section id="examResult" class="card hidden" aria-label="The plan"><p id="examOld" class="notice hidden" role="status">You have changed something. What you see here was worked out before that. Save, and work it out again.</p><form class="filters"><label>Show <select id="examGroup"></select></label></form>
           <ul id="examNotes" class="notes"></ul><div id="examTable"></div><div id="examButtons" class="inline-actions"></div>
           <details id="examCompare"><summary>Figures, and another plan beside it</summary><label>Compare with <select id="examOther"></select></label><div id="examFigures"></div></details></section>
       </div>
@@ -966,7 +971,8 @@
       </div>
         <details class="card" id="extraRoles" data-may="makeRoles"><summary><strong>Your own roles</strong> <span class="muted">for example a head of department, a class representative or an exam coordinator</span></summary>
           <p class="muted">Three steps: name the role, tick what it may do, tick who gets it. It counts at once. Whoever makes a role is in charge of it, and nobody can give more than they may do themselves.</p>
-          <div class="grid-2">
+          <p id="rolesLoading" class="muted" role="status">Loading the roles…</p>
+          <div class="grid-2 hidden" id="rolesReady">
             <div>
               <h3>The roles</h3><ul id="crRoleList" class="rows"></ul>
               <label class="check" data-may="people"><input type="checkbox" id="crMultiRoleToggle" /> One person can have several of these roles</label>
@@ -1129,57 +1135,57 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=71412304bab5"></script>
-  <script src="/static/ui.js?v=71412304bab5"></script>
-  <script src="/static/app.js?v=71412304bab5"></script>
-  <script src="/static/rooms.js?v=71412304bab5"></script>
-  <script src="/static/qr.js?v=71412304bab5"></script>
-  <script src="/static/bookings.js?v=71412304bab5"></script>
-  <script src="/static/agent.js?v=71412304bab5"></script>
-  <script src="/static/allocation.js?v=71412304bab5"></script>
-  <script src="/static/exams.js?v=71412304bab5"></script>
-  <script src="/static/sources.js?v=71412304bab5"></script>
+  <script src="/static/roles.js?v=8a9e9a82242c"></script>
+  <script src="/static/ui.js?v=8a9e9a82242c"></script>
+  <script src="/static/app.js?v=8a9e9a82242c"></script>
+  <script src="/static/rooms.js?v=8a9e9a82242c"></script>
+  <script src="/static/qr.js?v=8a9e9a82242c"></script>
+  <script src="/static/bookings.js?v=8a9e9a82242c"></script>
+  <script src="/static/agent.js?v=8a9e9a82242c"></script>
+  <script src="/static/allocation.js?v=8a9e9a82242c"></script>
+  <script src="/static/exams.js?v=8a9e9a82242c"></script>
+  <script src="/static/sources.js?v=8a9e9a82242c"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=71412304bab5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=71412304bab5"></script>
-  <script src="/static/plan_view.js?v=71412304bab5"></script>
-  <script src="/static/places.js?v=71412304bab5"></script>
-  <script src="/static/buildings.js?v=71412304bab5"></script>
-  <script src="/static/building_plans.js?v=71412304bab5"></script>
-  <script src="/static/campus_map.js?v=71412304bab5"></script>
-  <script src="/static/way.js?v=71412304bab5"></script>
-  <script src="/static/foresight.js?v=71412304bab5"></script>
-  <script src="/static/tasks.js?v=71412304bab5"></script>
-  <script src="/static/parts.js?v=71412304bab5"></script>
-  <script src="/static/festive.js?v=71412304bab5"></script>
-  <script src="/static/festive_edit.js?v=71412304bab5"></script>
-  <script src="/static/year.js?v=71412304bab5"></script>
-  <script src="/static/attendance.js?v=71412304bab5"></script>
-  <script src="/static/repairs.js?v=71412304bab5"></script>
-  <script src="/static/visitors.js?v=71412304bab5"></script>
-  <script src="/static/assistant.js?v=71412304bab5"></script>
-  <script src="/static/computers.js?v=71412304bab5"></script>
-  <script src="/static/branches.js?v=71412304bab5"></script>
-  <script src="/static/institution.js?v=71412304bab5"></script>
-  <script src="/static/people.js?v=71412304bab5"></script>
-  <script src="/static/platform.js?v=71412304bab5"></script>
-  <script src="/static/platform_access.js?v=71412304bab5"></script>
-  <script src="/static/advanced.js?v=71412304bab5"></script>
-  <script src="/static/workspace_spatial.js?v=71412304bab5"></script>
-  <script src="/static/vertical_and_upgrades.js?v=71412304bab5"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=8a9e9a82242c"></script>
+  <script src="/static/plan_view.js?v=8a9e9a82242c"></script>
+  <script src="/static/places.js?v=8a9e9a82242c"></script>
+  <script src="/static/buildings.js?v=8a9e9a82242c"></script>
+  <script src="/static/building_plans.js?v=8a9e9a82242c"></script>
+  <script src="/static/campus_map.js?v=8a9e9a82242c"></script>
+  <script src="/static/way.js?v=8a9e9a82242c"></script>
+  <script src="/static/foresight.js?v=8a9e9a82242c"></script>
+  <script src="/static/tasks.js?v=8a9e9a82242c"></script>
+  <script src="/static/parts.js?v=8a9e9a82242c"></script>
+  <script src="/static/festive.js?v=8a9e9a82242c"></script>
+  <script src="/static/festive_edit.js?v=8a9e9a82242c"></script>
+  <script src="/static/year.js?v=8a9e9a82242c"></script>
+  <script src="/static/attendance.js?v=8a9e9a82242c"></script>
+  <script src="/static/repairs.js?v=8a9e9a82242c"></script>
+  <script src="/static/visitors.js?v=8a9e9a82242c"></script>
+  <script src="/static/assistant.js?v=8a9e9a82242c"></script>
+  <script src="/static/computers.js?v=8a9e9a82242c"></script>
+  <script src="/static/branches.js?v=8a9e9a82242c"></script>
+  <script src="/static/institution.js?v=8a9e9a82242c"></script>
+  <script src="/static/people.js?v=8a9e9a82242c"></script>
+  <script src="/static/platform.js?v=8a9e9a82242c"></script>
+  <script src="/static/platform_access.js?v=8a9e9a82242c"></script>
+  <script src="/static/advanced.js?v=8a9e9a82242c"></script>
+  <script src="/static/workspace_spatial.js?v=8a9e9a82242c"></script>
+  <script src="/static/vertical_and_upgrades.js?v=8a9e9a82242c"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=71412304bab5"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=71412304bab5"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=8a9e9a82242c"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=8a9e9a82242c"></script>
 </body>
 </html>

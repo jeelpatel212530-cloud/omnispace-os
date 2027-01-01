@@ -1060,17 +1060,21 @@
       ${rooms.length || others.length ? `<button type="button" class="btn primary" data-act="publishPlan" data-box="${box}">Add this to the campus</button>` : ""}` });
   }
   const forgetPlans = () => ["s5PromptOutput", "s5BlueprintOutput"].forEach((id) => $(id).classList.add("hidden"));
+  const lookAtWords = untilChanged("planWordsForm", () => $("s5PromptOutput").classList.add("hidden"));
+  const lookAtDrawing = untilChanged("planDrawingForm", () => $("s5BlueprintOutput").classList.add("hidden"));
   onSubmit("planWordsForm", async (f) => {
+    const still = lookAtWords();
     const res = await send("POST", `/api/v1/spatial/${here()}/generate-from-prompt`, { prompt: f.prompt, auto_publish: false });
-    showPlan("s5PromptOutput", res, { source_type: "TEXT_PROMPT", source_prompt: f.prompt });
+    if (still()) showPlan("s5PromptOutput", res, { source_type: "TEXT_PROMPT", source_prompt: f.prompt });
   });
   onSubmit("planDrawingForm", async (f) => {
+    const still = lookAtDrawing();
     const file = $("s5BlueprintFile").files[0];
     if (!file && !f.notes.trim()) throw new Error("Choose a file, or write what the plan shows.");
     const res = await send("POST", `/api/v1/spatial/${here()}/extract-blueprint`, {
       filename: file?.name || "notes.txt", blueprint_notes: f.notes, blueprint_base64: file ? (await readFile(file, "readAsDataURL")).split(",").pop() : "", auto_publish: false, picture_outside: Boolean(f.outside),
     });
-    showPlan("s5BlueprintOutput", res, { source_type: "BLUEPRINT_2D", source_prompt: f.notes, blueprint_fingerprint: res.blueprint_fingerprint || "" });
+    if (still()) showPlan("s5BlueprintOutput", res, { source_type: "BLUEPRINT_2D", source_prompt: f.notes, blueprint_fingerprint: res.blueprint_fingerprint || "" });
   });
   actions.publishPlan = async ({ box }) => {
     const res = await send("POST", `/api/v1/spatial/${here()}/publish`, plan);

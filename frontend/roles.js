@@ -52,7 +52,9 @@ const MAY = {
   cancelAny: "MAIC",
   importCalendar: "TMAIC",
   importCsv: "MAIC",
+  subjectColour: "TMAIC", // the colour of a subject in the timetable
   daysOff: "MAIC", // holidays and vacations
+  teacherNames: "MAI", // who teaches under which name: never for the platform's own team, also not while it may change things
   planExams: "MAIC", // published exams are for everybody
   giveRooms: "MAIC", // rooms for many classes at once
   approvePlans: "AIC",
@@ -134,7 +136,7 @@ const MAY = {
 };
 
 const RIGHT = {
-  book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", daysOff: "manage_timetable", planExams: "manage_timetable",
+  book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", subjectColour: "manage_timetable", teacherNames: "manage_timetable", daysOff: "manage_timetable", planExams: "manage_timetable",
   giveRooms: "manage_timetable", approvePlans: "approve_plans",
   reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
   shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", editInside: "decorate_buildings", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",

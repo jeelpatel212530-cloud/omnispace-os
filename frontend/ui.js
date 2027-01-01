@@ -67,6 +67,9 @@ function until(moment) {
   return date === campusParts().date ? time : `${dayName(date)}, ${time}`;
 }
 
+/** The style of a subject's colour. A booking made by hand has none. */
+const colourOf = (n) => (Number.isInteger(n) ? `sc sc${n}` : "");
+
 const span = (start, end) => `${clock(start)}–${clock(end)}`;
 
 function minutesInWords(minutes) {
@@ -130,14 +133,28 @@ const sameAs = (el) => {
 
 const drawn = new Set(); // every box with data in it
 
+/** The parts of a box that can be opened, by what stands on them. Without the numbers, as they may have changed. */
+function foldedParts(el) {
+  const parts = new Map();
+  el.querySelectorAll("details").forEach((d) => {
+    const name = (d.querySelector("summary")?.textContent || "").replace(/\d+/g, "#").trim();
+    parts.set(name, [...(parts.get(name) || []), d]);
+  });
+  return parts;
+}
 /** Put new content into a box. The button or field that had the focus gets it back. */
 function fill(target, html) {
   const el = typeof target === "string" ? $(target) : target;
   if (!el || el.drawnHtml === html) return;
   drawn.add(el);
   const active = el.contains(document.activeElement) ? document.activeElement : null;
+  const before = foldedParts(el);
   el.innerHTML = html;
   el.drawnHtml = html;
+  foldedParts(el).forEach((parts, name) => { // what somebody has opened stays open, unless it is not clear any more which one it was
+    const old = before.get(name);
+    if (old?.length === parts.length) parts.forEach((d, n) => { if (old[n].open) d.open = true; });
+  });
   // Styles in the text of a page are refused (see build_csp_header), so nobody can hide or move anything with a name they typed in.
   el.querySelectorAll("[data-style]").forEach((n) => { n.style.cssText = n.dataset.style; });
   if (active) [...el.querySelectorAll(active.tagName)].find(sameAs(active))?.focus({ preventScroll: true });
@@ -362,6 +379,28 @@ function onSubmit(target, work) {
       }
     });
   });
+}
+
+/** Asks with `get`. Says undefined for an answer that arrives after the answer to a later question: what is on the page is newer. */
+function inOrder(get) {
+  let [asked, shown] = [0, 0];
+  return async () => {
+    const turn = ++asked;
+    const answer = await get();
+    if (turn < shown) return undefined;
+    shown = turn;
+    return answer;
+  };
+}
+
+/**
+ * What a page says about a form is right only until the form is changed: then `forget` takes it away.
+ * An answer may also come later than the change. So: `const still = look();` before asking, and `if (!still()) return;` after it.
+ */
+function untilChanged(form, forget) {
+  let turn = 0;
+  $(form).addEventListener("input", (e) => { turn += 1; forget(e); });
+  return () => { const mine = turn += 1; return () => mine === turn; };
 }
 
 /** Run something when a list or a switch changes. When it is refused, the old choice comes back. */

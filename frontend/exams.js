@@ -18,8 +18,9 @@
   const current = () => shown.plans.find((p) => p.plan_id === open);
   const days = (p) => (p.first_day === p.last_day ? dayName(p.first_day, true) : `${dayName(p.first_day, true)} to ${dayName(p.last_day, true)}`);
 
+  const newest = inOrder(() => api(address()));
   async function load() {
-    shown = await api(address());
+    shown = await newest() || shown;
     if (open !== "new" && !current()) open = "";
     const mine = may("myAttendance") && state.data.attendance.students ? (await api(attendance("/my-exams"))).exams : [];
     $("myExamsCard").classList.toggle("hidden", !mine.length);
@@ -51,7 +52,10 @@
     }).join("") || `<li class="muted">${shown.may_plan ? "No exams planned yet. Press New exam plan." : "No exams are published yet."}</li>`);
   }
   actions.openExams = ({ id }) => { open = id; edited = false; show(); $("examTitle").focus({ preventScroll: true }); window.scrollTo(0, 0); };
-  actions.newExams = () => actions.openExams({ id: "new" });
+  actions.newExams = async () => {
+    if (shown === NOTHING) shown = await newest() || shown; // what the form begins with comes with the list
+    actions.openExams({ id: "new" });
+  };
   actions.closeExams = async () => {
     if (edited && !await ask("Leave without saving?", "What you have changed in this plan is lost.", "Leave")) return undefined;
     open = "";
@@ -102,9 +106,15 @@
     drawResult(p, planner);
   }
 
+  /** Somebody has changed the plan: what was worked out before stays to look at, and says that it is old. */
+  function touched() {
+    edited = true;
+    $("examOld").classList.remove("hidden");
+  }
   function drawResult(p, planner) {
     const r = p?.result;
     $("examResult").classList.toggle("hidden", !r);
+    $("examOld").classList.toggle("hidden", !edited);
     if (!r) return;
     const names = new Map(shown.teachers.map((t) => [t.email, t.name]));
     const byDay = groupBy(r.sittings, (s) => campusParts(s.start_time).date);
@@ -117,7 +127,7 @@
     const table = [...byDay].map(([day, sittings]) => {
       const rows = sittings.filter((s) => !chosen || isFor(s, chosen));
       return rows.length ? `<h4>${esc(dayName(day, true))}</h4><div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Exam</th><th>Groups</th><th>Rooms</th></tr></thead>
-        <tbody>${rows.map((s) => `<tr><td>${esc(span(s.start_time, s.end_time))}</td><td><strong>${esc(s.code)}</strong>${s.title && s.title !== s.code ? `<div class="muted">${esc(s.title)}</div>` : ""}</td>
+        <tbody>${rows.map((s) => `<tr><td>${esc(span(s.start_time, s.end_time))}</td><td><span class="subject ${colourOf(s.colour)}">${esc(s.code)}</span>${may("subjectColour") && s.colour != null ? ` <button type="button" class="link" data-act="examColour" data-course="${esc(s.code)}" aria-label="Change the colour of ${esc(s.code)}">Colour</button>` : ""}${s.title && s.title !== s.code ? `<div class="muted">${esc(s.title)}</div>` : ""}</td>
           <td>${esc(s.groups.join(", "))}</td><td><ul class="plain-list">${rooms(s)}</ul></td></tr>`).join("")}</tbody></table></div>` : "";
     }).join("");
     fill("examNotes", planner ? [...r.notes, ...(r.best_possible ? [] : ["This plan keeps every rule. With more time a better spread of the days might be found."])].map((n) => `<li>${esc(n)}</li>`).join("") : "");
@@ -139,6 +149,7 @@
     ].filter(Boolean).join(""));
     drawCompare(p, planner);
   }
+  actions.examColour = ({ course }) => window.chooseSubjectColour(course, draw);
   const groupsOf = (r) => [...new Map(r.sittings.flatMap((s) => s.groups).map((g) => [g.toLowerCase(), g])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const departmentsOf = (r) => [...new Set(r.sittings.map((s) => s.department).filter(Boolean))].sort();
   const isFor = (s, chosen) => (chosen.startsWith("d:") ? s.department === chosen.slice(2) : s.groups.some((g) => g.toLowerCase() === chosen.slice(2).toLowerCase()));
@@ -237,8 +248,8 @@
   const lines = () => [...document.querySelectorAll("#examLines .exam-line")].map(lineOf)
     .filter((e) => e.code || e.title || e.groups)
     .map((e) => ({ ...e, groups: e.groups.split(/[,;]/).map((g) => g.trim()).filter(Boolean), students: Number(e.students) || 0, minutes: Number(e.minutes) || 180 }));
-  $("examForm").addEventListener("input", () => { edited = true; });
-  actions.addExam = () => { edited = true; $("examLines").insertAdjacentHTML("beforeend", examLine()); $("examLines").lastElementChild.querySelector("input").focus(); };
+  $("examForm").addEventListener("input", () => { touched(); });
+  actions.addExam = () => { touched(); $("examLines").insertAdjacentHTML("beforeend", examLine()); $("examLines").lastElementChild.querySelector("input").focus(); };
   actions.moreExam = (_d, button) => {
     const line = button.closest("tr");
     const e = lineOf(line);
@@ -248,7 +259,7 @@
       <label class="check full"><input type="checkbox" name="step_free" ${e.step_free ? "checked" : ""} /> The room has to be step-free</label>`, "Done", async (_values, form) => {
       const f = form.elements;
       const more = { department: f.department.value.trim(), special: Number(f.special.value) || 0, extra: Number(f.extra.value) || 0, step_free: f.step_free.checked };
-      edited = true;
+      touched();
       line.dataset.more = JSON.stringify(more);
       button.textContent = extras(more) ? "More ✓" : "More";
       button.title = extras(more);
@@ -262,11 +273,11 @@
     const [who, day] = [$("examAwayWho").value, $("examAwayDay").value];
     if (!who || !day) throw new Error("Choose a teacher and a day.");
     if (!away.some((a) => a.email === who && a.day === day)) away.push({ email: who, day });
-    edited = true;
+    touched();
     drawAway();
   };
-  actions.dropAway = ({ n }) => { away.splice(Number(n), 1); edited = true; drawAway(); };
-  actions.dropExam = (_d, button) => { edited = true; button.closest("tr").remove(); };
+  actions.dropAway = ({ n }) => { away.splice(Number(n), 1); touched(); drawAway(); };
+  actions.dropExam = (_d, button) => { touched(); button.closest("tr").remove(); };
 
   async function save() {
     const f = $("examForm").elements;
@@ -306,7 +317,7 @@
     if (!file) return undefined;
     const r = await send("POST", address("/read-file"), { file_name: file.name, file_base64: (await readFile(file, "readAsDataURL")).split(",").pop() });
     input.value = "";
-    edited = true;
+    touched();
     $("examLines").innerHTML = [...lines(), ...r.exams].map(examLine).join("");
     return `${plural(r.exams.length, "exam")} read.${r.left_out_in_all ? ` ${plural(r.left_out_in_all, "line")} left out: ${r.left_out.slice(0, 3).map((l) => `line ${l.line}, ${l.why}`).join(" ")}` : ""} Look at them, then save.`;
   });

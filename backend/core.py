@@ -430,6 +430,8 @@ class OmniSpaceStore:
         self.looks: Dict[str, Dict[str, Any]] = {}  # own logo and colour (backend/institution_parts.py)
         self.year_events: Dict[str, Dict[str, Any]] = {}  # events of the year calendar, by institution (backend/year.py)
         self.campus_roads: Dict[str, Dict[str, Any]] = {}  # from the map of the campus, by institution (backend/campus_maps.py)
+        self.subject_colours: Dict[str, Dict[str, Any]] = {}  # the colour of each subject, by institution (backend/subject_colours.py)
+        self.teacher_names: Dict[str, Dict[str, Any]] = {}  # short names for teachers with the same name, by institution (backend/teachers.py)
         self.festive: Dict[str, Dict[str, Any]] = {}  # which animations run when, by institution (backend/festive.py)
         self.festive_own: Dict[str, Dict[str, Any]] = {}  # animations that an institution has made itself
         self.tasks: Dict[str, Dict[str, Any]] = {}  # tasks of several steps (backend/supervisor.py)

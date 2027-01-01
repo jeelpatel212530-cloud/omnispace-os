@@ -18,7 +18,9 @@ type them in again, and the college keeps control of its data.
 
 - **Only reads.** Every connection is read-only, and the only statements are "list the tables" and "read these columns".
   Nobody can type SQL.
-- **Only the chosen columns** are read. Columns with names, email addresses or phone numbers cannot be chosen.
+- **Only the chosen columns** are read. Columns with names, email addresses or phone numbers cannot be chosen. The one exception is the
+  teacher of a class in a timetable: you choose that column yourself, or *Do not read it*. Everybody who can open your timetable sees the
+  names, but visitors from another branch and the screens at the doors do not.
 - The password is encrypted with the institution's own key and never shown again. Only the institution's admin can
   connect, change or stop a source; the platform team never.
 - The connection to a database is encrypted. On a shared server only addresses on the open internet are allowed
