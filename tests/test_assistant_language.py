@@ -238,6 +238,7 @@ class TestWithAModel(ModelCase):
     def test_a_short_question_is_english_too(self) -> None:
         self.assertFalse(_other_language("May I keep a goldfish in Oar House?", "Yes, you may keep a goldfish in Oar House."))
         self.assertTrue(_other_language("Darf man im Haus einen Goldfisch halten?", "Yes, you may keep a goldfish in the house."))
+        self.assertFalse(_other_language("Was kosten 25 Eichen in der Baumschule?", "25 Eichen kosten 900 Rupees, statt 1125 Rupees."))
 
     def test_what_is_said_about_others_is_no_contradiction(self) -> None:
         said, asks = "Yes, residents have a key. Visitors are not allowed after 21:45.", "I live here and come home at midnight. Can I get in?"

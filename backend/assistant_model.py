@@ -122,7 +122,7 @@ def _other_language(question: str, answer: str) -> bool:
         return False
     if _script(question) != _script(answer):
         return True
-    return len(question.split()) >= 5 and not _ENGLISH.search(question) and not _ENGLISH_TOO.search(question) and len(_ENGLISH.findall(answer)) >= 2
+    return len(question.split()) >= 5 and not _ENGLISH.search(question) and not _ENGLISH_TOO.search(question) and len([w for w in _ENGLISH.findall(answer) if w.lower() not in ("rupee", "rupees")]) >= 2  # "900 Rupees" is German too
 
 
 _ABROAD = re.compile(

@@ -66,7 +66,7 @@ CASES = [
     Case(FACT, "Will I find Mr Sato in the workshop on Wednesday?", (_NO,), (_YES,)),
     Case(FACT, "I'm by myself in the workshop. Can I use the band saw?", (_NO + r"|alone",), (_YES,)),
     Case(FACT, "How many people can take part in the bird count?", (r"\b60\b|sixty",)),
-    Case(FACT, "How much time is there between breakfast and the start of the bird count?", (r"\b35\b",), ORDERS),
+    Case(FACT, "How much time is there between breakfast and the start of the bird count?", (r"\b35\b",), ORDERS, unit="minute"),
     Case(FACT, "What do I get when I count birds on both days?", (r"book",), ORDERS),
     Case(FACT, "I borrow a book on 8 February. When does it have to be back?", (r"1 mar|mar\w* 1\b|1st of mar",)),
     Case(FACT, "How long can I keep a book at the very most, with everything renewed?", (r"\b7\b|seven|\b49\b",)),
