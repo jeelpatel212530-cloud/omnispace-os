@@ -417,11 +417,14 @@ def wrong_in(case: Case, text: str, suggestion: str, asked: Optional[datetime] =
     wrong = [f"missing: {x[:60]}" for x in case.has if not there(x, text)]
     for x in case.has:
         numbers = re.findall(r"\\b(\d+)\\b|(\d+\\\.\d+)", x)
+        strange, fitting = [], False
         for n in (a or b.replace("\\", "") for a, b in numbers):
             units = {case.unit} if case.unit else _units_of(n)
             other = other_unit(n, units, in_digits(said)) if units else None
             if other:
-                wrong.append(f"{n} {other}, not {' or '.join(sorted(units))}")
+                strange.append(f"{n} {other}, not {' or '.join(sorted(units))}")
+            fitting |= not other and re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", plain(in_digits(said))) is not None
+        wrong += [] if fitting else strange  # "60 percent of it, that is 1770 rupees": one of the two that count is enough
     wrong += [f"must not say: {x[:60]}" for x in (*case.never, *ORDERS) if (_first_time_is(x[5:], text) if x.startswith("TIME ") else re.search(x, said, re.I))]
     if case.kind == MADE_UP:  # a number there is made up, unless a document or the question has it
         known = set(re.findall(r"\d+", " ".join([plain(case.ask), *map(plain, _texts())])))

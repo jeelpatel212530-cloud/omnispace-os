@@ -688,6 +688,7 @@ def _look(big: Grey, box: Tuple[int, int, int, int], deep: int, in_shadow: bool 
         for lines in (level, up):
             lines[:y0], lines[y1:], lines[:, :x0], lines[:, x1:] = False, False, False, False
     rooms, wall, door = _all_rooms(level, up, ink, side)
+    rooms = _with_open_doors(rooms, wall, door)
     parts = _own_plans(rooms, level | up, door)  # before the corridors: what lies between two plans looks like one
     if len(parts) > 1:
         plans = [(x0, y0, x1, y1) for x0, y0, x1, y1 in parts if not _is_a_title([r for r in rooms if x0 <= r[0][0] + r[0][2] / 2 <= x1 and y0 <= r[0][1] + r[0][3] / 2 <= y1], level | up)]
@@ -722,6 +723,27 @@ def _all_rooms(level: Mask, up: Mask, ink: Mask, side: int) -> Tuple[List[List[B
     return small if 1 < len(small[0]) <= 6 else usual
 
 
+def _with_open_doors(rooms: List[List[Box]], wall: float, door: float) -> List[List[Box]]:
+    """Two rooms that only an open door joins, close to the corner of both: they lie beside each other and share no more than about a door, and each goes on beyond it on another side."""
+    found: List[List[Box]] = []
+    for room in rooms:
+        groups = [[b] for b in room]
+        for one, two in itertools.combinations(room, 2):
+            (x, y, w, d), (a, b, c, e) = one, two
+            for (p, q, r, s), (t, u) in (((y, d, b, e), (min(w, c), max(x, a) - min(x + w, a + c))), ((x, w, a, c), (min(d, e), max(y, b) - min(y + d, b + e)))):
+                share = min(p + q, r + s) - max(p, r)
+                if not -2 <= u <= 1.6 * wall or share < 4:
+                    continue
+                apart = door and share < 1.9 * door and share < 0.62 * min(q, s) and t > 1.5 * door and (p < r - 0.5 * wall) == (p + q < r + s - 0.5 * wall)
+                if not apart:
+                    mine, theirs = next(g for g in groups if one in g), next(g for g in groups if two in g)
+                    if mine is not theirs:
+                        groups.remove(theirs)
+                        mine.extend(theirs)
+        found.extend(groups)
+    return found
+
+
 def _blurred_words(level: Mask, up: Mask, side: int) -> Mask:
     """
     On a poor photo a word is one dark bar, and becomes a wall when a gap beside it is closed. It is short, touches nothing, and no wall goes on in the
@@ -732,11 +754,14 @@ def _blurred_words(level: Mask, up: Mask, side: int) -> Mask:
     w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
     drop = (w > 0.011 * side) & (w < 0.09 * side) & (d < 0.021 * side) & (w > 1.6 * d) & (d > 4)
     drop[0] = False
-    walls, reach = level & ~drop[pieces], round(0.09 * side)
+    walls, reach = level & ~up & ~drop[pieces], round(0.09 * side)  # not the wall that stands across beside it
     for n in np.nonzero(drop)[0]:
         x0, y0, x1, y1 = spans[n]
-        for beside in (walls[max(0, y0 - 1):y1 + 1, max(0, x0 - reach):x0], walls[max(0, y0 - 1):y1 + 1, x1:x1 + reach]):
-            if beside.size and beside.sum(1).max() > 0.012 * side:
+        rows = slice(max(0, y0 - 1), y1 + 1)
+        for beside, across in ((walls[rows, max(0, x0 - reach):x0][:, ::-1], up[rows, max(0, x0 - reach):x0][:, ::-1]), (walls[rows, x1:x1 + reach], up[rows, x1:x1 + reach])):
+            there = across.mean(0) > 0.8  # a wall across: what goes on behind it is another one
+            until = int(there.argmax()) if there.any() else beside.shape[1]
+            if until and beside[:, :until].sum(1).max() > 0.012 * side:
                 drop[n] = False
     return drop[pieces]
 
@@ -757,16 +782,47 @@ def _measures(lines: Mask, ink: Mask, side: int, wall: float) -> Mask:
     return drop[pieces]
 
 
+def _leaves(lines: Mask, across: Mask, wall: float, door: float) -> Mask:
+    """
+    Open doors: a line about as long as a door is wide that stands on a wall right beside an opening and ends in the room. In a small room the way from there to the
+    wall behind it is no longer than a door, and would be closed like one.
+    """
+    alone = lines & ~thicker(across, 1)
+    pieces, count = pieces_of(alone)
+    spans = _spans(pieces, count)
+    w, d = spans[:, 2] - spans[:, 0], spans[:, 3] - spans[:, 1]
+    drop = np.zeros(count + 1, bool)
+    both, (high, wide), near = lines | across, lines.shape, int(max(3, 0.3 * wall))
+    for n in np.nonzero((d > 0.5 * door) & (d < 1.35 * door) & (w <= 0.7 * wall))[0]:
+        x0, y0, x1, y1 = (int(v) for v in spans[n]) if n else (0, 0, 0, 0)
+        above, below = (bool(across[max(0, a):b, max(0, x0 - 2):x1 + 2].any()) for a, b in ((y0 - 4, y0 + 1), (y1 - 1, y1 + 4)))
+        if not n or above == below or both[y1 + 1:y1 + 1 + near, x0:x1].any() and above or both[max(0, y0 - 1 - near):max(0, y0 - 1), x0:x1].any() and below:
+            continue
+        beyond = alone[y1 + 1:int(y1 + 1.8 * door), x0:x1] if above else alone[max(0, int(y0 - 1.8 * door)):max(0, y0 - 1), x0:x1]
+        behind = alone[max(0, int(y0 - 1.8 * wall - 6)):max(0, int(y0 - 1.2 * wall - 1)), x0:x1] if above else alone[int(y1 + 1.2 * wall + 1):int(y1 + 1.8 * wall + 7), x0:x1]
+        if beyond.any(1).sum() > 0.25 * door or behind.any(1).sum() > 3:  # a wall with a door of its own goes on there, or a line that crosses another one
+            continue
+        foot = slice(max(0, int(y0 - 0.75 * wall)), max(1, y0 - 2)) if above else slice(min(high - 1, y1 + 2), int(y1 + 0.75 * wall) + 1)
+        for along in (both[foot, x0:min(wide, int(x1 + 2.2 * door))].mean(0), both[foot, max(0, int(x0 - 2.2 * door)):x1].mean(0)[::-1]):
+            open_ = along < 0.34
+            begin = int(open_[:int(x1 - x0 + wall)].argmax()) if open_[:int(x1 - x0 + wall)].any() else -1
+            if begin >= 0:
+                length = int((~open_[begin:]).argmax()) if (~open_[begin:]).any() else 0
+                drop[n] |= 0.5 * door < length < 1.6 * door
+    return drop[pieces]
+
+
 def _rooms_with(level: Mask, up: Mask, ink: Mask, side: int, wall: float, doors: List[int]) -> Tuple[List[List[Box]], float, float]:
     if doors:
         things = _furniture(level | up, doors[0])
         level, up = level & ~things, up & ~things
     stops = _where_walls_stop(level, up, wall), _where_walls_stop(up.T, level.T, wall)
+    bare = (level & ~_leaves(level.T, up.T, wall, doors[0]).T, up & ~_leaves(up, level, wall, doors[0])) if doors else (level, up)
     best: Tuple[float, List[List[Box]], float] = (-1.0, [], 0.0)
     for door in doors or [0]:
         for factor in (1.2, 1.6, 2.1) if door else (1.0,):
             most = max(3, round(door * factor))
-            shut = _shut(level, up, stops[0], most, wall, door), _shut(up.T, level.T, stops[1], most, wall, door).T
+            shut = level | _shut(bare[0], up, stops[0] & bare[0], most, wall, door), up | _shut(bare[1].T, level.T, stops[1] & bare[1].T, most, wall, door).T
             rooms, share, wide = _rooms(level, up, *shut, ink, wall, door, side)
             sizes = np.array([sum(b[2] * b[3] for b in r) for r in rooms] or [0.0])
             part = sizes / max(1.0, sizes.sum())

@@ -19,7 +19,7 @@ from backend.pictures import jpeg
 from tests import drawings
 from training.plan_examples import _layout, _made_worse
 
-HOUSES = {"thin": "thin walls", "double": "double walls", "solid": "thick walls", "desks": "rows of desks", "windows": "windows", "old": "old building, as a surveyor draws it"}
+HOUSES = {"thin": "thin walls", "double": "double walls", "solid": "thick walls", "desks": "rows of desks", "windows": "windows", "colours": "coloured rooms", "crooked": "rooms of all sizes, no corridor", "old": "old building, as a surveyor draws it"}
 FILES = {"clean": "clean", "scan": "scan", "photo": "photo", "poor": "poor photo"}
 Job = Tuple[str, str, int]
 
@@ -28,13 +28,16 @@ def drawn(job: Job) -> Tuple[Any, List[Dict[str, Any]]]:
     """(the picture, the rooms on it)"""
     house, file, seed = job
     luck = random.Random(f"rooms {house} {file} {seed}")
-    layout, floor = _layout(luck, seed % 2 == 0), luck.choice((1, 2))
+    layout, floor = (drawings.crooked(seed), 1) if house == "crooked" else (_layout(luck, seed % 2 == 0), luck.choice((1, 2)))
     if house == "old":
         picture = drawings.surveyed(layout, floor, seed=seed)
     else:
         walls = house if house in ("thin", "double", "solid") else luck.choice(("thin", "double", "solid"))
-        picture = drawings.draw(layout, floor, walls=walls, scale=luck.choice((22, 24, 28, 32)), sizes=luck.random() < 0.35, desks=house == "desks", furniture=house == "desks" or luck.random() < 0.6,
-                                hatched=luck.random() < 0.15, windows=house == "windows", seed=seed)
+        scale = luck.choice((22, 24, 28, 32))
+        picture = drawings.draw(layout, floor, walls=walls, scale=scale, sizes=luck.random() < 0.35, desks=house == "desks", furniture=house == "desks" or luck.random() < 0.6,
+                                hatched=luck.random() < 0.15, windows=house == "windows", seed=seed, within=house == "crooked")
+        if house == "colours":
+            picture = drawings.coloured(picture, layout, floor, scale, seed=seed)
         if luck.random() < 0.2:
             picture = drawings.on_a_sheet(picture)
     return _made_worse(picture, FILES[file], luck), drawings.truth(layout, floor)

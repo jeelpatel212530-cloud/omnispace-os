@@ -612,7 +612,7 @@ def ask_model(
         done.text = "No. " + done.text[yes.end():]  # "Yes, if you order before 20 January. Since it is the 25th, your name will not be put on it"
     if sources and not done.suggestion and not limits and _without_a_no_it_cannot_know(done.text, question, sources):
         done.text, sources = say("unknown", question), {}
-    if sources and not done.suggestion and not _NOTHING.search(done.text) and (_WHO_DOES.search(question) and not _names_somebody(done.text, question) or _WHO_ABROAD.search(question) and not _NAME_ABROAD.search(done.text) and not numbers_in(question)):
+    if sources and not done.suggestion and not _NOTHING.search(done.text) and (_WHO_DOES.search(question) and not _names_somebody(done.text, question) or _WHO_ABROAD.search(question) and not _somebody_abroad(done.text, name) and not numbers_in(question)):
         done.text, sources = say("unknown", question), {}
     first = re.split(r"(?<=[.!?।])\s", done.text.strip())[0]
     if (no := next((no for yes, no in _NO_FOR.items() if re.match(yes, first, re.I)), "")) and _YES_AND_NO.search(first) and re.match(r"(?:is|are|may|can|could|do|does)\b", (in_english or "").strip(), re.I):  # the same in other languages
@@ -713,6 +713,13 @@ def _without_a_no_it_cannot_know(answer: str, question: str, sources: Dict[str, 
 
 _WHO_ABROAD = re.compile(r"^\W*(?:qui\s+(?:enseigne|dirige|donne|est\s+(?:le|la|responsable))|qui[eé]n\s+(?:enseña|dirige|da|imparte|es\s+(?:el|la|responsable)))\b", re.I)
 _NAME_ABROAD = re.compile(r"(?<=[a-zà-ÿ,(] )[A-ZÀ-Ý][a-zà-ÿ]{2,}|\b(?:professeur\w*|technicien\w*|responsable|secrétaire|gardien\w*|profesor\w*|técnic\w+|encargad\w+|secretari\w+|conserje)\b")  # French and Spanish write only names with a capital letter
+
+
+def _somebody_abroad(answer: str, campus: str) -> bool:
+    """A name or an office in a French or Spanish answer, besides the name of the campus itself."""
+    for word in (*re.findall(r"\w+", campus), "College", "School", "Campus", "Institute"):
+        answer = re.sub(rf"\b{re.escape(word)}\b", "", answer)
+    return bool(_NAME_ABROAD.search(answer))
 
 
 def _names_somebody(answer: str, question: str) -> bool:
