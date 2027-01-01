@@ -10,10 +10,11 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from math import comb
 from pathlib import Path
-from typing import Any
+from typing import Any, List
 from unittest import mock
 
 from tests import assistant_exam as exam
@@ -569,6 +570,19 @@ WISHES, ORDERS = [], ()
             self.assertEqual(sum(f["right"] for f in flags["large:12b"].values()), 2)
             for secret in ("director", "9 days", "N2"):
                 self.assertNotIn(secret, text + json.dumps(flags))
+
+    def test_one_model_on_two_cards(self) -> None:
+        """Every part is asked once, by whichever card is free."""
+        from training import compare_models
+
+        asked: List[Any] = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(compare_models, "PARTS", 5):
+            asking = compare_models.Asking(Path(folder), [Path("one.py"), Path("two.py")])
+            with mock.patch.object(asking, "part", side_effect=lambda name, url, *job: (time.sleep(0.01), asked.append((name, url, job)))):
+                asking.everything([("large:12b", "http://a", 2), ("large:12b", "http://b", 1)])
+        self.assertEqual(sorted(job for _, _, job in asked), [(n, k) for n in (1, 2) for k in range(1, 6)])
+        self.assertEqual({url for _, url, _ in asked}, {"http://a", "http://b"})
+        self.assertEqual(asking.all, 10)
 
 
 if __name__ == "__main__":

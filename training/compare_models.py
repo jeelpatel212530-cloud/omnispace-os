@@ -69,15 +69,28 @@ class Asking:
         self.say(f"{model}: exam {exam}, part {part} of {PARTS} is done ({self.done} of {self.all} parts of all)")
 
     def everything(self, models: List[Tuple[str, str, int]]) -> None:
-        """`models`: the name, where its Ollama is, and how many questions at the same time. Two models with the same Ollama take turns, because one card has no room for both."""
-        self.all = len(models) * len(self.exams) * PARTS
+        """
+        `models`: the name, where its Ollama is, and how many questions at the same time. Two models with the same Ollama take turns, because one card has no
+        room for both. One model with two of them, a card each, shares its questions between them.
+        """
+        names = list(dict.fromkeys(name for name, _, _ in models))
+        self.all = len(names) * len(self.exams) * PARTS
         cards = list(dict.fromkeys(url for _, url, _ in models))
+        left = {name: [(n, k) for n in range(1, len(self.exams) + 1) for k in range(1, PARTS + 1)][::-1] for name in names}
+
+        def some_of(name: str, card: str) -> None:
+            while left[name]:
+                try:
+                    job = left[name].pop()  # one at a time, whoever asks
+                except IndexError:
+                    return
+                self.part(name, card, *job)
 
         def one_card(card: str) -> None:
             for name, url, at_once in models:
                 if url == card:
                     with ThreadPoolExecutor(at_once) as some:
-                        list(some.map(lambda job: self.part(name, card, *job), [(n, k) for n in range(1, len(self.exams) + 1) for k in range(1, PARTS + 1)]))  # noqa: B023 - used at once
+                        list(some.map(lambda _: some_of(name, card), range(at_once)))  # noqa: B023 - used at once
 
         with ThreadPoolExecutor(len(cards)) as side_by_side:
             list(side_by_side.map(one_card, cards))
@@ -88,7 +101,7 @@ def result(folder: Path, exams: List[Path], models: List[str]) -> Tuple[str, Dic
     from tests import assistant_exam as asking
 
     sides, cases = asking.several(list(exams), [places(folder, m, len(exams)) for m in models])
-    lines = ["# Which model is better", "", *asking.table(dict(zip(models, sides, strict=True))), ""]
+    lines = ["# Which model is better" if len(models) > 1 else f"# How good {models[0]} is", "", *asking.table(dict(zip(models, sides, strict=True))), ""]
     for name, side in zip(models, sides, strict=True):
         seconds = sorted(a["seconds"] for a in side.values())
         lines += ["", *asking.how_good(name, side), f"Half of the answers took less than {seconds[len(seconds) // 2]:.0f} seconds, nine of ten less than {seconds[len(seconds) * 9 // 10]:.0f}."]
@@ -111,7 +124,7 @@ def main() -> None:
     a.folder.mkdir(parents=True, exist_ok=True)
     models = [(name, url, int(more[0]) if more else 3) for name, url, *more in (m.split("=") for m in a.model)]
     Asking(a.folder, a.exam).everything(models)
-    text, flags = result(a.folder, a.exam, [name for name, *_ in models])
+    text, flags = result(a.folder, a.exam, list(dict.fromkeys(name for name, *_ in models)))
     (a.folder / "result.json").write_text(json.dumps(flags, indent=1), encoding="utf-8")
     (a.folder / "result.md").write_text(text, encoding="utf-8")
     print(text, flush=True)
