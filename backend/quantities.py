@@ -313,6 +313,8 @@ def lengths(sources: Sequence[str]) -> List[Tuple[str, str, int]]:
                 found.append((f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}", minutes))
         for h1, m1, h2, m2 in re.findall(r"\b(?:meets|begins|starts|comes\s+together)\b[^.;,]*?\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b[^.;,:]*?\buntil\s+([01]?\d|2[0-4]):([0-5]\d)(?![\d:])", sentence, re.I):  # "meets every Tuesday at 18:15 and works until 20:45"
             found.append((f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}", (int(h2) * 60 + int(m2) - int(h1) * 60 - int(m1)) % (24 * 60)))
+        for h1, m1, h2, m2 in re.findall(r"\b(?:leaves?|departs?|sets?\s+off|starts?|goes|go)\b[^.;:]*?\bat\s+([01]?\d|2[0-3]):([0-5]\d)\b(?:(?!\bon\s+\d|day\b)[^.;:])*?\b(?:back|returns?|home)\b(?:(?!\bon\s+\d|day\b)[^.;:])*?\bat\s+(?:about\s+|around\s+)?([01]?\d|2[0-4]):([0-5]\d)(?![\d:])", sentence, re.I):  # "leaves at 6:45 and comes back at about 17:30"
+            found.append((f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}", (int(h2) * 60 + int(m2) - int(h1) * 60 - int(m1)) % (24 * 60)))
     return [f for f in dict.fromkeys(found) if f[2]]
 
 

@@ -1,6 +1,6 @@
 import unittest
 
-from backend.quantities import in_digits
+from backend.quantities import how_long, in_digits
 from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, the_next_turn, there_and_back, there_before, time_for_each, too_late_from, up_and_down, with_more_time, with_renewals, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
@@ -126,6 +126,10 @@ class TestWorkedTimes(unittest.TestCase):
         self.assertEqual(worked_times("When does the library open?", "Friday 1 January 2027, 14:00", kiln), [])
         taster = ["Glass blowing taster. Tasters are held on Fridays, start at 15:10 and take an hour and a quarter."]
         self.assertTrue(at_the_end("At what time does the taster finish?", taster)[0].endswith("are 16:25."))
+
+    def test_how_long_one_is_away(self) -> None:
+        self.assertEqual(how_long("How many hours are we away on the excursion?", ["The bus leaves the college at 6:45 and comes back at about 17:30."]), ["From 06:45 to 17:30 is 10 hours and 45 minutes, 645 minutes."])
+        self.assertEqual(how_long("How many hours are we away?", ["We leave on 9 April at 5:40 and come back on 11 April at about 21:00."]), [])
 
 
 if __name__ == "__main__":
