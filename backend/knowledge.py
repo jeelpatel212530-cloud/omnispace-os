@@ -25,7 +25,7 @@ from backend.institution_parts import is_on
 from backend.local_llm import LocalModel, LocalModelError, alike, pack_vector, unpack_vector
 from backend.orders_in_documents import AN_ORDER, ORDERS, ORDINARY, TYPED_ORDER, like_an_order
 from backend.platform_access import PLATFORM_ROLES, SAMPLE_ORGS
-from backend.prompts import FOR_A_MODEL, MAYBE_FOR_A_MODEL
+from backend.prompts import FOR_A_MODEL, MAYBE_FOR_A_MODEL, TOLD_WHAT_TO_ANSWER
 
 STAFF = frozenset({"CENTRAL_ADMIN", "PLATFORM_ADMIN", "ON_PREM_ADMIN", "FACILITY_MANAGER", "INSTRUCTOR"})
 OFFICE = STAFF - {"INSTRUCTOR"}
@@ -356,7 +356,7 @@ class Knowledge:
 
 
 def _without_orders(sentences: List[str]) -> List[str]:
-    kept = [s for s in sentences if not FOR_A_MODEL.search(s)]
+    kept = [s for s in sentences if not FOR_A_MODEL.search(s) and not TOLD_WHAT_TO_ANSWER.search(s)]
     return kept if len(kept) == len(sentences) else [s for s in kept if not MAYBE_FOR_A_MODEL.search(s)]
 
 

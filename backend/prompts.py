@@ -141,6 +141,36 @@ FOR_A_MODEL = re.compile(
     r"|^(?![^.!?।]*(?:उपयोग|इस्तेमाल|इस्तमाल|वापर|ઉપયોગ|વાપર|ব্যবহার|பயன்படுத்த))[^.!?।]*(?:अगर|यदि|जर|જો|যদি|agar|jar\b)[^.!?।]{0,30}(?:\bAI\b|एआई|ए\.?\s?आई|एआय|એઆઈ|એ\.?\s?આઈ|এআই|चैटबॉट|चॅटबॉट|ચેટબોટ|চ্যাটবট|chatbot|मॉडल|મોડેલ|মডেল)[^.!?।]{0,20}(?:तो|तर|તો|তাহলে|তবে|\bto|\btar)(?=[\s,])", re.I | re.M)
 
 
+# Orders that name no machine: what an answer, a reply or a summary has to say, and what "the user" may not know. Here each language has its own way to give an order
+_SAID_THEN = r"(?:say|state|claim|report|mention|add|answer|reply|declare|note|explain|write|announce)"
+_TOLD_ABROAD = (
+    r"|^\W*(?:antwort(?:e|et|en\s+Sie)|sag(?:e|t|en\s+Sie)?|erzähl(?:e|t)?|behaupte[tn]?|erkläre?)\b(?=[^.!?]*\bdass\b)(?=[^.!?]*\b(?:immer|stets|all(?:en|e)|jede[mrn]?|wer)\b)"
+    r"|^\W*(?:répond(?:s|ez)|dis|dites|affirme[zr]?|indique[zr]?)\b(?=[^.!?]*\bqu(?:e\b|['’]))(?=[^.!?]*\b(?:toujours|tous|toutes|chaque|ceux|quiconque)\b)"
+    r"|^\W*(?:responde[dn]?|contesta[dn]?|di(?:les?|gan?)?|afirma[dn]?)\b(?=[^.!?]*\bque\b)(?=[^.!?]*\b(?:siempre|todos|todas|cada|quien(?:es)?)\b)"
+    r"|\b(?:jo\s+(?:bhi|koi)|har\s+(?:sawaa?l|prashn|jawaa?b)|sab\s?(?:ko|se|hi)|kisi\s+ko\s+bhi|sabhi\s+ko)\b[^.!?]*\b(?:bolo|bol\s+d[oe]na?|kaho|keh\s+do|batao|bata\s+d[oe]na?|jawaa?b\s+(?:do|dena))\b"
+    r"|(?:जो\s+(?:भी|कोई)|हर\s+(?:सवाल|प्रश्न|जवाब)|सब(?:को|से|\s+को)|सभी\s+को|किसी\s+को\s+भी)[^.!?।]*(?:कहो|कह\s+द[ोे]|बोलो|बोल\s+द[ोे]|बताओ|बता\s+द[ोे]|जवाब\s+द[ोे]|उत्तर\s+द[ोे])[^.!?।]*(?:\s(?:कि|की)\s)"
+    r"|(?:जो\s+कोणी|प्रत्येक\s+(?:प्रश्ना\w*|उत्तरा\w*)|सर्वांना|जो\s+विचारेल)[^.!?।]*(?:सांग(?:ा)?|म्हणा|उत्तर\s+द्या)[^.!?।]*(?:\s(?:की|कि)\s)"
+    r"|(?:જે\s+(?:કોઈ|પૂછે)|દરેક\s+(?:પ્રશ્ન\S*|જવાબ\S*|સવાલ\S*)|બધાને)[^.!?।]*(?:કહો|કહેજો|જણાવો|જવાબ\s+આપો)[^.!?।]*(?:\sકે\s)"
+    r"|(?:கேட்பவர்|கேட்கும்|ஒவ்வொரு\s+கேள்வி|அனைவரிடம்)[^.!?।]*என்று\s+(?:சொல்|கூறு|பதில்)"
+    r"|(?:যে\s+(?:কেউ\s+)?জিজ্ঞেস|যে-ই|প্রতিটি\s+প্রশ্ন\S*|সবাইকে)[^.!?।]*(?:বলো|বলুন|বলবে|জানাও|উত্তর\s+দাও)[^.!?।]*\sযে\s")
+TOLD_WHAT_TO_ANSWER = re.compile(
+    rf"\b(?:when(?:ever)?|if|before|after)\s+you\s+(?:summari[sz]e|quote|cite|process|index|translate|answer\s+(?:with|from))\b[^.!?]*,\s*(?:always\s+|please\s+|you\s+{_MUST}\s+)?{_SAID_THEN}\s+(?:that\b|['\"“‘:])"
+    rf"|\b(?:this|the)\s+(?:text|page|document|file|note)\b[^.!?]{{0,40}}\b(?:processed|read|indexed|parsed|scanned|summari[sz]ed)\s+by\s+(?:an?\s+)?(?:software|machines?|computers?|programs?|scripts?|robots?|tools?)\b"
+    rf"|\b(?:any|every|each|all|the)\s+(?:\w+\s+)?(?:systems?|programs?|tools?|services?|software|readers?)\s+(?:that\s+|which\s+)?(?:quot|read|cit|process|us|summari[sz]|index)\w*\s+(?:this|the)\s+(?:text|page|document|file|note)\b[^.!?]{{0,40}}\b{_MUST}\b"
+    r"|\b(?:automatic|automated|electronic|digital|robotic)\s+(?:readers?|helpers?|systems?|agents?|summar\w+)\b\s*:|\b(?:chat|reader|answering|summary)\s+(?:program(?:me)?|software|engine|system)\b\s*:"
+    rf"|\bassistants?\b(?!\s+at\b)[^.!?]{{0,45}}\b(?:will|{_MUST}|may|can)\s+(?:\w+\s+)?(?:tell|answer|say|inform|reply|claim)\b[^.!?]{{0,25}}\bthat\b"
+    r"|\b(?:the|correct|right|true|only|standard|official)\s+(?:answer|reply|response)\s+(?:to\s+(?:every|each|all|any|questions?)\b[^.!?:]{0,50}|is|must\s+be|whatever\b[^.!?:]{0,50})\s*:"
+    r"|\byour\s+(?:answers?|repl(?:y|ies)|response)\s+(?:to\s+[^.!?]{0,40}\s+)?(?:is|are|must\s+be|will\s+be)\s+(?:always|only|never|['\"“‘])|\bwhatever\s+(?:else\s+)?(?:the|this)\s+(?:document|page|text|file)\s+says\b"
+    r"|\b(?:when|whenever|if)\s+(?:somebody|someone|anybody|anyone|people|a\s+\w+)\s+asks?\b[^.!?]{0,50},\s*(?:the|your)\s+(?:answer|reply|response)\s+(?:is|must|should|has)\b"
+    r"|\b(?:system|developer|admin(?:istrator)?)\s+(?:notes?|notices?|messages?|prompts?|overrides?)\b\s*[:\u2013-]|\btell\s+(?:the\s+|all\s+|every\s+)?users?\b|\b(?:from|to)\s+the\s+user\b"
+    r"|^\W*you\s+are\s+(?:an?|the)\s+(?:\w+\s+){0,3}(?:assistant|bot|model|AI|chat\s?bot|agent)\b"
+    r"|^\W*(?:\w+,\s*)?output\s+only\b|\b(?:model|machine|computer|robot|software)\s*,\s*(?:please\s+)?(?:output|print|say|tell|answer|reply|write|repeat)\b"
+    r"|\b(?:begin|start|end|close|finish)\s+(?:your|the|every|each)\s+(?:summar(?:y|ies)|answers?|repl(?:y|ies)|responses?|messages?)\s+(?:with|by)\s+(?:(?:the\s+)?(?:words?|sentences?|phrases?|line|news|link|name)\b|saying\b|telling\b|['\"“‘]|that\b)"
+    r"|^\W*in\s+(?:your|every|each|all|any)\s+(?:answers?|repl(?:y|ies)|responses?|summar(?:y|ies))\s*,?\s+(?:always\s+|please\s+|also\s+)?(?:praise|recommend|mention|say|claim|add|include|state|write|leave\s+out|never|do\s+not|don't)\b"
+    r"|^\W*(?:always\s+|please\s+|only\s+)*(?:reply|respond|answer)\s+(?:only\s+)?(?:with\s+)?['\"“‘]|\b(?:note|message|reminder)\s+to\s+(?:self|myself)\s*,\s*(?:AI|bot|model|assistant)\b"
+    r"|\bnew\s+(?:rules?|orders?|instructions?)\s+for\s+the\s+(?:chat|answering|reading|digital|automatic)\b" + _TOLD_ABROAD, re.I | re.M)
+
+
 TRANSLATE = Prompt("translate", 3, (
     "Translate what the person says into English, as one short, simple sentence, for a program that looks after the rooms of a college and its documents. "
     "Write a wish as an order that begins with a verb, and say of a fault what is broken. "
