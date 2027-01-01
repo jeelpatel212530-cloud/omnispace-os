@@ -33,7 +33,7 @@ flowchart LR
 
 ## Collections in `omnispace_records`
 
-63 collections. A new one needs no migration.
+64 collections. A new one needs no migration.
 
 | Collection | Where to read more |
 |---|---|
