@@ -769,6 +769,14 @@ def ask_model(
                 own.clear()
         else:
             thought_about.clear()
+            if not worked and not second and once_more(done.text):  # it thought in circles, or there was no time left: then it is asked to go on, like a model that cannot think
+                second, seen_first, first = True, dict(sources), done.text
+                try:
+                    further = sums_corrected(_THOUSANDS.sub("\u202f", model.chat(messages, None, give_up_at, short=True)["content"] or ""), _given(known) | asked_for())
+                except LocalModelError:
+                    further = ""
+                if fit(further) and not _NOTHING.search(further) and not made_up_since(further) and not _other_language(question, further):
+                    done.text = _without_the_question(_without_a_loop(further), question) or done.text
     sooner_said = first
     if re.match(r"(?:is|are|may|can|could|am|would)\b", question.strip(), re.I) and re.match(r"yes,?\s+(?:it|you|that|this|they|there)\b[^.!?]*\b(?:(?:is|are)\s+not\s+(?:allowed|possible|permitted)|cannot|can't|may\s+not|must\s+not|are\s+not\s+allowed)\b", done.text.strip(), re.I):
         done.text = "No" + done.text.strip()[3:]  # "Yes, it is not allowed to bring coffee"

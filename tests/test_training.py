@@ -79,10 +79,11 @@ class TestTheExam(unittest.TestCase):
                     self.assertEqual(exam.wrong_in(by[name], good, buttons[0]), [])
                 self.assertNotEqual(exam.wrong_in(by[name], bad, buttons[1]), [])
 
-    def test_a_number_may_stand_for_something_else_in_the_question(self) -> None:
-        with mock.patch.object(exam, "_texts", return_value=["A load of washing is 35 rupees. The walk takes 20 minutes."]):
-            for number, ask, units in (("35", "How much time is there between both?", set()), ("35", "How many birds are there?", set()), ("35", "What does a load cost?", {"rupee"}), ("20", "What do I pay?", set()), ("20", "How long is the walk?", {"minute"})):
-                self.assertEqual(exam._units_of(number, ask), units, ask)
+    def test_a_number_may_stand_for_something_else_in_another_sentence(self) -> None:
+        with mock.patch.object(exam, "_texts", return_value=["A load of washing is 35 rupees. The walk takes 20 minutes. Repairs take three days, in January five. Late glasses cost 5 rupees a day."]):
+            for answer, number, right in (("There are 35 minutes between both.", "35", True), ("It takes 5 days in January.", "5", True), ("A load costs 35 dollars.", "35", False), ("The walk takes 20 hours.", "20", False)):
+                case = exam.Case(exam.FACT, "?", (rf"\b{number}\b",))
+                self.assertEqual(not exam.wrong_in(case, answer, ""), right, answer)
 
     def test_luck_and_verdict(self) -> None:
         self.assertAlmostEqual(exam.chance(9, 1), 2 * (comb(10, 9) + 1) / 2**10)

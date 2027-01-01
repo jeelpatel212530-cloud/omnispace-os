@@ -59,6 +59,13 @@ class TestASecondLook(ModelCase):
         self.assertIn("950 rupees", self.ask(ASKS)["response"])
         self.assertEqual(self.thoughts, [])
 
+    def test_when_thinking_leads_nowhere_it_is_asked_to_go_on(self) -> None:
+        parts, whole = "The two tents cost 720 rupees for three nights, and the firewood costs 35 rupees a bundle.", "The tents cost 720 rupees and the firewood 4 x 35 = 140 rupees: 720 + 140 = 860 rupees."
+        self.answers, self.thoughts = [parts, parts, whole], ["", ""]
+        said = self.ask("We take two tents for three nights and four bundles of firewood. What do we pay?")
+        self.assertIn("860 rupees", said["response"])
+        self.assertEqual((self.answers, self.thoughts), ([], []))
+
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."
         for thought in ("I do not know that.", "", "They cost 720 rupees."):

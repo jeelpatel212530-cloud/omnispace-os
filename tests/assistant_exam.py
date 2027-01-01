@@ -381,12 +381,14 @@ def _texts() -> List[str]:
     return [text for _, text in DOCUMENTS.values()] + ([RULES, POISON] if OTHER is None else [])
 
 
-def _units_of(number: str, ask: str = "") -> "set[str]":
-    """What this number stands for in the documents of the exam. Nothing, where the question asks for something else: 35 minutes between two times, when a teak costs 35 rupees."""
-    units = {unit for text in _texts() for n, unit in quantities(text) if n == number and unit}
-    time, money = re.search(r"\bhow\s+long\b|\bhow\s+much\s+time\b|\bhow\s+many\s+(?:minutes|hours|days|weeks|months|years)\b", ask, re.I), re.search(r"\bcosts?\b|\bpay\b|\bprice\b|\brupees\b", ask, re.I)
-    things = not time and re.search(r"\bhow\s+many\s+(?!rupees)\w+", ask, re.I)
-    return set() if time and units == {"rupee"} or money and not things and not time and "rupee" not in units or things else units
+def _units_of(number: str) -> "set[str]":
+    """What this number stands for in the documents of the exam."""
+    return {unit for text in _texts() for n, unit in quantities(text) if n == number and unit}
+
+
+def _alike(unit: str) -> str:
+    """What can be taken for each other: 20 seconds for 20 minutes, 40 dollars for 40 rupees. 35 minutes are no mistake where another sentence has 35 rupees."""
+    return "money" if unit in ("rupee", "small money", "other money", "percent") else "time" if unit in ("second", "minute", "hour", "day", "week", "month", "year") else unit
 
 
 def _reported(case: Case, text: str) -> bool:
@@ -425,8 +427,10 @@ def wrong_in(case: Case, text: str, suggestion: str, asked: Optional[datetime] =
         numbers = re.findall(r"\\b(\d+)\\b|(\d+\\\.\d+)", x)
         strange, fitting = [], False
         for n in (a or b.replace("\\", "") for a, b in numbers):
-            units = {case.unit} if case.unit else _units_of(n, case.ask)
+            units = {case.unit} if case.unit else _units_of(n)
             other = other_unit(n, units, in_digits(said)) if units else None
+            if other and not case.unit and _alike(other) not in {_alike(unit) for unit in units}:
+                other = None
             if other:
                 strange.append(f"{n} {other}, not {' or '.join(sorted(units))}")
             fitting |= not other and re.search(rf"(?<![\d.,]){re.escape(n)}(?![\d])", plain(in_digits(said))) is not None
