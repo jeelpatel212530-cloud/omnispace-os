@@ -2,7 +2,7 @@
 
 import unittest
 
-from backend.over_time import by_time, capped, deposit_in_rents, first_free, for_a_longer_time
+from backend.over_time import all_evenings, by_time, capped, deposit_in_rents, first_free, first_hours_at_one_price, for_a_longer_time
 from backend.price_list import from_the_list
 from backend.put_together import put_together
 from backend.quantities import worked_out
@@ -35,6 +35,17 @@ class TestOverTime(unittest.TestCase):
         self.assertEqual(deposit_in_rents("How much is the deposit for a large flat?", [flat]), ["The deposit is 3 times 7000 rupees, which is 21000 rupees."])
         self.assertEqual(deposit_in_rents("What do I pay for a small flat with the first month and the deposit together?", [flat]), ["The deposit is 3 times 4000 rupees, which is 12000 rupees, and with the first month of 4000 rupees that is 16000 rupees."])
         self.assertEqual(deposit_in_rents("How much is the deposit for a flat?", [flat]), [])
+
+    def test_a_course_of_some_evenings(self) -> None:
+        pots = "Pottery course. Pottery course. It has six lessons and costs 1,800 rupees, and the clay 50 rupees each lesson."
+        for question, said in (("What does the pottery course cost with the clay for all lessons?", ["1800 rupees, and 6 times 50 rupees for the clay, which is 300 rupees, are 2100 rupees."]), ("What does one lesson of the pottery course cost?", ["1800 rupees for 6 lessons are 300 rupees for one lesson."]), ("What does the pottery course cost?", None)):
+            self.assertEqual(all_evenings(question, [pots]), said, question)
+
+    def test_the_first_hours_at_one_price(self) -> None:
+        hall = "Dance hall. Dance hall. It costs 500 rupees for the first three hours and 150 rupees for each hour after that. Cleaning is 200 rupees."
+        for question, said in (("What does the dance hall cost for five hours?", ["The first 3 hours are 500 rupees, and 2 more at 150 rupees are 300 rupees, together 800 rupees."]), ("What does the dance hall cost for two hours?", ["The first 3 hours are 500 rupees, so that is the price."]),
+                               ("What does the dance hall cost for two hours with cleaning?", []), ("What does the dance hall cost?", None)):
+            self.assertEqual(first_hours_at_one_price(question, [hall]), said, question)
 
     def test_for_a_whole_year(self) -> None:
         for question, text, said in (("What does a small locker cost for a whole year?", LOCKERS, "12 months at 50 rupees each are 600 rupees."), ("What do I pay for a locker for 4 months?", LOCKERS, "4 months at 50 rupees each are 200 rupees."),

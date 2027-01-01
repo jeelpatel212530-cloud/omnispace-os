@@ -743,6 +743,9 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
         before = text
     if len(things) != 2:
         return []
+    for unit in {u for _, u in things.values() if u}:  # "food 120 rupees each evening", when the course has eight evenings and nobody said for how many
+        if not all(u for _, u in things.values()) and not re.search(rf"\b\d+\s+{unit}", asks) and any(re.search(rf"\b\d+\s+(?:[a-z]+\s+)?{unit}s\b", in_digits(s), re.I) for s in sources):
+            return []
     said, total, counted_in = [], 0, set()
     for noun, (price, unit) in things.items():
         own = next((int(n) for n in re.findall(rf"\b(\d{{1,2}})\s+(?:more\s+|other\s+|in\s+|[a-z]+\s+(?:of|in)\s+)?{noun}", asks)), 0)  # "3 sheets of cardboard"
@@ -889,7 +892,7 @@ def clocks(text: str) -> List[Clock]:
     found = []
     for m in _TIME.finditer(text):
         hour, minute = int(m[1]), int(m[2] or m[3] or 0)
-        if hour > 24:
+        if hour > 24 or not (m[2] or m[3] or m["mark"] or m["half"]) and re.match(r"\s*(?:single\s+|whole\s+)?(?:evenings?|nights?|mornings?|afternoons?)\b", text[m.end():], re.I):  # "one evening" is no time
             continue
         half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
         if not half and hour <= 12:

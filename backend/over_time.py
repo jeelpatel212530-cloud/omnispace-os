@@ -79,6 +79,53 @@ def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+_SESSIONS = r"(evening|lesson|session|class|day|night|week|meeting|trip|round)"
+
+
+def all_evenings(question: str, passages: Sequence[str]) -> Optional[List[str]]:
+    """ "What does the course cost with the food?", when it has eight evenings and costs 3,600 rupees, and the food 120 each evening; or what one evening costs. None: no such case."""
+    if not _COSTS.search(question):
+        return None
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())}
+    for p in passages:
+        text = in_digits(digits(p))
+        title = {w[:5] for w in re.findall(r"[a-z]{4,}", _SENTENCES.split(text)[0].lower())}
+        held = {(int(n), unit.lower()) for n, unit in re.findall(rf"\b(?:has|have|with|of|takes|lasts|on|over)\s+(\d{{1,2}})\s+{_SESSIONS}(?:s|es)\b", text, re.I)}
+        base = {int(n) for n in re.findall(r"\b(?:it|and|course|class|workshop|training)\s+costs?\s+(\d+)\s*rupees(?!\s*(?:an?|per|each|every|for\s+(?:an?|each|every))\b)", text, re.I)}
+        if len(held) != 1 or len(base) != 1 or not asked & title:
+            continue
+        (n, unit), whole = next(iter(held)), next(iter(base))
+        if re.search(rf"\b(?:1|one|an?|each|every|per|single)\s+(?:single\s+)?{unit}\b(?!\s+(?:course|class|school))", in_digits(question), re.I):
+            return [f"{whole} rupees for {n} {unit}s are {whole / n:g} rupees for one {unit}."] if re.search(r"\bwithout\b", question, re.I) or not re.search(r"\bwith\b|\band\b", question, re.I) else []
+        extra = [(thing.lower(), int(price)) for thing, price in re.findall(rf"\b([a-z]{{3,}})(?:\s+for\s+(?:it|them))?\s+(?:costs?\s+|is\s+|are\s+)?(\d+)\s*rupees\s+(?:an?|per|each|every|for\s+(?:each|every))\s+{unit}\b", text, re.I)]
+        named = [(thing, price) for thing, price in extra if re.search(rf"\b{re.escape(thing.rstrip('s'))}", question, re.I)]
+        if len(named) == 1 and re.search(rf"\bwith\s+(?:the\s+|all\s+(?:the\s+)?)?{re.escape(named[0][0].rstrip('s'))}|\band\b|\bincluding\b", question, re.I) and not re.search(r"\b\d+\b", in_digits(question)):
+            thing, price = named[0]
+            return [f"{whole} rupees, and {n} times {price} rupees for the {thing}, which is {n * price} rupees, are {whole + n * price} rupees."]
+    return None
+
+
+def first_hours_at_one_price(question: str, passages: Sequence[str]) -> Optional[List[str]]:
+    """ "What does the kitchen cost for five hours?", when it is 750 rupees for the first two hours and 280 for each hour after that. None: no such rule. Nothing: more is asked than it says."""
+    if not _COSTS.search(question):
+        return None
+    for p in passages:
+        text = in_digits(digits(p))
+        rule = re.search(r"\b(\d+)\s*rupees\s+for\s+the\s+first\s+(\d{1,2})\s+(hour|day|week|month|night|page)s\b[^.]*?\b(\d+)\s*rupees\s+(?:for\s+)?(?:each|every|an?|per)\s+(?:further\s+|more\s+|additional\s+|other\s+|extra\s+)?\3\b", text, re.I)
+        if not rule:
+            continue
+        start, k, unit, each = int(rule[1]), int(rule[2]), rule[3].lower(), int(rule[4])
+        asked = [int(n) for n in re.findall(rf"\b(\d{{1,3}})\s+{unit}s?\b", in_digits(question), re.I)]
+        things = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())}
+        if len(asked) != 1 or not things & {w[:5] for w in re.findall(r"[a-z]{4,}", _SENTENCES.split(text)[0].lower())}:
+            return [] if asked else None
+        if re.search(r"\b(?:if|and|with|cancel\w*|late|lost|broken|dirty|altogether|plus)\b", question, re.I):
+            return []
+        n = asked[0]
+        return [f"The first {k} {unit}s are {start} rupees" + (f", and {n - k} more at {each} rupees {'is' if n - k == 1 else 'are'} {(n - k) * each} rupees, together {start + (n - k) * each} rupees." if n > k else ", so that is the price.")]
+    return None
+
+
 def deposit_in_rents(question: str, passages: Sequence[str]) -> List[str]:
     """ "How much is the deposit for a room of my own?", when a room of one's own is 5,400 rupees a month and the deposit two months' rent."""
     if not re.search(r"\bdeposit\b", question, re.I) or not (_COSTS.search(question) or re.search(r"\bhigh\b|\bbig\b|\blarge\b", question, re.I)):
@@ -111,4 +158,8 @@ def by_time(question: str, passages: Sequence[str], others: Callable[[str], List
     free = first_free(question, passages)
     if free is not None:
         return free
+    for rule in (all_evenings, first_hours_at_one_price):
+        said = rule(question, passages)
+        if said is not None:
+            return said
     return capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages)
