@@ -27,7 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
-from backend.second_look import in_one_step, is_worth_it, says_the_same, to_work_out
+from backend.second_look import is_worth_it, says_the_same, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -747,7 +747,7 @@ def ask_model(
             done.text = kept
         else:
             sources = seen_first  # what it said before stays, and it had not seen the documents then
-    if getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and not ((sums or results or moments or limits or in_time) and in_one_step(in_english or question)) and not (
+    if getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and not (
             _NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)) and is_worth_it(f"{in_english or question}", done.text, sources):
         try:
             thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", sources, name, now), None, give_up_at, think=True)
@@ -758,7 +758,7 @@ def ask_model(
         if thought.get("thought") and worked and fit(worked) and not _NOTHING.search(worked) and not (not_english(question) and _NOTHING_ABROAD.search(worked) and not re.search(r"\d", worked)) and not _other_language(question, worked):
             if not says_the_same(done.text, worked):
                 done.text, second, first = worked, False, worked
-            for own in (sums, results, moments, limits, in_time):  # the program may have seen only a part of it
+            for own in (sums, results, moments, limits, in_time):  # in new words the program is wrong more often
                 own.clear()
         else:
             thought_about.clear()

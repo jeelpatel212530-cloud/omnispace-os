@@ -1,6 +1,7 @@
 """
 A model that can think before it answers (gemma4, qwen3:14b) works out a new sum far better that way, and takes several times as long. So the assistant
-lets it answer at once, and has it think only where a sum or a date is asked for and the program itself has worked out nothing, or perhaps only a part (`LOCAL_LLM_THINKING=sums`).
+lets it answer at once, and has it think only where a sum or a date is asked for (`LOCAL_LLM_THINKING=sums`).
+Also where the program has a line of its own: in new words that line is wrong more often than the model after thinking.
 Measured on open sums without any help of the program, 1 January 2027, `gemma4:12b`: see docs/training_the_model.md.
 """
 
@@ -11,18 +12,9 @@ from backend.prompts import WORK_OUT
 from backend.quantities import digits, in_digits
 
 _NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|day|date|weekday|hour|year|month|percentage|total|sum)\b"
-                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?)\b", re.I)
+                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?)\b", re.I)
 _TO_RECKON = re.compile(r"\b(?:altogether|together|total|sum|more|less|fewer|cheaper|dearer|save[sd]?|difference|each|every|per|apiece|left|still|rest|remain\w*|over|ends?|finish\w*|back|again|both|all|enough|late|early|too|latest|earliest|last"
-                        r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|before|after|between|in\s+advance|ahead|whole|my|we|i|us|me)\b", re.I)
-_WHETHER = re.compile(r"^\W*(?:is|are|am|may|can|could|do|does|did|will|would|should|have|has|was|were)\b|[,.]\s*(?:is|are|am|may|can|could|do|does|did|will|would|should|have|has)\s+(?:i|we|it|that|this|they|he|she|there)\b", re.I)
-
-
-_SEVERAL_THINGS = re.compile(r"\b(?:and|with|without|plus|including|included|also|both|together|altogether|then|but|if|or|after|before)\b", re.I)
-
-
-def in_one_step(question: str) -> bool:
-    """One thing is asked for, and what the program has worked out is all of it: "What do 3 nights cost?", and not "with breakfast for two"."""
-    return not _SEVERAL_THINGS.search(question)
+                        r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|before|after|between|in\s+advance|ahead|whole|we|us|not|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|n't\b", re.I)
 
 
 def _numbers(text: str) -> set[str]:
@@ -39,7 +31,7 @@ def is_worth_it(question: str, answer: str, sources: Dict[str, str]) -> bool:
         return True
     if wanted and not re.search(r"\d", answer):
         return True
-    return bool(asked) and (wanted or bool(_WHETHER.search(question))) or wanted and bool(_TO_RECKON.search(question))
+    return bool(asked) or wanted and bool(_TO_RECKON.search(question))
 
 
 def to_work_out(question: str, before: str, sources: Dict[str, str], name: str, now: str) -> List[Dict[str, Any]]:

@@ -520,7 +520,7 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
 
     def listened(self: Any, *given: Any, **more: Any) -> Dict[str, Any]:
         said = chat(self, *given, **more)
-        words_of_the_model.append((said["content"] or json.dumps([c[1:] for c in said["tool_calls"]], ensure_ascii=False))[:400])
+        words_of_the_model.append((said["content"] or json.dumps([c[1:] for c in said["tool_calls"]], ensure_ascii=False))[:400] + (" (after thinking)" if said.get("thought") else ""))
         return said
 
     LocalModel.chat = listened  # type: ignore[method-assign]
