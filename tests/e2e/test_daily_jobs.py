@@ -592,6 +592,9 @@ def every_subject_has_its_colour(browser: Browser) -> None:
         expect(box(s, "Rocks")).to_be_visible()
         assert box(s, "Rocks").evaluate(paint) == wanted
         assert box(s, "Rivers").evaluate(paint) == before["Rivers"]
+        if size is PHONE:  # the time on the left, and beside it the name with all the room there is
+            at = box(s, "Rivers").evaluate("(e) => [e.querySelector('strong').getBoundingClientRect().left - e.querySelector('span').getBoundingClientRect().right, e.querySelector('strong').clientWidth]")
+            assert at[0] >= 0 and at[1] > 180, at
         assert not s.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1"), "the page is too wide"
         s.select_option("#ttGroup", "")
     box(s, "Rocks").first.click()
