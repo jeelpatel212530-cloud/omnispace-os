@@ -172,6 +172,14 @@ def _clock_words(text: str) -> str:
 
     text = re.sub(rf"\b(?:a\s+)?(half\s+past|quarter\s+past|quarter\s+to)\s+(\d{{1,2}}|{_SMALL})\b", shift, text)
     text = re.sub(r"\b([01]\d|2[0-3])([0-5]\d)\s*(?:hours|hrs|h)\b", r"\1:\2", text)
+    text = re.sub(r"\b(from|at|to|until|till|between|and|-|–)(\s*)(\d|1\d|2[0-3])\s?h(?:([0-5]\d))?\b", lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)}:{m.group(4) or '00'}", text)  # "at 9h30"
+    text = re.sub(r"(?<![\w:.])(\d|1\d|2[0-3])\s?h([0-5]\d)?(?=\s*(?:-|–|to|till|until)\s*\d)", lambda m: f"{m.group(1)}:{m.group(2) or '00'}", text)
+    # "an hour and a half" and "one and a half hours" are the same
+    text = re.sub(rf"\b(an|one|\d+|{_SMALL})\s+(hours?|hrs?)\s+and\s+(?:a\s+half|half\s+an\s+hour|30\s+min\w*|thirty\s+min\w*)\b", r"\1 and a half \2", text)
+    text = re.sub(r"\b(?:three\s+quarters|3/4)\s+of\s+an\s+hour\b", "45 minutes", text)
+    text = re.sub(r"\b(?:a\s+)?quarter\s+of\s+an\s+hour\b", "15 minutes", text)
+    text = re.sub(r"(?<![\w:.])(?<!from )(?<!at )(?<!to )(?<!until )(?<!till )(?<!between )(?<!and )(\d)\s?h\s?([0-5]\d)\b(?:\s?min\w*)?", r"\1 hours \2 minutes", text)
+    text = re.sub(r"(?<![\w:.])(?<!from )(?<!at )(?<!to )(?<!until )(?<!till )(?<!between )(?<!and )([1-9](?:\.\d+)?)\s?h\b(?!\s?(?:\d|to\b|till\b|until\b|-|–))", r"\1 hours", text)
     # twelve at night is not noon
     text = re.sub(r"\b(?:12|twelve)\s+at\s+night\b", "midnight", text)
     if re.search(r"\b(?:tonight|night)\b", text):
@@ -434,6 +442,7 @@ _WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|dis
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
+    r"|\b(?:nobody|no\s+one|none\s+of\s+us)\s+(?:can|could|is\s+able\s+to|manage[sd]?\s+to)\s+(?:switch|turn|open|close|shut|lock|unlock|start|stop)\b|\brefus(?:es|ed|ing)\s+to\s+(?:\w+\s+){0,2}?(?:work|open|close|shut|lock|start|stop|switch|turn|go|come)\b"  # "nobody can switch off the light"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
     r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"
     r"|clogged|nothing\s+works|dirty|needs?\s+(?:a\s+)?clean(?:ing)?|smell\w*|too\s+(?:hot|cold|noisy|loud|dark|dim)|(?:problem|issue|trouble)s?\s+with|needs?\s+(?:to\s+be\s+)?(?:fix|repair|replac)\w*|to\s+(?:fix|repair))\b"
