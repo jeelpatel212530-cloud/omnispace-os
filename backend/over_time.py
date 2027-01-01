@@ -54,7 +54,7 @@ def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
     """ "What does a locker cost for a whole year?", when it is 60 rupees a month."""
     text = in_digits(question).lower()
     asked = re.search(r"\b(?:for\s+)?(?:(?:a|the|one|1)\s+)?(whole|full|entire)\s+(year|semester)\b|\b(?:for|in)\s+(?:(\d{1,2})\s+months|(half\s+a\s+year)|(?:a|one|1)\s+(year))\b", text)
-    if not asked or not _COSTS.search(question):
+    if not asked or not _COSTS.search(question) or re.search(r"\beach\s+of\s+us\b|\bper\s+(?:person|head)\b", text):
         return []
     wanted = int(asked[3]) if asked[3] else 6 if asked[4] else _MONTHS[asked[2] or asked[5]]
     things = {w[:6].rstrip("s") for w in re.findall(r"[a-z]{4,}", text)} - {"what", "does", "cost", "whole", "year", "month", "full", "entire", "price", "much", "semest", "half", "first", "with", "have"}

@@ -474,7 +474,7 @@ def _dates(text: str, before: str = "") -> List[Tuple[int, int]]:
 def dates_compared(question: str, sources: Sequence[str]) -> List[str]:
     """ "I order it on 25 January, is that still free?", when it is free before 20 January. `question` in English, `sources` the closest first."""
     asked = _dates(question)
-    if len(asked) != 1:
+    if len(asked) != 1 or re.match(r"\W*(?:(?:by|until|till|from|since)\s+)?when\b", re.split(r"(?<=[.!])\s+", question.strip())[-1], re.I):
         return []
 
     def after(a: Tuple[int, int], b: Tuple[int, int]) -> Optional[int]:
@@ -636,6 +636,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             best = max(range(len(parts)), key=lambda k: (fits[k], nightly[k], -k))
             n, price = int(nights[1]), int(re.search(r"(\d+)\s*rupees", parts[best])[1])  # type: ignore[index]
             said = [f"{n} nights at {price} rupees each are {n * price} rupees."]
+            if (of_it := _how_many_of_it(question, text, str(price))) > 1:
+                return [f"{n} nights at {price} rupees each are {n * price} rupees, and for {of_it} of them {of_it} times {n * price} = {of_it * n * price} rupees."]
             for other in sources:
                 less = re.search(r"\bfrom\s+(?:the\s+)?(\w+)\s+night\s+on(?:wards?)?\b[^.]*?\b(\d{1,2})\s*(?:percent|%)\s+(?:off|less|cheaper|discount)", other, re.I)
                 nth = _NTH_NIGHT.get(less[1].lower(), 0) if less else 0
@@ -694,6 +696,8 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             for n, theirs in asked if unit_at(unit) else re.findall(rf"\b(\d{{1,5}})\s+({unit})\b", in_digits(question), re.I):
                 if theirs == (unit_at(unit) or unit) and theirs and n.isdigit() and int(step) and int(n) % int(step) == 0 and int(n) > int(step):
                     return [f"{n} {unit} are {int(n) // int(step)} times {step} {unit}, so {int(n) // int(step)} times {price} rupees = {int(n) // int(step) * int(price)} rupees."]
+            for n in re.findall(r"\b(\d{1,5})\s+(?:grams|metres|litres)\b", in_digits(question), re.I) if unit.lower() in ("grams", "metres", "litres") else ():  # 50 grams, when 100 cost 90 rupees
+                return [f"{n} {unit} of {step} {unit} for {price} rupees are {round(int(n) * int(price) / int(step), 2):g} rupees."]
         # "140 rupees an hour" for three hours, and "Breakfast costs 40 rupees" for three people
         for price, unit, each in re.findall(r"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+(minute|hour|day|week|month|year|kilogram|night)(\s+each\b)?", text, re.I):
             for n, theirs in asked:
@@ -703,8 +707,16 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                         continue
                     if each and len(many) == 1:  # "2 rupees a day each", for 3 books and 4 days
                         return [f"{many[0]} times {n} times {price} rupees is {many[0] * int(n) * int(price)} rupees."]
+                    if (of_it := _how_many_of_it(question, text, price)) > 1:
+                        return [f"{of_it} times {n} times {price} rupees is {of_it * int(n) * int(price)} rupees."]
+                    shared = re.search(rf"\bfor\s+(\d{{1,2}})\s+(?:people\s+)?costs?\s+{price}\s*rupees\b", in_digits(text), re.I) if re.search(r"\beach\s+of\s+us\b|\bper\s+(?:person|head)\b", question, re.I) else None
+                    if shared and int(shared[1]) > 1:  # "a flat for two costs 8,400 rupees a month"
+                        whole = int(n) * int(price)
+                        return [f"{n} {unit}s at {price} rupees each are {whole} rupees, and for each of the {shared[1]} that is {round(whole / int(shared[1]), 2):g} rupees."]
                     return [f"{n} {unit}s at {price} rupees each are {int(n) * int(price)} rupees."]
         prices = [n for n, unit in quantities(text) if unit == "rupee"]
+        if prices and any(unit == "rupee" for _, unit in asked):  # "two books that cost 300 and 400 rupees": what is asked has prices of its own
+            return []
         if len(prices) == 1 and len(many) == 1 and many[0] <= 20 and prices[0].isdigit() and _that_many(question, many[0], text) and not any(unit in ("rupee", "day", "hour", "week") for _, unit in asked) and not re.search(r"\bfor\s+\d|\btogether\b|\bgroup\b|\bfine\b", text, re.I):
             if _another_price(question, many[0], text, sources):  # a costume is lent for 60 rupees and cleaned for 140: the model has to read which one is meant
                 return []
@@ -712,6 +724,14 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         if prices:  # the closest sentence with a price is the one that counts
             return []
     return []
+
+
+def _how_many_of_it(question: str, text: str, price: str) -> int:
+    """ "Three sleeping mats for two nights", when a mat costs 15 rupees a night: 3. 1 when the question doesn't count the thing that has this price."""
+    for n, noun in re.findall(r"\b(\d{1,2})\s+(?:[a-z]+\s+)?([a-z]{3,}?)s\b", in_digits(question).lower()):
+        if noun not in ("night", "day", "hour", "week", "month", "year", "minute") and int(n) > 1 and re.search(rf"\b{re.escape(noun)}s?\b[^.;,\d]{{0,30}}?\b{price}\s*rupees", digits(text).lower()):
+            return int(n)
+    return 1
 
 
 def _price_of_what_is_named(question: str, text: str, price: str) -> str:
@@ -739,7 +759,9 @@ def _less_for_me(question: str, sources: Sequence[str]) -> List[str]:
     """ "I'm a student. What does a tent cost me for three nights?", when tents are 80 rupees a night and students pay half for them; "for members of the club a quarter less"."""
     asks = in_digits(question).lower()
     who = "students?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+)?student\b|\bi\s+study\s+here\b", asks) else "members?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+member|in\s+the\s+(?:[a-z]+\s+){0,2}club)\b", asks) else ""
-    if not who or not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", asks) or re.search(r"\b(?:we|us|both|together|friends?|and)\b", asks):
+    all_of_us = bool(re.search(r"\bwe(?:'re|\s+are)\s+(?:all\s+|both\s+)?students\b|\b\d+\s+students\s+(?:borrow|rent|take|share|need|want|use)\b", asks)) and not re.search(r"\b(?:friends?|others?|mother|father|sister|brother|parents|visitors?|guests?)\b", asks)
+    who = "students?" if all_of_us else who
+    if not who or not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", asks) or not all_of_us and re.search(r"\b(?:we|us|both|together|friends?|and)\b", asks):
         return []
     for s in sources:
         text = digits(s)
@@ -872,20 +894,24 @@ def _basket(question: str, sources: Sequence[str]) -> List[str]:
     asks = re.sub(r"\bexams?\b", "examination", re.sub(r"\bblack\s+and\s+white\b", " ", in_digits(question).lower()))
     if not re.search(r"\b(?:and|with|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|rent|take|borrow))\b", asks) or re.search(r"\b(?:or|than|cheaper|difference|instead|without|discount|late|how\s+many)\b|\band\s+(?:what|how|when|where|who|do|does|can|may|is|are)\b", asks):
         return []
-    named = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", asks)} - _NO_THING
+
+    def one_of(word: str) -> str:
+        return re.sub(r"ies$", "y", word).rstrip("s")
+
+    named = {one_of(w) for w in re.findall(r"[a-z]{3,}", asks)} - _NO_THING
     things: Dict[str, Tuple[int, str]] = {}
     before = ""
     for s in dict.fromkeys(sources):
         text, end, last = digits(s).lower(), 0, ""
         for m in re.finditer(r"(\d+)\s*rupees(?:\s+(?:more\s+|extra\s+|on\s+top\s+)?(?:an?|per|each|for\s+(?:an?|each|every))\s+([a-z]+))?", text):
             about = text[end:m.start()]
-            nouns = [w for w in (w.rstrip("s") for w in re.findall(r"[a-z]{3,}", about)) if w in named]
+            nouns = [w for w in (one_of(w) for w in re.findall(r"[a-z]{3,}", about)) if w in named]
             if re.search(r"\bstudents?\b", about) and end:  # "for students 90 rupees"
                 if last and re.search(r"\bstudents?\b|\bi\s+study\b|\benrolled\b", asks):
                     things[last] = int(m[1]), things[last][1]
             else:
                 if not nouns and not end and re.match(r"\s*it\s+costs?\b", text):
-                    nouns = [w for w in (w.rstrip("s") for w in re.findall(r"[a-z]{3,}", before)) if w in named]
+                    nouns = [w for w in (one_of(w) for w in re.findall(r"[a-z]{3,}", before)) if w in named]
                 last = nouns[-1] if nouns else ""
                 if last and things.get(last, (int(m[1]), ""))[0] != int(m[1]):  # two prices for the same thing
                     return []
@@ -1047,6 +1073,10 @@ _AT_NIGHT = re.compile(r"\b(?:night|nachts|nuit|noche|raat)\b|रात|રા�
 _EVENING = re.compile(r"\b(?:evening|night|afternoon|abends|nachts|nachmittags|soir|après-midi|noche|tarde|raat|shaam|sham|dopahar)\b|रात|शाम|दोपहर|संध्याकाळ|सायंकाळ|दुपार|રાત|સાંજ|બપોર|இரவு|மாலை|রাত|সন্ধ্যা|বিকেল|বিকাল", re.I)
 
 
+_A_NUMBER_OF = re.compile(r"\s*(?:tents?|books?|maps?|rooms?|tickets?|seats?|looms?|tries|chairs?|tables?|students?|people|persons|friends?|guests?|visitors?|members?|entries|cards?|beds?|boats?|pages?|copies|pairs?|of\s+(?:us|them))\b", re.I)
+_AT_A_TIME = re.compile(r"\b(?:at|by|until|till|from|before|after|around|since)\s+$", re.I)
+
+
 def clocks(text: str) -> List[Clock]:
     """Every number that can be a time of day. A single number counts too, because "until 21" can be one."""
     text = digits(text)
@@ -1054,6 +1084,8 @@ def clocks(text: str) -> List[Clock]:
     for m in _TIME.finditer(text):
         hour, minute = int(m[1]), int(m[2] or m[3] or 0)
         if hour > 24 or not (m[2] or m[3] or m["mark"] or m["half"]) and re.match(r"\s*(?:single\s+|whole\s+)?(?:evenings?|nights?|mornings?|afternoons?)\b", text[m.end():], re.I):  # "one evening" is no time
+            continue
+        if not (m[2] or m[3] or m["mark"] or m["half"]) and _A_NUMBER_OF.match(text[m.end():]) and not _AT_A_TIME.search(text[:m.start()]):  # "one tent for four nights"
             continue
         half = (m["half"] or "").lower().replace(".", "").replace(" ", "")
         if not half and hour <= 12:

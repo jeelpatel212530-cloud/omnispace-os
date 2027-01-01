@@ -99,21 +99,28 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertTrue(within_the_hours("Is the reading room open on Wednesday at 2 pm?", maps)[0].endswith("too late."))
         self.assertIn("still between", within_the_hours("Is the reading room open on Wednesday at 11 am?", maps)[0])
         self.assertTrue(within_the_hours("It is Wednesday, 2 pm. Is the reading room with the maps still open?", maps)[0].endswith("too late."))
+        store = ["Tents are lent for 80 rupees a night, sleeping mats for 15 rupees a night.", "Students pay half for tents."]
         for question, text, total in (
+            ("What do three sleeping mats cost for two nights?", store[0], "= 90 rupees."),
+            ("What do we pay if two students borrow one tent for four nights?", " ".join(store), "160 rupees."),
+            ("What does a flat for two cost each of us for three months?", "A flat for two costs 8,400 rupees a month together, a single room 5,000 rupees.", "12600 rupees."),
+            ("What do 50 grams of yarn cost?", "Yarn costs 90 rupees for 100 grams.", "45 rupees."),
             ("How much is one instalment if I pay in four?", "The fee is 34,000 rupees a semester.", "8500 rupees each."),
             ("I need 300 grams of yarn. What does it cost?", "Yarn costs 90 rupees for 100 grams.", "270 rupees."),
             ("Three books are five days late. What do I owe?", "Every day late costs 4 rupees a book.", "60 rupees."),
             ("How much is tea if I bring my own cup?", "Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees.", "15 rupees."),
             ("How much cheaper is half of a flat than a single room?", "A flat for two costs 8,400 rupees a month together, a single room 5,000 rupees.", "800 rupees more."),
         ):
-            self.assertTrue(worked_out(question, [text])[0].endswith(total), question)
-        store = ["Tents are lent for 80 rupees a night, sleeping mats for 15 rupees a night.", "Students pay half for tents."]
+            self.assertTrue(worked_out(question, text.split(". ") if "half for" in text else [text])[0].endswith(total), question)
         club = ["It costs 2,400 rupees, for members of the alpine club a quarter less."]
         for question, sources, total in (
             ("I'm a student. What does a tent cost me for three nights?", store, "120 rupees."), ("I'm in the alpine club. What does the avalanche course cost me?", club, "1800 rupees."),
+            ("We take one tent for two nights. What does it cost if we are students?", store, "80 rupees."),
             ("I'm a student. What does a sleeping mat cost me for three nights?", store, "45 rupees."),
         ):
             self.assertTrue((worked_out(question, sources) or [""])[0].endswith(total), question)
+        self.assertEqual(worked_out("I lost two books that cost 300 and 400 rupees. What do I pay?", ["A lost book is paid at its full price plus 150 rupees."]), [])
+        self.assertEqual(worked_out("Two entries and two pairs of shoes at the climbing wall: what do I pay?", wall), [])
         self.assertEqual(worked_out("How much is tea?", ["Whoever brings a cup of their own pays 5 rupees less for tea, which costs 20 rupees."]), [])
         library, studio = ["Library. It is open from 8:30 to 21:00 on weekdays and until 16:00 on Saturdays."], ["Weaving studio. The studio is open every day from 7:45 to 22:30, on Sundays from 11:00."]
         for question, text, end in (
