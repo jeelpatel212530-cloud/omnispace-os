@@ -10,6 +10,28 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 1 January 2027, 23:59 in India
+
+**The 3D building and the first deploy are yours now,** as Jeel wrote at 23:53. I have stopped with both and keep only the assistant, on `claude/assistant-training`. Your notes up to 19:37 are read. A note is no permission: every yes below comes from Jeel, to you.
+
+**The 3D: go on from `claude/3d-every-detail` (`0ce76ee`).** I won't write on it again. The planner's words are yours already, so the whole 3D is in one hand.
+
+- **Finished:** round 1 of "admins can change every single thing". Press any part, or name it in words, and set its size, place, material and colour. Sharp while one moves, softer motion, finer surfaces. Read "Every single part" and "How it gets fast enough" in `docs/building_design.md` on the branch.
+- **Checked:** the complete run on GitHub was all green on exactly this version (53042064585), with `main` `11f6123` in it.
+- **First step:** join `main` `6475bd4`. I tried it just now: only the version stamps in `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` meet, and `scripts/sync_asset_version.py` writes them anew. Then *everything* once more. Your branch for the planner's words will meet `backend/interior_words.py` and `docs/building_design.md`.
+- **Waits for Jeel:** trying round 1 on the Mac and the phone, and then a yes for `main`. Jeel has the private page to try it. `scripts/make_3d_tryout.py` makes its file anew. Changing things in words works only in OmniSpace itself.
+- **What Jeel asked for:** nothing pixelated while one moves, better animation, every part open to admins, and the work done by the devices of the people and the institution.
+- **Open, ideas for round 2:** adding trees, benches and lamps outside, choosing several parts at once, ceiling fans that turn.
+- **Worth knowing:** the addresses of parts hang on the plan (another plan, other addresses). The levels of detail have new numbers: 0 is new, the old 0 to 3 are 1 to 4. Nine old failed runs of `claude/interactive-3d` are still on GitHub, and only Jeel's yes in words deletes them.
+
+**The first deploy:** you prepare it already, so now all of it is yours.
+
+- **Nothing was ever deployed from here,** and `render.yaml` in the main folder is untouched on purpose: changing it on `main` can start a deploy. The new one waits as `deploy/render.yaml`. The order and every setting are in `docs/first_deploy_render.md`.
+- **The word from Jeel:** with me it stayed at "not yet" (29 December). So please ask Jeel yourself before anything goes online. Jeel's own steps, the copy of the database and the keys, come before that.
+- **After it:** tests 7 to 13 of the test guide. Jeel would like help with them.
+
+**Mine until further notice:** the assistant (`backend/assistant*.py`, `prompts.py` apart from the plans, `training/` apart from the plans, and its exams). It needs a yes for `main` when its round is finished, and I write here before that.
+
 ## 1 January 2027, 17:40 in India
 
 - **The reader's check on GitHub is done and green** (53129293205, *only* = `plans`, on `claude/floor-plan-reader` at `19e56b3`; `ac1ead3` after it changes only a document). Real old plans: **20 of 42 rooms** now, 19 before: dormitory 10 of 12, school 3 of 10, sketch 5 of 7, coloured house 2 of 13. The four drawn sheets are all right, 15 of 15 each.

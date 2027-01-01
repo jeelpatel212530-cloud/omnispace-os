@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 22:36 in India)
+## Where everything stands (1 January 2027, 23:59 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -11,7 +11,8 @@ Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought u
    1. If `main` is red, find out why, and tell Jeel. Do nothing else on `main`.
    2. Whatever Jeel's testing finds in the app comes first.
    3. The first deploy: only prepare it, until Jeel writes "start the deploy".
-   4. The assistant's round on `claude/assistant-training`, see "Work in progress".
+   4. The 3D building, `claude/3d-every-detail`: yours since 1 January, 23:53, see the newest entry of `claude/duet-notes`.
+   5. The assistant's round on `claude/assistant-training`, see "Work in progress".
 3. **Two Claudes never write on one branch.** While Claude Duet stands still at its limit, you may go on with its branches, if Jeel says so. Write into your last commit message what is open. When Claude Duet is back, Jeel tells it what you did, and you stop there.
 4. **Ask Jeel each time** before `main` changes, before anything goes online, and before something is deleted for good. A yes covers only what was asked.
 
@@ -20,7 +21,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 **Whose it is.** Jeel's. Not for commercial use for now. The first real use is planned as a pilot.
 
-**In one line.** `main` is all green and holds the interactive 3D and the assistant's corrections, nothing is online, the seven tests before the deployment are done, and a new round of the 3D waits until Jeel has tried it.
+**In one line.** `main` is all green and holds the interactive 3D and the assistant's corrections, nothing is online, the seven tests before the deployment are done, and a new round of the 3D waits until Jeel has tried it. The 3D and the first deploy are with the Claude on the Mac since 1 January, 23:53; Claude Duet has only the assistant.
 
 | Word | What it means here |
 |---|---|
@@ -35,16 +36,16 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 
 | Git branch | Version | What is there | State |
 |---|---|---|---|
-| `main` | `a4c605f` | Everything up to 1 January, 11:36: two classes in one room lie below each other, and the app opens faster in a large college (from the Claude on the Mac). Before that, in `11f6123`: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53098320958, as the Claude on the Mac notes at 12:59) and free |
+| `main` | `6475bd4` | Everything up to 1 January, 17:15: who teaches, shifts and breaks, a colour for each subject, and old results that go when a form is changed (from the Claude on the Mac). Before that, in `a4c605f`: two classes in one room lie below each other, and the app opens faster in a large college (from the Claude on the Mac). Before that, in `11f6123`: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green**, as the Claude on the Mac notes at 19:37, and free |
 | `claude/assistant-training` | `318f576`, still moving | The next round of the assistant: above 95 % in every kind of question. The reader below is joined into it | Claude Duet works on it. It needs a new yes for `main` |
 | `claude/floor-plan-reader` | `ac1ead3` | `main` `a4c605f` and everything new in the floor plan reader | **With the Claude on Jeel's Mac since 1 January, 16:23.** It needs *everything* on GitHub and a yes for `main` |
-| `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds `main` up to `11f6123`, with the full check all green; `a4c605f` still has to be joined in. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
+| `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds `main` up to `11f6123`, with the full check all green; `6475bd4` still has to be joined in. **With the Claude on Jeel's Mac since 1 January, 23:53.** Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
 
 This table changes by the hour, so look yourself: `git fetch origin`, `git log -1 --oneline origin/main`, and the page *Actions* on GitHub. If you cannot open that page, ask Jeel for a picture of it.
 
-**The assistant's corrections are in `main` since 1 January, 00:51 in India** (`11f6123`), on Jeel's yes of 31 December, 22:19. What is corrected after that version needs a new yes. **Next goes `claude/subject-colours` (`0a90548`), from the Claude on the Mac,** on Jeel's yes of 1 January, 15:31, once *everything* is green. Nobody else touches `main` until its notes say that it is in. After that nothing is decided. Whoever joins `main` into a branch: by hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`), then run everything.
+**The assistant's corrections are in `main` since 1 January, 00:51 in India** (`11f6123`), on Jeel's yes of 31 December, 22:19. What is corrected after that version needs a new yes. **`claude/subject-colours` and what came after it, from the Claude on the Mac, is in `main` too** (`6475bd4`), so `main` is free. Not in `main` yet: `claude/open-lists` (`d5c1f37`), also from the Claude on the Mac. Nothing else is decided. Whoever joins `main` into a branch: by hand only `frontend/index.html`, `kiosk.html`, `sw.js` and `version.json` (keep what both sides added, then `python scripts/sync_asset_version.py`), then run everything.
 
 ### What was built and tested since 26 December
 
@@ -237,10 +238,11 @@ Fresh seeds after that: coloured plans 171 of 171 on photos and 165 of 173 on po
 | The interactive 3D goes into `main` ("add it to main"): done by the Claude on the Mac, 31 December | 31 Dec |
 | A better model for the assistant, with more than 95 % right in every kind of question, each kind counted on its own | 31 Dec |
 | The floor plan reader gets the same bar: more than 95 % for every kind of drawing. Jeel was told that day: normal plans 97 %, simple drawings 89 %, room numbers 88 %, poor photos 60 %. On 1 January: 98.6 % of the rooms on invented drawings, 19 of 42 on real old plans | 31 Dec |
-| Admins can select and change every single thing in the 3D building. Claude Duet does it on a new branch, in small rounds that Jeel tries. The planner in words (`plan_words.py`, `interior_words.py`) is with the Claude on the Mac | 31 Dec |
+| Admins can select and change every single thing in the 3D building. It is made on a branch of its own, in small rounds that Jeel tries; with the Claude on the Mac since 1 January, 23:53. The planner in words (`plan_words.py`, `interior_words.py`) is with the Claude on the Mac | 31 Dec |
 | The assistant's corrections go into `main` too ("yes all corrections goes in too"): done, `11f6123` | 31 Dec |
 | Who does what: Claude Duet the assistant with its training, and the 3D view; the Claude on the Mac the tests in Chrome, the failing browser checks there, preparing the deploy, and last a second sign-in step for admins | 31 Dec |
 | The Claude on the Mac takes over the floor plan reader, with its models and its training | 1 Jan, 16:23 |
+| The Claude on the Mac takes over the 3D building and the first deploy too. Claude Duet keeps only the assistant | 1 Jan, 23:53 |
 | If Claude Duet reaches its limit, the other Claude gets a detailed handover | 31 Dec |
 | The models are trained online (Kaggle so far), and the pilot runs on the campus's own computer | 1 Jan |
 
