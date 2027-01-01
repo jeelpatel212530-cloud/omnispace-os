@@ -25,7 +25,10 @@ class TestASecondLook(ModelCase):
         if body.get("reasoning_effort") == "none":
             return self.transport(url, body, seconds)
         self.asked.append(json.loads(json.dumps(body)))
-        return {"choices": [{"message": {"role": "assistant", "reasoning": "6 tents and nights, 720, 140, 90", "content": self.thoughts.pop(0)}}]}
+        thought = self.thoughts.pop(0)
+        if isinstance(thought, Exception):
+            raise thought
+        return {"choices": [{"message": {"role": "assistant", "reasoning": "6 tents and nights, 720, 140, 90", "content": thought}}]}
 
     def test_a_sum_is_thought_about(self) -> None:
         self.answers = ["You will have spent 810 rupees: 720 rupees for the tents and 90 rupees for the guard."] * 3
@@ -40,6 +43,15 @@ class TestASecondLook(ModelCase):
         self.answers = ["The gate closes at 21:30."] * 2
         self.assertIn("21:30", self.ask("When does the gate of the camp close?")["response"])
         self.assertTrue(all(body.get("reasoning_effort") == "none" for body in self.asked))
+
+    def test_when_the_server_cannot_read_what_it_thought_it_thinks_once_more(self) -> None:
+        self.answers = ["You will have spent 810 rupees: 720 rupees for the tents and 90 rupees for the guard."] * 3
+        self.thoughts = [OSError("HTTP Error 500: Internal Server Error"), "Your group will have spent 950 rupees: 720 for the tents, 140 for the firewood and 90 for the guard."]
+        self.assertIn("950 rupees", self.ask(ASKS)["response"])
+        self.assertEqual([body["temperature"] for body in self.asked[-2:]], [0, 0.5])
+        self.answers, self.thoughts = ["You will have spent 810 rupees: 720 rupees for the tents and 90 rupees for the guard."] * 3, [OSError("HTTP Error 500: Internal Server Error")] * 2
+        self.assertIn("810 rupees", self.ask(ASKS)["response"])
+        self.assertEqual(self.thoughts, [])
 
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."

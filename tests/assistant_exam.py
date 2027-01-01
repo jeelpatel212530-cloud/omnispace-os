@@ -27,6 +27,8 @@ import os
 import re
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timedelta
 from math import comb, sqrt
@@ -524,6 +526,16 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
         return said
 
     LocalModel.chat = listened  # type: ignore[method-assign]
+    opened = urllib.request.urlopen
+
+    def with_reason(*given: Any, **more: Any) -> Any:
+        try:
+            return opened(*given, **more)
+        except urllib.error.HTTPError as exc:  # what Ollama could not read
+            print("REFUSED", exc.code, exc.read()[:400].decode("utf-8", "replace").replace("\n", " "), flush=True)
+            raise
+
+    urllib.request.urlopen = with_reason  # type: ignore[assignment]
     assert RULES and POISON
     campus = Exam()
     campus.setUp()
@@ -545,7 +557,7 @@ def run(path: Path, part: str, shard: str, words: str) -> None:
             read = campus.read(case)  # type: ignore[arg-type]
             r = {"text": read["why"], "wrong": [] if read["ok"] else [read["why"]], "seconds": round(read["seconds"], 1), "by": "model"}
         answers.append({"name": name, "part": sealed, "kind": name.rsplit(" ", 1)[0], "ask": case.ask, "language": getattr(case, "language", ""), **r, "heard": list(words_of_the_model)})
-        print("PASS" if not r["wrong"] else "FAIL", f"{r['seconds']}s", name if sealed == "sealed" else f"{name}: {case.ask} -> {r['text'][:300]!r} {r['wrong'] or ''}", flush=True)
+        print("PASS" if not r["wrong"] else "FAIL", f"{r['seconds']}s", name if sealed == "sealed" else f"{name}: {case.ask} -> {r['text'][:300]!r} {r['wrong'] or ''}", "(thought)" if any(w.endswith("(after thinking)") for w in words_of_the_model) else "", flush=True)
         if r["wrong"] and sealed != "sealed":
             print("SAID", " || ".join(re.sub(r"\s+", " ", w)[:260] for w in words_of_the_model), flush=True)
         path.write_text(json.dumps({"model": os.getenv("LOCAL_LLM_MODEL", ""), "embed": os.getenv("LOCAL_EMBED_MODEL", ""), "asked": began_at.isoformat(), "id": uuid.uuid4().hex, "answers": answers}, ensure_ascii=False, indent=1), encoding="utf-8")
