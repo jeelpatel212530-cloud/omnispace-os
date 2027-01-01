@@ -12,14 +12,18 @@ import base64
 import io
 import json
 import math
+import os
 import re
 import sys
+import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from backend.file_reading import MOST_BYTES, limit_this_program, read_apart
 
+CORES = min(4, os.cpu_count() or 1)  # that the words of a picture are read with (backend/word_reading.py)
 SECONDS, MEMORY = 75.0, 1_800_000_000
 MOST_SHEETS = 8
+TIME_FOR_WORDS = 50.0  # seconds after which the words of no further plan are read: then a language model or a person does it
 MOST_SHAPES = 400_000  # lines in a drawing
 KINDS = {**dict.fromkeys(("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"), "picture"), "pdf": "pdf", "dxf": "dxf", "svg": "svg"}
 ACCEPTED = "a photo or picture (PNG, JPG, WebP, TIFF, BMP, GIF), a PDF, a CAD drawing (DXF) or an SVG"
@@ -49,7 +53,7 @@ def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
     kind = next((k for start, k in _CUTS.items() if data.startswith(start)), None) or KINDS.get(ending, "")
     if not kind or (kind == "picture" and not any(data.startswith(start) for start in _CUTS)):
         raise ValueError(f"This is not a plan that can be read. Send {ACCEPTED}.")
-    return [dict(sheet) for sheet in read_apart(kind, data, "backend.plan_files", SECONDS, MEMORY)]
+    return [dict(sheet) for sheet in read_apart(kind, data, "backend.plan_files", SECONDS, MEMORY, CORES)]
 
 
 # ----------------------------------------------------------------------
@@ -63,8 +67,10 @@ def too_many(there: int, what: str) -> None:
 def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), metre: float = 0.0, metre_from: str = "") -> List[Dict[str, Any]]:
     """`texts` and `metre` in the pixels of `picture`. Several plans beside each other on one sheet become one sheet each."""
     from backend.pictures import jpeg
+    from backend.plan_labels import read_and_used
     from backend.plan_sight import find
 
+    began = time.monotonic()
     plans = find(picture, flat)  # rooms and words have their place in a picture of 1600 pixels, also where a larger one is kept to read the names in
     too_many(len(plans), "floors on one sheet")
     boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.shape[1] / p.place[2], p.place[1] + p.picture.shape[0] / p.place[2]) for p in plans]
@@ -76,6 +82,9 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
             "name": name, "picture": base64.b64encode(jpeg(plan.picture if plan.fine is None else plan.fine, 72 if plan.fine is None else 64)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
             "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
+        if not flat and len(plan.rooms) > 1 and time.monotonic() - began < TIME_FOR_WORDS:  # a picture has no words of its own: they are read
+            rooms, said, large = read_and_used(plan.picture, plan.fine, plan.rooms, plan.wall, plan.words)
+            sheets[-1].update(rooms=rooms, read={str(n): [words, round(sure, 2)] for n, (words, sure) in said.items()}, metre=round(large, 3), metre_from="measures" if large else "")
     return sheets
 
 

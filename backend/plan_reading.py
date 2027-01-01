@@ -24,6 +24,7 @@ Box = Tuple[float, float, float, float]
 UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
+SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
 ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
 
@@ -36,7 +37,7 @@ _WORDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
     ("stairs", r"stairs?|stair ?(?:case|way|well|hall)s?|steps|st\.? ?case|up|dn|down"), ("lift", r"lifts?|elevators?"),
     ("washroom", r"toilets?|w\.?c\.?|wash ?rooms?|rest ?rooms?|bath(?: ?rooms?)?|lavator(?:y|ies)|gents|ladies|urinals?|men|women|boys toilet|girls toilet|powder room|shower(?: room)?s?"),
     ("lobby", r"lobby|foyer|entrance(?: hall)?|entry|vestibule|atrium|reception(?: hall)?|waiting(?: area| hall)?|portico|porch"),
-    ("corridor", r"corridors?|passage(?: ?way)?|hall ?way|verandah?|gallery|walkway|circulation"),
+    ("corridor", r"corridors?|passage(?: ?way)?|hall ?way|verandah?|gallery|walkway|circulation|balcon(?:y|ies)|terrace|deck"),
 )] + [(kind, re.compile(rf"\b(?:{k.words})\b")) for kind, k in KINDS.items() if kind != "wet_lab"] + [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
     ("wet_lab", KINDS["wet_lab"].words + r"|workshop|lab\.?|(?:machine|fitting|welding|carpentry|smithy|forging|turning|paint) shop|foundry|herbarium|green ?house|animal house|dark ?room"), ("classroom", r"class|lecture|theory|tutorial|cr|studio|drawing hall"), ("lecture_hall", r"lh|theatre|theater"), ("seminar_room", r"seminar|conference|discussion|training"),
     ("library", r"reading|books?(?: stacks?)?|stacks?|periodicals?|journals|reference (?:section|room)"), ("canteen", r"mess|dining(?: ?hall| ?room)?|kitchen|pantry|refectory|food|snacks?(?: bar)?|tea|coffee|juice|tuck ?shop|nescafe"), ("hostel_room", r"bed|dorm(?:itory)?|warden"), ("sports_court", r"court|games?(?: room)?|sports?"),
@@ -97,7 +98,9 @@ def understood(words: str) -> Said:
 
 # ---- which words are in which room --------------------------------------------------------------------------------------
 def words_in(sheet: Dict[str, Any]) -> Dict[int, str]:
-    """From the words that a PDF or a drawing holds itself, by their place."""
+    """From the words that a PDF or a drawing holds itself, by their place, or from what was read in a picture (backend/plan_labels.py)."""
+    if sheet.get("read"):
+        return {int(n): words for n, (words, _) in sheet["read"].items()}
     found: Dict[int, List[Tuple[float, float, str]]] = {}
     for text, x, y, _ in sheet["texts"]:
         inside = [n for n, boxes in enumerate(sheet["rooms"]) if any(b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3] for b in boxes)]
@@ -350,13 +353,15 @@ def _part_of(a: Box, b: Box) -> float:
 
 # ---- metres --------------------------------------------------------------------------------------------------------------
 def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0) -> Tuple[float, str]:
-    """Pixels for a metre, and from what: "length", "units", "scale", "sizes", "unit", "door" or "guess"."""
+    """Pixels for a metre, and from what: "length", "units", "measures", "scale", "sizes", "unit", "door" or "guess"."""
     boxes = [b for room in sheet["rooms"] for b in room]
     wide = max(b[0] + b[2] for b in boxes) - min(b[0] for b in boxes)
     if length:
         return wide / length, "length"
     if sheet.get("metre_from") == "units":
         return sheet["metre"], "units"
+    if sheet.get("metre_from") == "measures":
+        return sheet["metre"], "measures"
 
     def can_be(guess: float) -> bool:
         """A building between 5 m and the longest one possible, whose rooms have the size of rooms."""
@@ -462,6 +467,8 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
             part: Dict[str, Any] = {"id": "", "floor": floor, "kind": kind, "name": TITLES[kind], "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d,
                                     "seen": [round(px), round(py), round(pw), round(pd)]}
             describe(part, said, seen, codes, written)
+            if sheet.get("read", {}).get(str(n), ("", 1.0))[1] < SURELY_READ:  # a language model looks at it as well, or a person
+                part["unsure"] = [*part.get("unsure", []), *({"kind", "words"} - set(part.get("unsure", [])))]
             if more:
                 part["unsure"] = [*part.get("unsure", []), "shape"]
             parts.append(part)

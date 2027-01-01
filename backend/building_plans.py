@@ -37,6 +37,7 @@ LARGEST_NICHE = 6.0  # square metres; smaller spaces without a word are no rooms
 READ_AGAIN = 60.0  # seconds; a model of the institution that reads twelve rooms faster reads them twice, and what differs is marked
 _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
     "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
+    "measures": ("How large everything is comes from the measures that are written on the plan.", False),
     "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
     "unit": ("How large everything is was guessed: the drawing has numbers, but does not say whether they are metres, millimetres or feet. Set the real length of the building under the plan.", True),
     "door": ("How large everything is was guessed from the width of the doors. Set the real length of the building under the plan.", True),

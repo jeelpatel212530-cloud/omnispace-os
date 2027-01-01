@@ -76,13 +76,13 @@ def read_excel(data: bytes) -> source_reader.Sheets:
 source_reader.read_excel = read_excel
 
 
-def read_apart(kind: str, data: bytes, module: str = "backend.file_reading", seconds: float = 0, memory: int = 0) -> List[Any]:
+def read_apart(kind: str, data: bytes, module: str = "backend.file_reading", seconds: float = 0, memory: int = 0, cores: int = 1) -> List[Any]:
     from backend.core import ConflictError  # not at the top, because the other program does not need it
 
     if not free_readers.acquire(blocking=False):  # waiting would take a place that other requests need
         raise ConflictError("Other files are being read just now. Please try again in half a minute.")
     try:
-        return _ask_the_other_program(kind, data, module, seconds or SECONDS, memory or MEMORY)
+        return _ask_the_other_program(kind, data, module, seconds or SECONDS, memory or MEMORY, cores)
     finally:
         free_readers.release()
 
@@ -92,10 +92,10 @@ def _where_it_broke(trace: str) -> str:
     return " > ".join([f"{os.path.basename(f)}:{line}" for f, line in re.findall(r'File "([^"]+)", line (\d+)', trace)][-6:] + re.findall(r"^([\w.]+(?:Error|Exception|Interrupt))\b", trace, re.MULTILINE)[-1:]) or "no trace"
 
 
-def _ask_the_other_program(kind: str, data: bytes, module: str, seconds: float, memory: int) -> List[Any]:
+def _ask_the_other_program(kind: str, data: bytes, module: str, seconds: float, memory: int, cores: int = 1) -> List[Any]:
     known = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "SYSTEMROOT", "LD_LIBRARY_PATH")}
     with subprocess.Popen(  # noqa: S603  (this very program, and nothing from outside in its arguments)
-        [sys.executable, "-m", module, kind, str(int(seconds) + 1), str(memory)], cwd=_ROOT,
+        [sys.executable, "-m", module, kind, str(int(seconds) * cores + 1), str(memory)], cwd=_ROOT,  # its seconds are counted for each processor
         env={**known, "PYTHONPATH": _ROOT, "PYTHONDONTWRITEBYTECODE": "1", "OPENBLAS_NUM_THREADS": "1"},
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as reader:
