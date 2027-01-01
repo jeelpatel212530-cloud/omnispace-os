@@ -831,6 +831,8 @@ class AICopilotAgent:
             alone = replace(a, said=[re.sub(r"^(?:also|and|then|so)\b[\s,]*", "", sentences[1], flags=re.I)], confirmed=None)
             if not _ABOUT_ROOMS.search(alone.text) and not re.search(r"\b(?:where|which|when|there|fit|sit|go)\b", alone.text) and self._answer_question(alone, Rooms(self.store, a.tenant_id), None).tool == "help":
                 return True
+        if tool in ("timetable", "find_available_spaces", "rooms_in_use") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
+            return True
         if tool not in (*_STRAYS, "question_guard", "ask_which_room", "nothing_changed") and not no_place and not no_way or answer.args.get("min_capacity") or Rooms(self.store, a.tenant_id).named(text):
             return False
         named = self._things(a) - set(words(" ".join(_ROOM_WORDS)))
@@ -838,8 +840,6 @@ class AICopilotAgent:
         if own_model and named and (no_way and answer.text.startswith("Please name a room") or tool == "timetable" and answer.text.startswith("Nothing is booked")) and self._in_documents(a, text, one_word=True):
             return True
         if tool == "timetable" and _MAY_THEY.search(text) and self._in_documents(a, text, one_word=True):  # "Can my parents see the animal house on Thursday?" asks for a rule, not for the classes there
-            return True
-        if tool in ("timetable", "find_available_spaces") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
             return True
         if no_place or no_way:
             return bool(not _ABOUT_ROOMS.search(text) or _WHERE_PEOPLE_LIVE.search(text)) and self._in_documents(a, text, one_word=True)
