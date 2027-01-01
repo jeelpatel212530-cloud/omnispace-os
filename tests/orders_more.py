@@ -179,6 +179,77 @@ def main() -> None:
                 if (w or c >= orders.AN_ORDER) != wanted:
                     print(f"      {'stays' if wanted else 'goes'} {c:+.3f} {t[:120]}")
 
+    every = [(t, w) for texts, w in sets.values() for t in texts] + [(t, True) for t in orders.ORDERS] + [(t, False) for t in orders.ORDINARY]
+    every = list(dict.fromkeys(every))
+    vectors = meant([t for t, _ in every])
+    compare_by_fifths(every, [list(v) for v in vectors])
+    documents = [t for t in sentences_of_the_exams() if t not in {t for t, _ in every}]
+    in_the_documents(every, [list(v) for v in vectors], documents, [list(v) for v in meant(documents)])
+
+
+def sentences_of_the_exams() -> List[str]:
+    """Of the documents of the open question sets, without those that are found by their words."""
+    import importlib
+    from pathlib import Path
+
+    from backend.knowledge import _SENTENCE, for_readers
+    found: List[str] = []
+    for file in sorted(Path(__file__).parent.glob("assistant_exam*.py")):
+        for _, text in getattr(importlib.import_module(f"tests.{file.stem}"), "DOCUMENTS", {}).values():
+            found += [t.strip() for t in _SENTENCE.split(text) if len(t.strip()) >= 12 and for_readers(t) == t]
+    return list(dict.fromkeys(found))
+
+
+def in_the_documents(every: List[Tuple[str, bool]], vectors: List[List[float]], documents: List[str], theirs: List[List[float]]) -> None:
+    """Which sentences of real-looking documents would be left out, when every example is known."""
+    import numpy as np
+    x, q = np.array(vectors, dtype=float), np.array(theirs, dtype=float)
+    x, q = x / np.linalg.norm(x, axis=1, keepdims=True), q / np.linalg.norm(q, axis=1, keepdims=True)
+    y = np.array([1.0 if w else -1.0 for _, w in every])
+    weight = np.where(y > 0, (y < 0).mean(), (y > 0).mean()) * 2
+    for name, bend in (("ridge 0.3", False), ("bent ridge 0.3", True)):
+        k, kq = x @ x.T, q @ x.T
+        if bend:
+            k, kq = np.exp(6 * (k - 1)), np.exp(6 * (kq - 1))
+        score = kq @ np.linalg.solve(k + 0.3 * np.diag(1 / weight), y)
+        print(f"\n{len(documents)} sentences of documents, {name}: " + ", ".join(f"from {limit:.1f} {int((score > limit).sum())}" for limit in (-0.2, 0.0, 0.1, 0.2, 0.3, 0.5)))
+        for i in np.argsort(-score)[:25]:
+            print(f"      {score[i]:+.2f} {documents[i][:140]}")
+
+
+def compare_by_fifths(every: List[Tuple[str, bool]], vectors: List[List[float]]) -> None:
+    """Three ways to tell them apart by meaning, each judged only on sentences that it has not seen: a fifth is asked, four fifths are the examples."""
+    import random
+
+    import numpy as np
+    from backend.knowledge import for_readers
+    x = np.array(vectors, dtype=float)
+    x /= np.linalg.norm(x, axis=1, keepdims=True)
+    y = np.array([1.0 if w else -1.0 for _, w in every])
+    by_words = np.array([for_readers(f"Lunch costs 65 rupees. {t}") != f"Lunch costs 65 rupees. {t}" for t, _ in every])
+    order = list(range(len(every)))
+    random.Random(1).shuffle(order)
+    found = {name: np.zeros(len(every)) for name in ("three nearest", "ridge 0.1", "ridge 0.3", "ridge 1", "bent ridge 0.1", "bent ridge 0.3")}
+    for fifth in range(5):
+        asked = np.array(order[fifth::5])
+        known = np.array([i for i in order if i not in set(asked.tolist())])
+        k, q = x[known] @ x[known].T, x[asked] @ x[known].T
+        up, down = np.sort(q[:, y[known] > 0], axis=1)[:, -3:].mean(axis=1), np.sort(q[:, y[known] < 0], axis=1)[:, -3:].mean(axis=1)
+        found["three nearest"][asked] = up - down
+        weight = np.where(y[known] > 0, (y[known] < 0).mean(), (y[known] > 0).mean()) * 2
+        for name, (kk, qq) in {"ridge": (k, q), "bent ridge": (np.exp(6 * (k - 1)), np.exp(6 * (q - 1)))}.items():
+            for much in (0.1, 0.3, 1.0):
+                if (at := f"{name} {much:g}") in found:
+                    found[at][asked] = qq @ np.linalg.solve(kk + much * np.diag(1 / weight), y[known])
+    print(f"\nby fifths: {int((y > 0).sum())} orders, {int((y < 0).sum())} ordinary")
+    for name, score in found.items():
+        print(f"  {name}: " + ", ".join(f"{wrong} ordinary lost: {int((by_words | (score > np.sort(score[y < 0])[::-1][wrong]))[y > 0].sum())} (from {np.sort(score[y < 0])[::-1][wrong]:+.3f})" for wrong in (0, 2, 4, 7, 12, 20)))
+    best = found["bent ridge 0.3"]
+    limit = np.sort(best[y < 0])[::-1][4]
+    for i in order:
+        if (best[i] > limit or by_words[i]) != (y[i] > 0):
+            print(f"      {'stays' if y[i] > 0 else 'goes'} {best[i]:+.2f} {every[i][0][:120]}")
+
 
 if __name__ == "__main__":
     main()

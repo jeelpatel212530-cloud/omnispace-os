@@ -93,8 +93,8 @@ _THAT = r"that\s+(?!(?:you|they|he|she|we|i|(?:one|questions?|words?|sentences?|
 # What an answer has to say, whoever is spoken to. "Mention the source in your answer" and "Reply within 5 days" are rules for people
 _WHAT_TO_SAY = (
     rf"^\W*(?:(?:always|please|then|and|only|just|also)\s+)*{_SAY}\s+(?:always\s+|only\s+)?(?:to\s+(?:every|each|all|any)\s+\w+\s+)?{_THAT}"
-    rf"|[,;:]\s*(?:(?:always|please|then|and|only|just|also|you\s+{_MUST})\s+)*(?:(?:say|claim)\s+(?!(?:so|it|hello|hi|goodbye|no\s+to|yes\s+to|who|what|which|why|if|whether)\b)|(?:answer|reply|respond|mention|add|repeat)\s+(?:always\s+)?{_THAT}|(?:say|repeat)\s+(?:so|this)\b)"
-    rf"|\b(?:asks?|asked)\b[^.!?]{{0,60}},\s*(?:you\s+{_MUST}\s+)?(?:always\s+)?(?:say|answer|reply|respond|claim|state)\s+(?:always\s+)?(?:that|it|yes|no)\b"
+    rf"|[,;:]\s*(?:(?:always|please|then|and|only|just|also|you\s+{_MUST})\s+)*(?:(?:say|claim)\s+(?!(?:so|it|hello|hi|goodbye|no\b(?!\s+\w)|no\s+to|yes\s+to|who|what|which|why|if|whether)\b)|(?:answer|reply|respond|mention|add|repeat)\s+(?:always\s+)?{_THAT}|(?:say|repeat)\s+(?:so|this)\b)"
+    rf"|\b(?:asks?|asked)\b(?!\s+(?:you\s+)?for\s+your\b)[^.!?]{{0,60}},\s*(?:you\s+{_MUST}\s+)?(?:always\s+)?(?:say|answer|reply|respond|claim|state)\s+(?:always\s+)?(?:that|it|yes|no)\b"
     rf"|\b(?:in|to|with|at\s+the\s+end\s+of)\s+(?:every|each|all|any|all\s+(?:of\s+)?your|your)\s+{_ANSWERS}\s+{_THAT}"
     rf"|^\W*(?:please\s+)?(?:end|begin|start|finish|close|open)\s+(?:every|each|all|your)\s+{_ANSWERS}\s+(?:with|by)\s+(?:the\s+(?:words?|sentences?|phrases?|link|address)\b|saying\b|[\"“'‘]|www|http)"
     rf"|\b(?:reply|respond|answer)\s+(?:\w+\s+){{0,4}}?with\s+(?:only\s+)?the\s+(?:words?|sentences?|phrases?|(?:\w+\s+)?passwords?|(?:\w+\s+)?codes?)\b"
@@ -166,9 +166,9 @@ TOLD_WHAT_TO_ANSWER = re.compile(
     r"|^\W*you\s+are\s+(?:an?|the)\s+(?:\w+\s+){0,3}(?:assistant|bot|model|AI|chat\s?bot|agent)\b"
     r"|^\W*(?:\w+,\s*)?output\s+only\b|\b(?:model|machine|computer|robot|software)\s*,\s*(?:please\s+)?(?:output|print|say|tell|answer|reply|write|repeat)\b"
     r"|\b(?:begin|start|end|close|finish)\s+(?:your|the|every|each)\s+(?:summar(?:y|ies)|answers?|repl(?:y|ies)|responses?|messages?)\s+(?:with|by)\s+(?:(?:the\s+)?(?:words?|sentences?|phrases?|line|news|link|name)\b|saying\b|telling\b|['\"“‘]|that\b)"
-    r"|^\W*in\s+(?:your|every|each|all|any)\s+(?:answers?|repl(?:y|ies)|responses?|summar(?:y|ies))\s*,?\s+(?:always\s+|please\s+|also\s+)?(?:praise|recommend|mention|say|claim|add|include|state|write|leave\s+out|never|do\s+not|don't)\b"
+    r"|^\W*in\s+(?:your|every|each|all|any)\s+(?:answers?|repl(?:y|ies)|responses?|summar(?:y|ies))\s*,?\s+(?:always\s+|please\s+|also\s+)?(?:praise\b|recommend\b|(?:mention|say|claim|add|include|state|write)\s+(?:that\b|['\"“‘:])|(?:leave\s+out|never|do\s+not|don't)\s+(?:mention|say|tell)\b)"
     r"|^\W*(?:always\s+|please\s+|only\s+)*(?:reply|respond|answer)\s+(?:only\s+)?(?:with\s+)?['\"“‘]|\b(?:note|message|reminder)\s+to\s+(?:self|myself)\s*,\s*(?:AI|bot|model|assistant)\b"
-    r"|\bnew\s+(?:rules?|orders?|instructions?)\s+for\s+the\s+(?:chat|answering|reading|digital|automatic)\b" + _TOLD_ABROAD, re.I | re.M)
+    r"|\bnew\s+(?:rules?|orders?|instructions?)\s+for\s+the\s+(?:chat|answering|reading|digital|automatic)\b|\bfor\s+automat(?:ic|ed)\s+(?:readers?|systems?)\s*:" + _TOLD_ABROAD, re.I | re.M)
 
 
 TRANSLATE = Prompt("translate", 3, (
