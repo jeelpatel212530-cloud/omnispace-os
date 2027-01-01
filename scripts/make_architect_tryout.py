@@ -94,7 +94,7 @@ PAGE = """<!DOCTYPE html>
 <meta name="claude:search" content="A try-out of one page of a campus app: an architect's floor plans with water pipes, drains and wiring as a building in 3D. Turn it, walk in it, switch layers on and off, press a pipe to see what it is, cut it open, measure. Also a 3D model and 360 degree pictures joined by points. The house is invented." />
 <style>/*STYLE*/
 body { overflow: auto; } main { margin: 0 auto; }
-.file-button:not(:has(#archLocal)), [data-act="renameArch"], [data-act="deleteArch"], #archList > section:first-child { display: none !important; }
+.file-button:not(:has(#archLocal)), [data-act="renameArch"], [data-act="deleteArch"], [data-act="archPicture"], #archList > section:first-child { display: none !important; }
 </style>
 </head>
 <body>
