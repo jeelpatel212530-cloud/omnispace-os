@@ -4,6 +4,7 @@ the internet, no model, and some minutes.
 
     python -m tests.plan_switches            all steps
     python -m tests.plan_switches _loose _leaves
+    python -m tests.plan_switches boxes      where the rooms are, and where they were found
 """
 
 from __future__ import annotations
@@ -54,8 +55,26 @@ def tried(job: Tuple[int, str, bytes]) -> Tuple[int, str, str]:
             setattr(plan_sight, off, before)
 
 
+def boxes(number: int, data: bytes) -> None:
+    """Where the rooms are and where they were found, in numbers only: to see from afar what goes wrong."""
+    from backend import plan_files
+    from tests.plan_evaluation import REAL
+    what, file, floors = REAL[number]
+    sheets = plan_files.read_plan("picture.png" if "?width" in file and ".svg" in file else file.partition("?")[0], data)
+    print(f"{what[:44]}: {len(sheets)} plans found", flush=True)
+    for rooms in floors:
+        print("  there", [(name or kind, a, b, c - a, d - b) for name, kind, a, b, c, d in rooms])
+    for sheet in sheets:
+        print("  found", {k: round(v, 3) for k, v in sheet.items() if isinstance(v, float)}, sheet.get("size"), [[tuple(round(v) for v in box) for box in room] for room in sheet["rooms"]], flush=True)
+
+
 def main() -> None:
     from tests.plan_evaluation import REAL, fetched
+    if sys.argv[1:] == ["boxes"]:
+        for n, (_, file, floors) in enumerate(REAL):
+            if floors:
+                boxes(n, fetched(file))
+        return
     steps = ["", *(sys.argv[1:] or (*ROOMS, *LINES))]
     real = [n for n, (_, _, floors) in enumerate(REAL) if floors]
     files = {n: fetched(REAL[n][1]) for n in real}
