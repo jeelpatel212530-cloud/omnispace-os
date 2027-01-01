@@ -122,7 +122,7 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     if re.match(r"\W*how\s+(?:often|many\s+times)\b", last, re.I):
         return []
     question = re.sub(r"\bof\s+the\s+(?:day|week|month|year)\b", " ", question, flags=re.I)  # "the last run of the day" is no length of one day
-    if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn|owe)\b", last, re.I) and not re.search(r"\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
+    if re.search(r"\b(?:what|how\s+much)\s+(?:does|do|would|will|is|are|must)\b[^?]*\b(?:costs?|pay|paid|price|rent|get|earn|owe|come\s+to)\b", last, re.I) and not re.search(r"\bago\b|\bbefore\b|\bafter\b|\bcancel\w*|\bless\s+than\b|\bmore\s+than\b|\balready\b", question, re.I):
         return []
     said, words = [], _ONE_OF.sub(r"\1 1 \2", re.sub(r"\bhalf\s+an\s+hour\b", "30 minutes", re.sub(r"\b(?:the|one)\s+day\s+before\b", "1 day before", in_digits(question), flags=re.I), flags=re.I))  # "for a month" is a length too, "a month" alone may be a price
     # "It began 40 minutes ago" is about what holds after the start, not about being there "20 minutes before the start"
@@ -533,7 +533,7 @@ def last_of_them(question: str, now: str, sources: Sequence[str]) -> List[str]:
         return []
     year = re.search(r"\b(20\d\d)\b", now)
     for text in sources:
-        many = re.search(rf"\b(\d{{1,2}})\s+(?:\w+\s+)?(?:evenings|lessons|classes|sessions|meetings|times|weeks|afternoons|mornings|lectures|dates)\b[^.;]*\b(?:{'|'.join(_WEEK)})s?\b[^.;]*\b(?:beginning|starting|begins|starts|from)\s+(?:on\s+)?{_A_DATE}", in_digits(text), re.I)
+        many = re.search(rf"\b(\d{{1,2}})\s+(?:\w+\s+)?(?:evenings|lessons|classes|sessions|meetings|times|weeks|afternoons|mornings|lectures|dates)\b[^.;]*\b(?:(?:{'|'.join(_WEEK)})s?|1\s+a\s+week|weekly|every\s+week)\b[^.;]*\b(?:beginning|starting|begins|starts|from)\s+(?:on\s+)?(?:(?:{'|'.join(_WEEK)}),?\s+(?:the\s+)?)?{_A_DATE}", in_digits(text), re.I)
         if many and 1 < int(many[1]) < 53:
             first = date(int(year[1]) if year else 2027, _MONTHS[(many[3] or many[4]).lower()], int(many[2] or many[5]))
             last = first + timedelta(weeks=int(many[1]) - 1)
@@ -824,7 +824,7 @@ _A_SHARE = {"half": 2, "third": 3, "quarter": 4, "fifth": 5, "sixth": 6, "tenth"
 def _less_for_me(question: str, sources: Sequence[str]) -> List[str]:
     """ "I'm a student. What does a tent cost me for three nights?", when tents are 80 rupees a night and students pay half for them; "for members of the club a quarter less"."""
     asks = in_digits(question).lower()
-    who = "students?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+)?student\b|\bi\s+study\s+here\b", asks) else "members?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+member|in\s+the\s+(?:[a-z]+\s+){0,2}club)\b", asks) else ""
+    who = "students?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+)?student\b|\bi\s+study\s+(?:here|at\s+the\s+(?:college|school|university|institute))\b", asks) else "members?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+(?:a\s+member|in\s+the\s+(?:[a-z]+\s+){0,2}club)\b", asks) else ""
     all_of_us = bool(re.search(r"\bwe(?:'re|\s+are)\s+(?:all\s+|both\s+)?students\b|\b\d+\s+students\s+(?:borrow|rent|take|share|need|want|use)\b", asks)) and not re.search(r"\b(?:friends?|others?|mother|father|sister|brother|parents|visitors?|guests?)\b", asks)
     who = "students?" if all_of_us else who
     if not who or not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", asks) or not all_of_us and re.search(r"\b(?:we|us|both|together|friends?|and)\b", asks):
@@ -1279,6 +1279,8 @@ def half_hours(text: str) -> str:
     """ "half past 5" as 5:30, also in German, Spanish, French, Hindi, Marathi and Gujarati."""
     text = re.sub(r"\bhalf\s+past\s+(midnight|noon)\b", lambda m: "00:30" if m[1].lower() == "midnight" else "12:30", text, flags=re.I)
     text = re.sub(r"\b(?:a\s+)?quarter\s+past\s+(midnight|noon)\b", lambda m: "00:15" if m[1].lower() == "midnight" else "12:15", text, flags=re.I)
+    if re.search(r"\b(?:half|quarter)\s+(?:past|to)\s+[1-5]\b", text, re.I) and not re.search(r"\b(?:morning|night|afternoon|evening|a\.?m|p\.?m|midnight|early)\b", text, re.I):  # nobody asks an office about half past three in the night
+        text = re.sub(r"\b(half|quarter)\s+(past|to)\s+([1-5])\b(?!\s*(?:a\.?m|p\.?m))", lambda m: f"{int(m[3]) + 12 - (m[2].lower() == 'to')}:{'30' if m[1].lower() == 'half' else '15' if m[2].lower() == 'past' else '45'}", text, flags=re.I)
     for pattern, hours, minutes in _HALF_PAST:
         text = pattern.sub(lambda m, more=hours, at=minutes: f"{(int(m[1]) + more) % 24 or 12}:{at}", text)  # type: ignore[misc]
     return text

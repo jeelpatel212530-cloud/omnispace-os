@@ -6,6 +6,7 @@ whole year. Each says how it was worked out.
 import re
 from typing import Callable, List, Optional, Sequence, Tuple
 
+from backend.by_amount import by_amount
 from backend.quantities import _price_of_what_is_named, digits, in_digits
 
 _SENTENCES = re.compile(r"(?<=[.!?;])\s+")
@@ -170,7 +171,7 @@ def by_time(question: str, passages: Sequence[str], others: Callable[[str], List
         said = rule(question, passages)
         if said is not None:
             return said
-    return _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages), passages)
+    return _and_the_deposit(question, capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or by_amount(question, [s for p in passages for s in _SENTENCES.split(p)]) or others(question), passages), passages)
 
 
 def _all_of_us(question: str) -> str:

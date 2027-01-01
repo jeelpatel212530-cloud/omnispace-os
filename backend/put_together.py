@@ -175,7 +175,7 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
     passages = [re.sub(r"\b((?:mon|tues|wednes|thurs|fri|satur|sun)days?),?\s+(\d{1,2}:\d\d)\s+to\s+(\d{1,2}:\d\d)", r"\1 from \2 to \3", text, flags=re.I) for text in passages]  # "from Tuesday to Friday, 10:30 to 18:15"
     if fits := fits_before_closing(question, passages):
         return fits
-    asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", question)], _on_days(question)
+    asked, days = [c for c in clocks(half_hours(in_digits(question))) if c.half or re.search(rf"(?<!\d){c.hour:02d}:{c.minute:02d}(?!\d)", half_hours(in_digits(question)))], _on_days(question)
     if len(asked) != 1 or len(days) > 1 or not IS_IT_THEN.search(re.split(r"(?<=[.!])\s+", question.strip())[-1]) or re.search(r"\b(?:today|tomorrow|tonight|holidays?)\b", question, re.I):
         return []
     at, asks = _minutes(asked[0]), _stems(re.sub(rf"\b{_A_DAY}\b", " ", question, flags=re.I)) - {"open", "mornin", "aftern", "evenin", "half", "past", "pick", "return", "quarte", "to", "at", "can", "come", *(w[:6] for w in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "collect", "fetch", "bring", "back"))}
