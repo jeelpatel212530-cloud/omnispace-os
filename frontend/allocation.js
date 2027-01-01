@@ -16,9 +16,10 @@
   const days = (p) => (p.first_day === p.last_day ? dayName(p.first_day, true) : `${dayName(p.first_day, true)} to ${dayName(p.last_day, true)}`);
   const buildings = () => state.data.buildings || [];
 
+  const newest = inOrder(() => api(address()));
   async function draw() {
     if (edited) return; // the data changed somewhere else, but somebody is typing here
-    shown = await api(address());
+    shown = await newest() || shown;
     if (open !== "new" && !current()) open = "";
     show();
   }

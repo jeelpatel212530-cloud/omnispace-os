@@ -2453,6 +2453,49 @@ def a_building_from_words_to_the_campus(browser: Browser) -> None:
     assert not s.errors, s.errors
 
 
+def a_late_list_does_not_hide_a_new_plan(browser: Browser) -> None:
+    """The page asks for the plans again whenever something changes. A list from before a plan was worked out may arrive after it."""
+    w = Window(browser, "institution-owner")
+    held = []
+
+    def hold(route) -> None:
+        if route.request.method == "GET" and not held:
+            held.append((route, route.fetch()))  # the list of now, for later
+        else:
+            route.continue_()
+
+    for tab, kind, new, name, file, rows, result in (
+        ("tab-allocation", "room-plans", "New plan", "#allocForm", "#allocFile", "Course,Groups,Students,Day,Start time,End time\nLATE1,4A,5,Mon,09:00,10:00\n", "#allocTable"),
+        ("tab-exams", "exams", "New exam plan", "#examForm", "#examFile", "Course,Name,Groups,Students,Minutes\nLATE1,Late,4A,5,60\n", "#examTable"),
+    ):
+        page = w.open(tab)
+        page.get_by_role("button", name=new).click()
+        first = page.evaluate("() => { let d = addDays(campusParts().date, 120); while (new Date(d + 'T12:00:00Z').getUTCDay() !== 1) d = addDays(d, 1); return d; }")
+        page.fill(f"{name} [name=name]", "Late")
+        page.fill(f"{name} [name=first_day]", first)
+        page.fill(f"{name} [name=last_day]", page.evaluate("(d) => addDays(d, 5)", first))
+        page.set_input_files(file, {"name": "list.csv", "mimeType": "text/csv", "buffer": rows.encode()})
+        expect(page.locator("#toast")).to_contain_text("read")
+        page.locator(f"{name}").get_by_role("button", name="Save", exact=True).click()
+        expect(page.locator(f"{name} .form-msg")).to_contain_text("Saved")
+        held.clear()
+        page.route(re.compile(rf"/api/v1/{kind}/[^/?]+(\?|$)"), hold)
+        page.evaluate("() => { refreshState(); }")
+        for _ in range(100):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        assert held, f"{tab} did not ask for its plans again"
+        page.get_by_role("button", name="Work it out").click()
+        expect(page.locator(result)).to_contain_text("LATE1", timeout=60000)
+        held[0][0].fulfill(response=held[0][1])
+        page.wait_for_timeout(500)
+        expect(page.locator(result)).to_be_visible()
+        expect(page.locator(result)).to_contain_text("LATE1")
+        page.unroute_all(behavior="ignoreErrors")
+    assert not w.errors, w.errors
+
+
 def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     m, s = Window(browser, "manager"), Window(browser, "student")
     page = m.open("tab-exams")
@@ -2965,7 +3008,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, a_late_list_does_not_hide_a_new_plan, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,

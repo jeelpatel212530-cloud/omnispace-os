@@ -18,8 +18,9 @@
   const current = () => shown.plans.find((p) => p.plan_id === open);
   const days = (p) => (p.first_day === p.last_day ? dayName(p.first_day, true) : `${dayName(p.first_day, true)} to ${dayName(p.last_day, true)}`);
 
+  const newest = inOrder(() => api(address()));
   async function load() {
-    shown = await api(address());
+    shown = await newest() || shown;
     if (open !== "new" && !current()) open = "";
     const mine = may("myAttendance") && state.data.attendance.students ? (await api(attendance("/my-exams"))).exams : [];
     $("myExamsCard").classList.toggle("hidden", !mine.length);

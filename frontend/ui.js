@@ -367,6 +367,18 @@ function onSubmit(target, work) {
   });
 }
 
+/** Asks with `get`. Says undefined for an answer that arrives after the answer to a later question: what is on the page is newer. */
+function inOrder(get) {
+  let [asked, shown] = [0, 0];
+  return async () => {
+    const turn = ++asked;
+    const answer = await get();
+    if (turn < shown) return undefined;
+    shown = turn;
+    return answer;
+  };
+}
+
 /**
  * What a page says about a form is right only until the form is changed: then `forget` takes it away.
  * An answer may also come later than the change. So: `const still = look();` before asking, and `if (!still()) return;` after it.
