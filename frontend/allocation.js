@@ -120,9 +120,15 @@
     drawResult(p, changing);
   }
 
+  /** Somebody has changed the plan: what was worked out before stays to look at, and says that it is old. */
+  function touched() {
+    edited = true;
+    $("allocOld").classList.remove("hidden");
+  }
   function drawResult(p, changing) {
     const r = p?.result;
     $("allocResult").classList.toggle("hidden", !r);
+    $("allocOld").classList.toggle("hidden", !edited);
     if (!r) return;
     const without = r.without_room;
     fill("allocWithout", without.length ? `<h3>${plural(without.length, "class has", "classes have")} no room</h3><ul class="rows">${without.map((c) => `<li><div><strong>${esc(c.code)}</strong> <span class="muted">${esc(c.when)}, ${plural(c.students, "student")}</span>
@@ -150,9 +156,9 @@
   }
 
   // ---- changing a plan ----------------------------------------------------------------------------
-  $("allocForm").addEventListener("input", () => { edited = true; });
-  actions.addClass = () => { edited = true; $("allocLines").insertAdjacentHTML("beforeend", classLine()); $("allocLines").lastElementChild.querySelector("input").focus(); };
-  actions.dropClass = (_d, button) => { edited = true; button.closest("tr").remove(); };
+  $("allocForm").addEventListener("input", () => { touched(); });
+  actions.addClass = () => { touched(); $("allocLines").insertAdjacentHTML("beforeend", classLine()); $("allocLines").lastElementChild.querySelector("input").focus(); };
+  actions.dropClass = (_d, button) => { touched(); button.closest("tr").remove(); };
 
   async function save() {
     const f = $("allocForm").elements;
@@ -186,7 +192,7 @@
     const line = document.querySelector(`#allocLines [data-id="${CSS.escape(id)}"]`);
     line.querySelector("[name=start]").value = start;
     line.querySelector("[name=end]").value = end;
-    edited = true;
+    touched();
     return solve();
   };
   onChange("allocFile", async (_name, input) => {
@@ -195,7 +201,7 @@
     const r = await send("POST", address("/read-file"), { file_name: file.name, file_base64: (await readFile(file, "readAsDataURL")).split(",").pop() });
     input.value = "";
     const before = lines();
-    edited = true;
+    touched();
     $("allocLines").innerHTML = "";
     const known = new Map((current()?.classes || []).map((c) => [c.class_id, c]));
     $("allocLines").innerHTML = [...before.map((c) => ({ ...c, events: known.get(c.class_id)?.events })), ...r.classes].map(classLine).join("");

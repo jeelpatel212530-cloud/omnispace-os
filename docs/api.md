@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-376 operations in 60 parts.
+381 operations in 60 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -527,10 +527,15 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/scheduler/ask-for-room` | Tell the colleague who is using this room without a booking that somebody else would like it. They are not told who. |
 | `POST` | `/api/v1/scheduler/book` | Book Schedule |
 | `GET` | `/api/v1/scheduler/classes` | The timetable between two times, for one room or all, or only what the caller booked. At most 100 days at once. |
+| `PUT` | `/api/v1/scheduler/day-plan` | The shifts and the breaks of a day. Everybody reads them in the organization record; `run_into` are classes during a break. |
 | `POST` | `/api/v1/scheduler/days-off` | A holiday or a vacation: the weekly timetable makes a pause. |
 | `DELETE` | `/api/v1/scheduler/days-off/{day_id}` | Remove Days Off |
 | `DELETE` | `/api/v1/scheduler/events/{event_id}` | Cancel Booking |
 | `GET` | `/api/v1/scheduler/free-rooms` | Find Free Rooms |
+| `GET` | `/api/v1/scheduler/subjects` | The classes of students that have a timetable, and for one subject its colour and the ones that are taken. |
+| `PUT` | `/api/v1/scheduler/subjects/colour` | Another colour for a subject. Refused if a subject of the same classes has it. |
+| `GET` | `/api/v1/scheduler/teachers` | Names in the timetable that may belong to two teachers, for the admin and whoever looks after the timetable. |
+| `POST` | `/api/v1/scheduler/teachers` | Give Short Names |
 
 ## Sla
 

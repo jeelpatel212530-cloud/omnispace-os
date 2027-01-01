@@ -67,6 +67,9 @@ function until(moment) {
   return date === campusParts().date ? time : `${dayName(date)}, ${time}`;
 }
 
+/** The style of a subject's colour. A booking made by hand has none. */
+const colourOf = (n) => (Number.isInteger(n) ? `sc sc${n}` : "");
+
 const span = (start, end) => `${clock(start)}–${clock(end)}`;
 
 function minutesInWords(minutes) {
@@ -362,6 +365,16 @@ function onSubmit(target, work) {
       }
     });
   });
+}
+
+/**
+ * What a page says about a form is right only until the form is changed: then `forget` takes it away.
+ * An answer may also come later than the change. So: `const still = look();` before asking, and `if (!still()) return;` after it.
+ */
+function untilChanged(form, forget) {
+  let turn = 0;
+  $(form).addEventListener("input", (e) => { turn += 1; forget(e); });
+  return () => { const mine = turn += 1; return () => mine === turn; };
 }
 
 /** Run something when a list or a switch changes. When it is refused, the old choice comes back. */

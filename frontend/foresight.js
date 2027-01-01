@@ -43,10 +43,13 @@
     w.week.value ||= addDays(campusParts().date, 7);
   }
 
+  const lookAhead = untilChanged("whatIfForm", () => $("whatIfOutput").classList.add("hidden"));
   onSubmit("whatIfForm", async (f) => {
+    const still = lookAhead();
     const r = await send("POST", address("/what-if"), {
       week: f.week, more_students: Number(f.more_students), closed: f.closed ? [f.closed] : [], new_rooms: Number(f.count) ? [{ count: Number(f.count), seats: Number(f.seats) }] : [],
     });
+    if (!still()) return;
     const more = r.then.without - r.now.without;
     const missing = r.then.missing.map((m) => `<li>${plural(m.count, "room")} more (${esc(m.kind)}), for ${m.seats.join(", ")}${m.count > m.seats.length ? " and more" : ""} students</li>`).join("");
     const row = (name, get) => `<tr><td>${name}</td><td>${get(r.now)}</td><td>${get(r.then)}</td></tr>`;

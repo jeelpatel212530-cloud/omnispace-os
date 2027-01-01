@@ -55,7 +55,8 @@ from backend.core import (
 from backend.days_off import goes_on_weekly, names_on
 from backend.live_release import LiveRelease
 from backend.room_names import RoomNames, building_called, is_a_number
-from backend.source_reader import read_the_times
+from backend.source_reader import read_the_dates, read_the_times
+from backend.teachers import names_in, plain
 
 STATUTORY_EMERGENCY_DISCLAIMER = (
     "MANDATORY STATUTORY DISCLAIMER: The OmniSpace Supplementary Emergency Triage View "
@@ -64,6 +65,7 @@ STATUTORY_EMERGENCY_DISCLAIMER = (
     "fire-alarm protocols, or emergency responder procedures."
 )
 
+LONGEST_OVER_MIDNIGHT = 10 * 60  # minutes: 22:00 to 01:00 is a class of a night shift, 11:00 to 10:00 is a mistake
 VALID_OPERATIONAL_MODES = ("BASELINE_ONLY", "SHADOW_RECOMMEND", "ACTIVE_RELEASE")
 ZONE_STATES = ("ACTIVE", "MAINTENANCE_CLOSED")
 
@@ -437,7 +439,7 @@ class SanitizedETLWorker:
 
     DROP_COLUMNS = {
         "student_name", "faculty_name", "instructor_name", "name",
-        "email", "instructor_email", "phone", "phone_number", "mobile",
+        "email", "teacher_email", "faculty_email", "instructor_email", "phone", "phone_number", "mobile",
         "aadhaar", "aadhaar_no", "pan", "pan_no", "ssn", "roll_no",
     }
     EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
@@ -470,8 +472,8 @@ class SanitizedETLWorker:
         kept = {h: h.strip().lower() for h in headers if h.strip().lower() not in self.DROP_COLUMNS}
 
         lines = [{"line": reader.line_num, **{name: str(given.get(header) or "").strip() for header, name in kept.items()}} for given in reader]
-        notes = read_the_times(lines)
-        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values()]
+        notes = [*read_the_times(lines), *read_the_dates(lines)]
+        missing = [c for c in self.REQUIRED_COLUMNS if c not in kept.values() and not (c == "day" and "date" in kept.values())]
         result = self.import_lines(tenant_id, lines, first_day, last_day, apply=apply, created_by=created_by, missing=missing)
         return {**result, "notes": notes, "dropped_pii_columns": [h for h in headers if h not in kept]}
 
@@ -503,7 +505,9 @@ class SanitizedETLWorker:
         classes: Dict[Tuple[str, str, datetime, datetime], Dict[str, Any]] = {}
         first_line: Dict[Tuple[Any, ...], int] = {}
         groups_of_line: Dict[Tuple[Any, ...], List[str]] = {}
+        teachers_of_line: Dict[Tuple[Any, ...], set[str]] = defaultdict(set)
         line_of: Dict[Tuple[str, str, datetime, datetime], int] = {}
+        taught: Dict[Tuple[str, str, datetime, datetime], List[str]] = defaultdict(list)  # by whom, when the file says it
         groups: Dict[Tuple[str, str, datetime, datetime], List[str]] = {}  # of each class: two groups can share only one day of a line
         number, sheet = 1, ""
 
@@ -558,25 +562,32 @@ class SanitizedETLWorker:
             try:
                 if not course:
                     raise ValueError("The course_code is empty.")
-                on, begins, ends = self._days_of(line), self._clock(line["start_time"]), self._clock(line["end_time"])
-                if ends <= begins:
+                on, begins, ends = self._days_of(line), self._clock(line["start_time"]), self._clock(line["end_time"], an_end=True)
+                over_midnight = ends <= begins
+                if over_midnight and (ends.hour * 60 + ends.minute - begins.hour * 60 - begins.minute) % 1440 not in range(1, LONGEST_OVER_MIDNIGHT + 1):
                     raise ValueError(f"The end time {line['end_time']} is not after the start time {line['start_time']}.")
             except ValueError as problem:
                 flag("UNREADABLE_LINE", str(problem))
                 continue
             same, group = (course, room["space_id"], on, begins, ends), line.get("group", "").strip()[:80]
-            if same in first_line and (not group or group in groups_of_line[same]):
+            teachers = names_in(line.get("teacher", ""))
+            if same in first_line and (not group or group in groups_of_line[same]) and not set(map(plain, teachers)) - teachers_of_line[same]:
                 flag("REPEATED_LINE", f"The same class is already on line {first_line[same]}.")
                 continue
             first_line.setdefault(same, number)
             groups_of_line.setdefault(same, []).append(group)
+            teachers_of_line[same] |= set(map(plain, teachers))
             new_here, line_of_first = False, 0
             for day in term:
                 if day == on or isinstance(on, tuple) and day.weekday() in on:
-                    start, end = (datetime.combine(day, t, tzinfo=zone).astimezone(timezone.utc) for t in (begins, ends))
+                    start = datetime.combine(day, begins, tzinfo=zone).astimezone(timezone.utc)
+                    end = datetime.combine(day + timedelta(days=int(over_midnight)), ends, tzinfo=zone).astimezone(timezone.utc)
                     if end > utc_now():
                         key = (course, room["space_id"], start, end)
-                        if key in classes:  # two groups sit in one class
+                        more = [name for name in teachers if plain(name) not in map(plain, taught[key])]
+                        taught[key] += more
+                        if key in classes:  # two groups sit in one class, or two teachers teach it
+                            new_here = new_here or bool(more)
                             line_of_first = line_of_first or line_of[key]
                             if group and group not in groups[key]:
                                 groups[key].append(group)
@@ -604,6 +615,8 @@ class SanitizedETLWorker:
         mentioned = {_plain(g) for named in groups.values() for g in _groups_of(", ".join(named))}
         for key, ev in classes.items():
             ev["cohort_id"] = ", ".join(groups[key]) or ev["cohort_id"]
+            if taught[key]:
+                ev["teachers"] = taught[key]
         for key, ev in old.items():
             told, said = classes.get(key), _said_by(ev)
             if not (ev["status"] == "ACTIVE" or ev.get("day_off")) or key[3] <= utc_now() or not (told or source in said):
@@ -621,6 +634,8 @@ class SanitizedETLWorker:
             change: Dict[str, Any] = {"cohort_id": ", ".join(together) or ev.get("cohort_id")}
             if told and told["attendee_count"] is not None and ev.get("sync_source") == source:  # without a number the known one stays
                 change["attendee_count"] = told["attendee_count"]
+            if told and told.get("teachers"):  # a file without teachers says nothing about them
+                change["teachers"] = told["teachers"]
             # A date that is named stands also on a holiday. A weekly timetable makes a pause, unless somebody else still names the date.
             dated = bool(told and told.get("dated") or ev.get("dated") and (not told or len(now) > 1))
             pauses = goes_on_weekly({**ev, "dated": dated}) and bool(names_on(org, key[2].astimezone(zone).date()))
@@ -693,7 +708,7 @@ class SanitizedETLWorker:
     def _rooms_so_far(self, where_it_is: Dict[Tuple[Any, ...], set[str]], course: str, line: Dict[str, Any]) -> set[str]:
         """Where this very class already is, by its day and time. Another meeting of the course can be in another building."""
         try:
-            on, times = self._days_of(line), (self._clock(line["start_time"]), self._clock(line["end_time"]))
+            on, times = self._days_of(line), (self._clock(line["start_time"]), self._clock(line["end_time"], an_end=True))
         except (KeyError, ValueError):
             return set()
         return set().union(*(where_it_is.get((course, day, *times), set()) for day in (on if isinstance(on, tuple) else (on,))))
@@ -710,7 +725,7 @@ class SanitizedETLWorker:
     def _days_of(self, line: Dict[str, Any]) -> Any:
         """The one date of a class, or its days of the week."""
         if not line.get("date"):
-            return tuple(self._week_days(line["day"]))
+            return tuple(self._week_days(line.get("day", "")))
         try:
             return date.fromisoformat(line["date"])
         except ValueError:
@@ -744,7 +759,9 @@ class SanitizedETLWorker:
         return sorted(set(days))
 
     @staticmethod
-    def _clock(text: str) -> time:
+    def _clock(text: str, an_end: bool = False) -> time:
+        if an_end and re.fullmatch(r"24:00(:00)?", text.strip()):
+            return time(0)  # the end of the day is the beginning of the next
         for form in ("%H:%M", "%H:%M:%S", "%I:%M %p"):
             try:
                 return datetime.strptime(text.strip(), form).time()
