@@ -535,8 +535,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       RUNS: ${{ inputs.runs }}
     steps:
       - uses: actions/checkout@v4
@@ -567,8 +567,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       PART: ${{ inputs.part }}
       APP: ${{ inputs.app }}
     steps:
@@ -663,8 +663,8 @@ jobs:
       LOCAL_LLM_URL: http://127.0.0.1:11434/v1
       LOCAL_LLM_MODEL: ${{ inputs.model }}
       LOCAL_EMBED_MODEL: ${{ inputs.embed }}
-      LOCAL_LLM_THINKING: "no"
-      LOCAL_LLM_SECONDS: ${{ contains(inputs.model, '14b') && '1500' || '400' }}
+      LOCAL_LLM_THINKING: ${{ contains(inputs.model, 'gemma4') && 'sums' || 'no' }}
+      LOCAL_LLM_SECONDS: ${{ (contains(inputs.model, '14b') || contains(inputs.model, '12b') || contains(inputs.model, '9b') || contains(inputs.model, 'e4b')) && '1500' || '400' }}
       COLLEGES: ${{ inputs.colleges }}
     steps:
       - uses: actions/checkout@v4

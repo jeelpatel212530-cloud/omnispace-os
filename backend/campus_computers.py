@@ -182,6 +182,6 @@ def campus_model(tenant_id: str, kind: str = "chat") -> Optional[LocalModel]:
     name = computers.offered(tenant_id, kind)
     if not name:
         return None
-    model = LocalModel("campus", name, name if kind == "embed" else "", seconds=90)
+    model = LocalModel("campus", name, name if kind == "embed" else "", seconds=90, for_sums=kind == "chat")
     model._line = _Line(tenant_id, kind)  # type: ignore[assignment]
     return model

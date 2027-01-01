@@ -224,6 +224,8 @@ _WAYS: Dict[str, Any] = {"openai": _OpenAI, "anthropic": _Anthropic, "gemini": _
 class OutsideModel:
     """One model of a service on the internet. Asked the same way as the local one."""
 
+    reckons_well = True  # all of them are large
+
     def __init__(self, service: str, key: str, model: str, line: SpatialGPUAdapter, seconds: float = OUTSIDE_SECONDS) -> None:
         self.service, self.key, self.model, self.seconds = service, key, model, seconds
         self._way, self._line = _WAYS[service], line
@@ -262,6 +264,8 @@ class Counted:
 
     def __init__(self, model: Any, service: str, note: Callable[..., None]) -> None:
         self.model, self.service, self.name, self.seconds, self._note = model, service, model.model, model.seconds, note
+        self.reckons_well = bool(getattr(model, "reckons_well", False))
+        self.thinks_for_sums = bool(getattr(model, "thinks_for_sums", False))
 
     def chat(self, messages: List[Message], tools: Optional[List[Dict[str, Any]]] = None, give_up_at: Optional[float] = None, **more: Any) -> Dict[str, Any]:
         began = monotonic()

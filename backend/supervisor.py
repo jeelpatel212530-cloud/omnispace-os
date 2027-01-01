@@ -142,13 +142,15 @@ _MAKE = r"\b(?:create|design|draw|draft|generate|make|build|plan|prepare|schedul
 _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b|"
                           # "The dean wants numbers about our rooms on paper"
-                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b")),
+                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b|"
+                          # "Write up for the principal how often our rooms stand empty", "Summarise how well our rooms are used"
+                          r"\b(?:write\s+(?:up|down)|summari[sz]e|sum\s+up|put\s+together|tell\s+the\s+\w+)\b.*\bhow\s+(?:often|well|much|full|busy|many)\b.*\b(?:rooms?|classrooms?|halls?|buildings?|campus|space)\b")),
     ("EXAMS", re.compile(_MAKE + r".*(?:\bexam\w*\b.*\b(?:time ?table|schedule|plan|date ?sheet)\b|\b(?:time ?table|schedule|date ?sheet)\b.*\bexam\w*\b)|" + r"\b(?:plan|schedule)\b.*\bexams\b")),
     ("BUILDING", re.compile(_MAKE + r".*\b(?:building|block|floor plan)\b.*\b(?:floors?|storeys?|stories|classrooms?|labs?|laborator\w+|rooms)\b|"
                             + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b|"
                             # "Draw us a guest house with two floors": not "a party in the guest house"
-                            + r"\b(?:(?:draw|design|sketch|draft|plan|build|construct)\s+(?:me\s+|us\s+)?an?|need\s+a\s+new)\s+(?:(?!party|class|event|in\b|at\b|for\b)\w+\s+){0,3}(?:house|hostel|dormitory|library|canteen|school|centre|center|clinic|hall|villa|tower|wing|annex\w*)\b"
-                            + r"[^.?!]*\bwith\b[^.?!]*\b(?:floors?|storeys?|stories|rooms|classrooms|labs?|laborator\w+|offices|lifts?)\b")),
+                            + r"\b(?:(?:draw|design|sketch|draft|plan|build|construct)\s+(?:me\s+|us\s+)?an?|need\s+a\s+new)\s+(?:(?!party|class|event|in\b|at\b|for\b)[\w-]+\s+){0,4}(?:house|hostel|dormitory|library|canteen|school|centre|center|clinic|hall|villa|tower|wing|annex\w*)\b"
+                            + r"[^.?!]*\bwith\b[^.?!]*\b(?:floors?|storeys?|stories|\w*rooms|labs?|laborator\w+|offices|lifts?|kitchens?|\w*\s?halls?|studios?|workshops?|librar\w+|canteens?|toilets?|beds)\b")),
     # "We want a small studio house with one floor and four workshops"
     ("BUILDING", re.compile(r"\b(?:we|i)\s+(?:want|need|would\s+like)\s+an?\s+(?:(?!party|class|event|in\b|at\b|for\b|room\b)\w+\s+){0,3}(?:house|building|hostel|dormitory|library|centre|center|clinic|villa|wing|annex\w*)\s+with\b[^.?!]*\b(?:floors?|storeys?|stories)\b")),
     ("SEATS", re.compile(r"\b(?:allocate|assign|distribute|spread|split|seat)\b(?=.*\b(?:rooms|classrooms|halls|seats)\b).*\b(?:\d[\d,]*)\s+(?:students|people|candidates|participants)\b")),
@@ -395,11 +397,17 @@ class Supervisor:
                 messages = [{"role": "system", "content": TASK.text.format(today=now.date().isoformat())}, {"role": "user", "content": text}]
                 try:
                     said = model.chat(messages)["content"] if service == "local" else model.chat(messages, None, None, as_json=True)["content"]
+                    if service == "local" and calls < 2 and not re.search(r"\{[\s\S]*\w[\s\S]*\}", said or ""):  # an empty answer, or words without the form: asked once more
+                        calls += 1
+                        said = model.chat([*messages, {"role": "assistant", "content": said or "{}"}, {"role": "user", "content": "Fill in the form for this wish, as JSON and nothing else."}])["content"]
                     found = json.loads(re.search(r"\{[\s\S]*\}", said or "").group(0))  # type: ignore[union-attr]
+                    inside = [k for k in found if str(k).upper() in RECIPES]
+                    if len(inside) == 1 and not found.get("task"):  # {"SEATS": {"students": 260, ...}}, as larger models write it
+                        found = {"task": inside[0], **(found[inside[0]] if isinstance(found[inside[0]], dict) else {}), **{k: v for k, v in found.items() if k != inside[0]}}
                     name = str(found.get("task") or found.get("key_task") or "").upper()  # a larger model wrote "key_task"
                     if name not in RECIPES:
                         return ("BUILDING", {"text": text}, "rules", calls) if _BUILDING_ABROAD.search(text) and not text.rstrip().endswith("?") else ("", {}, model.name, calls)
-                    if name == "ROOMS" and _REPORT_ABROAD.search(text) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
+                    if name == "ROOMS" and (_REPORT_ABROAD.search(text) or re.search(r"\breport\b", text, re.I) and not re.search(r"\d{4}-\d\d", text)) and not _TROUBLE.search(text) and not text.rstrip().endswith("?"):
                         name = "REPORT"  # it took a report about the rooms for a better use of them
                     numbers = {n.replace(",", "") for n in re.findall(r"\d[\d,]*", text)}
                     args = {k: v for k, v in found.items() if k in RECIPES[name].args.model_fields and v not in (None, "")}

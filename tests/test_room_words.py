@@ -36,6 +36,8 @@ class TestRoomWords(ModelCase):
         for said in ("H32 is closed now, for repairs or by the staff.", "H32 is free now. The yoga class is on Monday.", "I have not changed anything."):
             self.assertEqual(room_in_words(said, ASKS["de"]), "")
         self.assertEqual(room_in_words("R14 is in use now: Geometry until 14:40.", "Is R14 free?"), "")
+        self.assertIn("00:13", room_in_words("R14 is booked now: Geometry until Sat 2 Jan, 00:13.", "Ist R14 gerade belegt?"))
+        self.assertEqual(room_in_words("R14 is booked now: Geometry until Mon 4 Jan, 10:00.", "Ist R14 gerade belegt?"), "")
 
     def test_labs_that_are_left_out_are_named_in_every_language(self) -> None:
         for labs, named in (("Not counted, because the people who run it decide about it: LAB-1.", ("LAB-1",)), ("Not counted, because the people who run them decide about them: LAB-1 and LAB-2.", ("LAB-1", "LAB-2"))):
