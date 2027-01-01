@@ -91,12 +91,19 @@ def kinds(room: Dict[str, Any]) -> Tuple[str, str]:
     return understood(room["wanted"]).kind or room["kind"], understood(room["said"]).kind or room["said_kind"]
 
 
+def _kept(words: str) -> Tuple[str, str, int]:
+    """Number, name and seats: all that the app keeps of the words besides the kind. How large the room is, it measures in the drawing."""
+    from backend.plan_reading import understood
+    said = understood(words)
+    return plain(said.code), plain(said.name), said.seats
+
+
 def load(files: List[Path]) -> List[Dict[str, Any]]:
     return [s for f in files for s in json.loads(f.read_text(encoding="utf-8"))["sheets"]]
 
 
 def counted(sheets: List[Dict[str, Any]], groups: Tuple[str, ...]) -> Dict[str, int]:
-    c: collections.Counter[str] = collections.Counter({"rooms": 0, "words": 0, "blank": 0, "left blank": 0, "kind": 0, "first line": 0, "no answer": 0, "invented": 0})
+    c: collections.Counter[str] = collections.Counter({"rooms": 0, "words": 0, "blank": 0, "left blank": 0, "kind": 0, "kept": 0, "first line": 0, "no answer": 0, "invented": 0})
     for sheet in sheets:
         if sheet["how"] not in groups:
             continue
@@ -106,17 +113,18 @@ def counted(sheets: List[Dict[str, Any]], groups: Tuple[str, ...]) -> Dict[str, 
             c["rooms" if wanted else "blank"] += 1
             c["words" if wanted else "left blank"] += wanted == read
             c["kind"] += bool(wanted) and len(set(kinds(r))) == 1
+            c["kept"] += bool(wanted) and len(set(kinds(r))) == 1 and _kept(r["wanted"]) == _kept(r["said"])
             c["first line"] += bool(wanted) and plain(r["wanted"].split("\n")[0]) in read
             c["invented"] += bool(read) and wanted != read  # words that are not there look right to a person
     return dict(c)
 
 
 def table(sheets: List[Dict[str, Any]]) -> List[str]:
-    lines = ["| | rooms with words | every letter right | first line right | kind right | something wrong was read | empty rooms left empty |", "|---|---|---|---|---|---|---|"]
+    lines = ["| | rooms with words | every letter right | all that the app keeps right | first line right | kind right | something wrong was read | empty rooms left empty |", "|---|---|---|---|---|---|---|---|"]
     for name, groups in [*((GROUPS[how], (how,)) for how in GROUPS), ("without the poor photos", TARGET)]:
         c = counted(sheets, groups)
         n = c["rooms"] or 1
-        lines.append(f"| {name} | {c['rooms']} | {c['words']} ({c['words'] / n:.1%}) | {c['first line']} ({c['first line'] / n:.1%}) | {c['kind'] / n:.1%} | {c['invented']} | {c['left blank']} of {c['blank']}" + (f", {c['no answer']} sheets without an answer" if c["no answer"] else "") + " |")
+        lines.append(f"| {name} | {c['rooms']} | {c['words']} ({c['words'] / n:.1%}) | {c['kept']} ({c['kept'] / n:.1%}) | {c['first line']} ({c['first line'] / n:.1%}) | {c['kind'] / n:.1%} | {c['invented']} | {c['left blank']} of {c['blank']}" + (f", {c['no answer']} sheets without an answer" if c["no answer"] else "") + " |")
     return lines
 
 

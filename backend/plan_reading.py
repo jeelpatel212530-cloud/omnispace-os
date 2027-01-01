@@ -28,17 +28,22 @@ ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
 
 _WORDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
+    # What another word in the same name would lead astray: a hall is no corridor when it is known what it is for.
+    ("sports_court", r"(?:badminton|squash|table tennis|basket ?ball|volley ?ball) (?:hall|courts?|room)|indoor (?:stadium|games?|sports)"),
+    ("auditorium", r"(?:assembly|multi ?-?purpose|convocation|exhibition|community|town|function) hall|(?:open air|amphi) ?theat(?:re|er)|oat"),
+    ("office", r"training +(?:and )?placements?"), ("computer_lab", r"(?:cad|cam|gis|simulation|ai|robotics software) lab(?:oratory)?"), ("wet_lab", r"(?:anatomy|dissection|histology|museum of anatomy) (?:hall|room)"),
+    ("electrical_room", r"(?:dg|generator|transformer|substation|sub station|battery|lt|ht) (?:set|room|yard|panel)s?|transformers?|sub ?-?stations?|switch ?(?:room|gear|board|yard)s?"),
     ("stairs", r"stairs?|stair ?(?:case|way|well|hall)s?|steps|st\.? ?case|up|dn|down"), ("lift", r"lifts?|elevators?"),
     ("washroom", r"toilets?|w\.?c\.?|wash ?rooms?|rest ?rooms?|bath(?: ?rooms?)?|lavator(?:y|ies)|gents|ladies|urinals?|men|women|boys toilet|girls toilet|powder room|shower(?: room)?s?"),
     ("lobby", r"lobby|foyer|entrance(?: hall)?|entry|vestibule|atrium|reception(?: hall)?|waiting(?: area| hall)?|portico|porch"),
     ("corridor", r"corridors?|passage(?: ?way)?|hall ?way|verandah?|gallery|walkway|circulation"),
 )] + [(kind, re.compile(rf"\b(?:{k.words})\b")) for kind, k in KINDS.items() if kind != "wet_lab"] + [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
-    ("wet_lab", KINDS["wet_lab"].words + r"|workshop|lab\.?"), ("classroom", r"class|lecture|theory|tutorial|cr|studio|drawing hall"), ("lecture_hall", r"lh|theatre|theater"), ("seminar_room", r"seminar|conference"),
-    ("library", r"reading|books"), ("canteen", r"mess|dining(?: ?hall| ?room)?|kitchen|pantry|refectory|food"), ("hostel_room", r"bed|dorm(?:itory)?|warden"), ("sports_court", r"court|games?(?: room)?|sports?"),
-    ("electrical_room", r"electric(?:al)?|panel|ups|generator|dg|meter|plant|mechanical|boiler|pump|hvac|ahu|shaft|duct"), ("server_room", r"server|data|network|it room"),
-    ("storage_room", r"storage|store|closet|janitor|stock|archive|records?|godown|locker|cupboard"),
-    ("office", r"office|principal|director|dean|head|hod|registrar|admin(?:istration)?|accounts?|clerk|secretary|cabin|chamber|department|dept|professor|staff|faculty|security|guard|manager|exam(?:ination)? (?:cell|section)|section|nurse|medical|sick"),
-    ("study_room", r"common|lounge|living(?: room)?|study|activity|music|art|dance|yoga|prayer"), ("corridor", r"hall"),
+    ("wet_lab", KINDS["wet_lab"].words + r"|workshop|lab\.?|(?:machine|fitting|welding|carpentry|smithy|forging|turning|paint) shop|foundry|herbarium|green ?house|animal house|dark ?room"), ("classroom", r"class|lecture|theory|tutorial|cr|studio|drawing hall"), ("lecture_hall", r"lh|theatre|theater"), ("seminar_room", r"seminar|conference|discussion|training"),
+    ("library", r"reading|books?(?: stacks?)?|stacks?|periodicals?|journals|reference (?:section|room)"), ("canteen", r"mess|dining(?: ?hall| ?room)?|kitchen|pantry|refectory|food|snacks?(?: bar)?|tea|coffee|juice|tuck ?shop|nescafe"), ("hostel_room", r"bed|dorm(?:itory)?|warden"), ("sports_court", r"court|games?(?: room)?|sports?"),
+    ("electrical_room", r"electric(?:al)?|panel|ups|generators?|dg|meter|water cooler|drinking water|plant|mechanical|boiler|pump|hvac|ahu|shaft|duct"), ("server_room", r"servers?|data|network|it room|hub room|cctv|control room|(?:telephone )?exchange"),
+    ("storage_room", r"storage|store|closet|janitor|stock|archive|records?|godown|lockers?|cupboard|house ?keeping|cloak ?room|strong ?room|stationery|xerox|photo ?copy|reprography|print(?:ing)? room|parking|garage"),
+    ("office", r"office|principal|director|dean|head|hod|registrar|admin(?:istration)?|accounts?|clerk|secretary|cabin|chamber|department|dept|professor|staff|faculty|security|guard|manager|exam(?:ination)? (?:cell|section)|section|nurse|medical|sick|placement(?: cell)?|t ?(?:&|and)? ?p cell|counsell?(?:ing|or)|first aid|infirmary|dispensary|clinic|clerks|rector|affairs|cash(?:ier)?|bank|counter|iqac|cell|research scholars?|ph\.? ?d scholars?|scholars|dr\.? \w+|prof\.?|committee|incubation(?: cent(?:re|er))?"),
+    ("study_room", r"cr[eè]che|day ?care|museum|green room|changing(?: room)?|visitors?|maker ?space|common|lounge|living(?: room)?|study|activity|music|art|dance|yoga|prayer"), ("corridor", r"hall"),
 )]
 _SIZE = re.compile(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:m|mts?|metres?)?\s*[x×*X]\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*(m|mts?|metres?)?(?![\w'\"])")
 _FEET = re.compile(r"(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?\s*[x×*X]\s*(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?")

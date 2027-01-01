@@ -26,6 +26,18 @@ def as_file(picture, kind: str = "png") -> bytes:
 
 
 class TestWords(CampusCase):
+    def test_what_a_room_on_a_campus_is_for(self) -> None:
+        """Half of these had no kind, or a hall was a corridor."""
+        for kind, names in {
+            "office": "Placement Cell, Training & Placement, First Aid, Student Affairs, Dr. Iyer, Exam Cell", "seminar_room": "Discussion Room, Conference Hall, Training Room",
+            "electrical_room": "Generators, Transformer Room, Sub-station, LT Panel Room", "canteen": "Snack Bar, Coffee Corner, Mess Hall", "library": "Book Stacks, Periodicals",
+            "auditorium": "Multipurpose Hall, Assembly Hall, Amphitheatre, OAT", "exam_hall": "Examination Hall", "sports_court": "Badminton Hall, Indoor Stadium", "computer_lab": "CAD Lab, Language Lab",
+            "wet_lab": "Anatomy Hall, Machine Shop, Foundry, Zoology Laboratory", "storage_room": "Xerox, Book Store, Cleaner's Closet, Strong Room", "server_room": "CCTV Room, Data Centre",
+            "corridor": "Hall 2, Passage", "study_room": "Girls Common Room, Museum", "": "Room 101",
+        }.items():
+            for name in names.split(", "):
+                self.assertEqual((name, understood(name).kind), (name, kind))
+
     def test_what_a_label_says(self) -> None:
         for label, kind, code, name, seats in (
             ("101\nPhysics Lab\n6.0 x 9.0 m\n40 seats", "wet_lab", "101", "Physics Lab", 40), ("LH 101", "lecture_hall", "LH-101", "", 0), ("B-204 Seminar Hall 60 seats", "seminar_room", "B-204", "Seminar Hall", 60),
