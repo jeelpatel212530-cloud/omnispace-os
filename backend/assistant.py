@@ -153,6 +153,7 @@ _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|wo
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
 _EXTREME = re.compile(r"\b(biggest|largest|smallest|most\s+seats|fewest\s+seats)\b")
 _TIMETABLE = re.compile(r"\b(?:what|which|who|timetable|schedule|classes|class|lectures?|happening|going\s+on|programme|program|on|bookings?)\b")
+_IS_IT_OPEN = re.compile(r"^(?:and\s+)?(?:is|are|will)\s+(?:the|our|your)\s+(?:(?!class|lecture|lesson|seminar|booking|event)\w+\s+){1,4}(?:be\s+)?(?:open|closed|shut)\b")  # "Is the swimming pool open on Sunday?" asks for no classes
 _HOLIDAY = re.compile(r"\b(?:holidays?|days?\s+off|vacations?|chh?utti)\b|\bno\s+classes\b|\bdays?\s+without\s+classes\b")
 _CLAIMS_A_CHANGE = re.compile(
     # "I recommend checking with the office" and "I have not booked it" claim nothing
@@ -1411,7 +1412,7 @@ class AICopilotAgent:
         taught = self._where_is_class(a, text)
         if taught:
             return taught
-        if _TIMETABLE.search(text) and when:
+        if _TIMETABLE.search(text) and when and not _IS_IT_OPEN.search(text):
             return self._what_is_on(a, rooms, when)
         return self._help(a, rooms)
 

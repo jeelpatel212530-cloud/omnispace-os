@@ -36,6 +36,8 @@ class TestReadTime(unittest.TestCase):
             "at 3 pm for 2 hours": ("25 15:00", "25 17:00"),
             "tomorrow at 9 for 90 minutes": ("26 09:00", "26 10:30"),
             "tomorrow at half past 3 for an hour": ("26 15:30", "26 16:30"),
+            "tomorrow at 2 pm, two hours": ("26 14:00", "26 16:00"),
+            "tomorrow at 14:00, we need 90 minutes": ("26 14:00", "26 15:30"),
             "from now until 5 pm": ("25 12:10", "25 17:00"),
             "for 30 minutes": ("25 12:10", "25 12:40"),
         }.items():
@@ -51,6 +53,7 @@ class TestReadTime(unittest.TestCase):
             "tomorrow at 8": ("26 08:00", None),
             "in 30 minutes": ("25 12:40", None),
             "in two hours": ("25 14:10", None),
+            "at 3 pm, two hours later than planned": ("25 15:00", None),
             "after 4 pm": ("25 16:00", None),
             "now": ("25 12:10", None),
             "at 1600 hours": ("25 16:00", None),

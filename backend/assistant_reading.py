@@ -35,6 +35,7 @@ _CLOCK_BEFORE = re.compile(r"\b(at|by|around|from|after|since|before|until|till|
 _UNIT = r"(hours?|hrs?|minutes?|mins?)"
 _LENGTH = rf"(half\s+an|an|a|\d+(?:\.\d+)?|{_SMALL}|fifteen|twenty|thirty|forty|sixty|ninety)(\s+and\s+a\s+half)?\s*{_UNIT}"
 _DURATION = re.compile(rf"\bfor\s+(?:the\s+)?(?:next\s+|about\s+)?{_LENGTH}\b(?:\s*(?:and\s+)?(\d+)\s*(?:minutes?|mins?)\b)?")
+_SO_LONG = re.compile(rf"(?:(?<=\d)|(?<=[ap]m)|(?<=noon)|(?<=clock))(?:\s*[,;?.]\s*|\s+)(?:(?:it|we)\s+(?:takes?|lasts?|need)\s+|lasting\s+)?{_LENGTH}\b(?:\s*(?:and\s+)?(\d+)\s*(?:minutes?|mins?)\b)?(?!\s+(?:ago|before|earlier|later|after|from|until|till))")  # "at 2 pm, two hours"
 _IN_A_WHILE = re.compile(rf"\bin\s+(?:about\s+)?{_LENGTH}\b(?:\s+time\b)?")
 _LEADING = r"(?:\b(?:on|for|by)\s+)?(?:\bthe\s+)?"
 _DAY_PATTERNS = (
@@ -228,7 +229,7 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
         return found
 
     length: Optional[timedelta] = None
-    m = _DURATION.search(rest)
+    m = _DURATION.search(rest) or _SO_LONG.search(rest)
     if m:
         length = _length(m) + timedelta(minutes=int(m.group(4) or 0))
         rest = f"{rest[:m.start()]} {rest[m.end():]}"
