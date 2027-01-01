@@ -292,7 +292,8 @@ def saved(question: str, sources: Sequence[str]) -> List[str]:
         prices, counts = [float(n) for n, unit in text if unit == "rupee"], [float(n) for n, unit in text if not unit and 1 < float(n) < 1000]
         for one, n, together in ((p, n, q) for p in prices for n in counts for q in prices):
             if together < n * one < 2 * together and one < together:
-                return [f"{n:g} times {one:g} rupees is {n * one:g} rupees, and {together:g} rupees is {n * one - together:g} rupees less."]
+                each = f" For each of the {n:g} that is {(n * one - together) / n:g} rupees." if re.search(r"\b(?:each|every\s+one|everybody|per\s+(?:person|head))\b", question, re.I) and n * one > together else ""
+                return [f"{n:g} times {one:g} rupees is {n * one:g} rupees, and {together:g} rupees is {n * one - together:g} rupees less.{each}"]
     return []
 
 

@@ -28,7 +28,7 @@ def _clauses(sources: Sequence[str]) -> List[str]:
 
 def _by_amount(question: str, sources: Sequence[str]) -> List[str]:
     asked = re.findall(rf"\b(\d{{1,5}})\s*({_OF_AMOUNT})\b", in_digits(question), re.I)
-    if len(asked) != 1:
+    if len(asked) != 1 or re.search(r"\btwice\b|\btimes\b", question, re.I):
         return []
     n, unit = int(asked[0][0]), _AMOUNT[asked[0][1].lower()]
     for clause in _clauses(sources):

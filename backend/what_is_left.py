@@ -83,7 +83,13 @@ def on_which_date(question: str, year: int, passages: Sequence[str]) -> List[str
                 return [f"{n + 1} times, once a week: {n} weeks after {begins[1]} {begins[2].title()} is {then.day} {_MONTHS[then.month - 1].title()}."]
     for text in passages:
         lines = _SENTENCES.split(digits(in_digits(text)))
+        runs = re.findall(rf"\b(?:from|between)\s+{_DATE}\s+(?:to|until|and|till)\s+{_DATE}\b", " ".join(lines), re.I)
         for i, s in enumerate(lines):
+            opens = re.search(rf"\b{_LENGTH}\s+(before|after)\s+(?:the\s+|its\s+)?(opening|start|beginning|first\s+day|end|closing|last\s+day)\b", s, re.I)
+            if opens and len(runs) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}:  # labels are due ten days before the opening of a show that runs from 4 to 17 June
+                day, month = runs[0][2:4] if opens[4].lower().split()[0] in ("end", "closing", "last") else runs[0][:2]
+                if then := _moved(day, month, opens[1], opens[2], opens[3].lower() == "before", year):
+                    return [f"{opens[1]} {opens[2]} {opens[3].lower()} {day} {month.title()} is {then.day} {_MONTHS[then.month - 1].title()}."]
             s = re.sub(rf"\b((?:lasts?|runs?|goes|takes)\s+(?:for\s+)?{_LENGTH})\s+and\s+((?:starts?|begins?)\s+on\s+{_DATE})", r"\4 and \1", s, flags=re.I)  # the other way round
             lasts = re.search(rf"\b(?:starts?|begins?)\s+on\s+{_DATE}\b[^.;]*?\b(?:lasts?|runs?|goes|takes)\s+(?:for\s+)?{_LENGTH}\b", s, re.I)
             if lasts and re.search(r"\b(?:over|end|ends|finish\w*|last\s+day|until)\b", question, re.I) and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}:

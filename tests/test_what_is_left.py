@@ -120,5 +120,11 @@ class TestWhatIsLeft(unittest.TestCase):
         self.assertEqual(what_is_left("They opened it on 6 January. How long may I wait to collect my pieces?", 2027, [kiln]), ["6 weeks after 6 January is 17 February."])
 
 
+    def test_days_before_the_opening(self) -> None:
+        show = "End-of-year show. The show runs from 4 June to 17 June. Labels are due ten days before the opening. Works are fetched two days after the end."
+        self.assertEqual(what_is_left("Until when do I have to hand in my labels?", 2027, [show]), ["10 days before 4 June is 25 May."])
+        self.assertEqual(what_is_left("When are the works fetched?", 2027, [show]), ["2 days after 17 June is 19 June."])
+
+
 if __name__ == "__main__":
     unittest.main()
