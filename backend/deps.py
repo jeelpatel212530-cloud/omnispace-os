@@ -582,7 +582,8 @@ PLATFORM_MAY_CHANGE = (
     "/api/v1/assets/", "/api/v1/analytics/", "/api/v1/copilot/chat", "/api/v1/telemetry/evaluate-ghosts",
 )
 PLATFORM_MAY_NOT_CHANGE = "/tier3-config"  # the address of the institution's AI server
-PLATFORM_NEVER_SEES = ("/api/v1/attendance/", "/api/v1/scheduler/teachers")  # names and attendance of students and staff, whatever an institution allows
+# Whatever an institution allows: names and attendance of students and staff, and where the pipes, cables and cameras of its buildings run
+PLATFORM_NEVER_SEES = {"/api/v1/attendance/": "Attendance is", "/api/v1/scheduler/teachers": "Attendance is", "/api/v1/architect/": "An architect's plans are"}
 
 
 def platform_gate(
@@ -605,8 +606,10 @@ def platform_gate(
     is_sample = platform_access.is_sample(tenant_id)
     if is_sample and role != platform_role:
         return role  # role switch: trying another role in a demo institution
-    if path.startswith(PLATFORM_NEVER_SEES) and not is_sample:
-        raise InstitutionClosedError("Attendance is only for the institution itself. The platform team can never see it.")
+    if not is_sample:
+        for closed, what in PLATFORM_NEVER_SEES.items():
+            if path.startswith(closed):
+                raise InstitutionClosedError(f"{what} only for the institution itself. The platform team can never see {'it' if what.endswith('is') else 'them'}.")
     permission = platform_access.active(tenant_id, platform_role)
     if permission:
         if not is_read and (not path.startswith(PLATFORM_MAY_CHANGE) or path.endswith(PLATFORM_MAY_NOT_CHANGE)):

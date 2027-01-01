@@ -241,6 +241,15 @@ class TestModelsAndPictures(ArchitectCase):
         self.assertEqual({k: project["files"][0][k] for k in ("format", "triangles", "textures", "kind")}, {"format": "GLB", "triangles": 144, "textures": 2, "kind": "model"})
         self.assertEqual(self.ask("GET", f"/{self.id}/files/{file_id}").content, data)
 
+    def test_the_platform_team_sees_nothing_even_with_permission(self) -> None:
+        file_id, _ = self.bring("hall.png", small_picture())
+        self.assertEqual(self.call("POST", f"/api/v1/platform-access/{COLLEGE}/allow", self.admin, {"who": "OWNER", "hours": 4, "can_change": True}).status_code, 200)
+        owner = self.login("MASTER_OWNER", "omnispace-platform", "owner@example.com")
+        self.assertEqual(self.call("GET", "/api/v1/state", owner, tenant_id=COLLEGE).status_code, 200)
+        for method, path, body in (("GET", "", None), ("GET", f"/{self.id}", None), ("GET", f"/{self.id}/files/{file_id}", None), ("POST", "", {"name": "House"})):
+            with self.subTest(f"{method} {path}"):
+                self.assertEqual(self.ask(method, path, body, who=owner).status_code, 403)
+
     def test_whoever_has_only_the_database_sees_nothing(self) -> None:
         self.draw(GROUND[1])
         data = small_picture()

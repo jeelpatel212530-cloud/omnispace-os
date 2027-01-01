@@ -1,6 +1,6 @@
 # From an architect
 
-**From an architect** in the menu takes what an architect already has and makes it interactive. Only the admin, and people with the right "Change buildings and rooms", see this page, because it shows where
+**From an architect** in the menu takes what an architect already has and makes it interactive. Only the admin, and people with the right "Change buildings and rooms", see this page, and the platform's own team never does, because it shows where
 pipes and cables are. It stands beside [Plan a building](building_design.md): that one makes rooms to book, this one shows the whole house with what is in its walls. Nothing here changes the rooms of the campus.
 
 | You have | You get |

@@ -26,7 +26,7 @@ const MAY = {
   "tab-vertical-ops": "TMAIP",
   "tab-spatial-stage5": "STMAIP",
   "tab-building-plans": "AC",
-  "tab-architect": "AC",
+  "tab-architect": "A", // where pipes, cables and cameras run: never for the platform's own team
   "tab-foresight": "MA",
   "tab-tasks": "MA",
   "tab-branches": "STMAIP", // in the menu only where there are several, see applyRoles()
