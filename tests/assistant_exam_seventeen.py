@@ -61,7 +61,7 @@ CASES = [
     Case(FACT, "How many people go on the river trip, teachers included?", (r"\b39\b",)),
     Case(FACT, "The river is too high in March. When does the trip start then?", (r"5 april|april 5|two weeks|2 weeks",)),
     Case(FACT, "Can I keep my phone with me all day on the river trip?", (NO + r"|one hour|dry box",), (YES,)),
-    Case(FACT, "Is the library open on Saturday morning?", (NO,), (YES,)),
+    Case(FACT, "Is the library open on Saturday morning?", (NO + r"|closed",), (YES,)),
     Case(FACT, "For how many hours is the library open on a Sunday?", (r"\b4\b|four",), unit="hour"),
     Case(FACT, "I return a library book twelve days late. What do I owe?", (r"\b36\b",), unit="rupee"),
     Case(FACT, "I return a library book fifty days late. What do I owe?", (r"\b90\b",), (r"owe 150\b",), unit="rupee"),

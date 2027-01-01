@@ -628,7 +628,10 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
             return _with_breakfast(question, n, said[0], " ".join([text, *(digits(s) for s in sources if digits(s) != text and re.search(r"\bbreakfast\b|\bdinner\b|\blunch\b", s, re.I))]))
     if mixed := _students_and_others(question, sources) or _basket(question, sources):
         return mixed
-    for n, unit in asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
+    in_days = []  # "a week late", when it costs something for each day
+    if "late" in question.lower() and (weeks := re.search(r"\b(\d{1,2})\s+weeks?\s+(?:too\s+)?late\b", _ONE_OF.sub(r"\1 1 \2", re.sub(r"\b(?:a|one)\s+week\b", "1 week", in_digits(question), flags=re.I)), re.I)) and not any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+week\b", digits(s), re.I) for s in sources):
+        in_days = [(str(7 * int(weeks[1])), "day")]
+    for n, unit in in_days or asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
         if unit in ("hour", "day", "week", "month") and n.isdigit() and 1 < int(n) < 100 and "late" in question.lower():
             for s in sources:
                 each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)

@@ -79,9 +79,36 @@ def for_a_longer_time(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+def deposit_in_rents(question: str, passages: Sequence[str]) -> List[str]:
+    """ "How much is the deposit for a room of my own?", when a room of one's own is 5,400 rupees a month and the deposit two months' rent."""
+    if not re.search(r"\bdeposit\b", question, re.I) or not (_COSTS.search(question) or re.search(r"\bhigh\b|\bbig\b|\blarge\b", question, re.I)):
+        return []
+    for p in passages:
+        text = in_digits(digits(p))
+        rents = re.search(r"\bdeposit\s+(?:is|of|comes\s+to|equals)\s+(\d{1,2})\s+months?(?:'s?)?\s+(?:rent|fee|fees)\b|\bdeposit\b[^.]{0,20}?\b(\d{1,2})\s+monthly\s+(?:rents|fees)\b", text, re.I)
+        if not rents:
+            continue
+        n = int(rents[1] or rents[2])
+        prices: List[Tuple[str, int]] = []
+        for s in _SENTENCES.split(text):
+            if re.search(r"\brupees\s+(?:a|per|each|1)\s+month\b", s, re.I):
+                prices += [(part, int(hit[1])) for part in re.split(r",\s*(?:and\s+)?|;\s*|\band\b", s) if (hit := re.search(r"\b(\d{3,6})\s*rupees\b", part))]
+        asked = {w[:5] for w in re.findall(r"[a-z]{3,}", question.lower())} - {"depos", "month", "room", "the", "what", "pay", "how", "much", "for", "toget", "first", "and", "when", "move", "into"}
+        fits = [(len(asked & {w[:5] for w in re.findall(r"[a-z]{3,}", part.lower())}), price) for part, price in prices]
+        best = max((k for k, _ in fits), default=0)
+        mine = [price for k, price in fits if k == best] if best or len(fits) == 1 else []
+        if len(mine) != 1:
+            return []
+        line = f"The deposit is {n} times {mine[0]} rupees, which is {n * mine[0]} rupees"
+        if re.search(r"\bfirst\s+(?:month|rent)\b|\bmove\s+in\b[^?]*\b(?:altogether|together|total|in\s+all)\b", question, re.I):
+            return [f"{line}, and with the first month of {mine[0]} rupees that is {(n + 1) * mine[0]} rupees."]
+        return [f"{line}."]
+    return []
+
+
 def by_time(question: str, passages: Sequence[str], others: Callable[[str], List[str]]) -> List[str]:
     """These rules first, and `others` where they have nothing to say."""
     free = first_free(question, passages)
     if free is not None:
         return free
-    return capped(for_a_longer_time(question, passages) or others(question), passages)
+    return capped(deposit_in_rents(question, passages) or for_a_longer_time(question, passages) or others(question), passages)
