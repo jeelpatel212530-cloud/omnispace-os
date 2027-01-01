@@ -514,6 +514,7 @@ def a_cleared_short_name_is_not_done(browser: Browser) -> None:
             dialog.locator("li", has_text=course).locator("input").fill(short)
         dialog.get_by_role("button", name="Save").click()
 
+    expect(page.locator("#sameNames")).to_contain_text("P. Twice")  # the list is asked for again after the import
     page.locator('#sameNames [data-act="shortNames"]').click()
     key = dialog.locator("#sameName option", has_text="P. Twice").get_attribute("value")
 
@@ -533,8 +534,36 @@ def a_cleared_short_name_is_not_done(browser: Browser) -> None:
         expect(dialog.locator(".form-msg")).to_contain_text("Some lines have no short name yet")
         expect(chosen).to_have_text("P. Twice")
         expect(dialog.locator("#sameName")).to_have_value(key)
+    # An answer from before the names were given arrives after they were saved: what was saved counts.
+    held = {"teachers": [], "classes": []}
+
+    def until_held(what: str) -> None:
+        for _ in range(100):
+            if held[what]:
+                return
+            page.wait_for_timeout(100)
+        raise AssertionError(f"the page did not ask for the {what} again")
+
+    def old_names(route) -> None:
+        if route.request.method == "GET" and not held["teachers"]:
+            held["teachers"].append((route, route.fetch()))
+        else:
+            route.continue_()
+
+    page.route(re.compile(r"/scheduler/teachers"), old_names)
+    page.evaluate("() => { refreshState(); }")
+    until_held("teachers")
+    page.route(re.compile(r"/scheduler/classes\?"), lambda route: held["classes"].append(route))
     save("PT Sea", "PT Verse")
+    until_held("classes")
+    route, answer = held["teachers"][0]
+    route.fulfill(response=answer)
+    page.wait_for_timeout(500)
+    page.unroute(re.compile(r"/scheduler/classes\?"))
+    for route in held["classes"]:
+        route.continue_()
     expect(dialog).to_have_count(0)
+    page.unroute_all(behavior="ignoreErrors")
     assert not w.errors, w.errors
 
 
@@ -811,7 +840,10 @@ def a_late_answer_does_not_hide_a_new_role(browser: Browser) -> None:
 
     page.route(re.compile(r"/custom-roles\?"), hold)
     page.evaluate("() => { refreshState(); }")
-    page.wait_for_timeout(700)
+    for _ in range(100):  # the page asks for other things first, which takes longer on a slow computer
+        if held:
+            break
+        page.wait_for_timeout(100)
     assert held, "the page did not ask for the roles again"
     page.get_by_role("button", name="Example: class representative").click()
     page.fill("#crRoleName", "Late Role")

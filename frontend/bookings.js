@@ -208,12 +208,14 @@
   // ---- two teachers with the same name ----------------------------------------------
   let names = { same: [], to_do: 0, others: [] };
   let namesAreOf = null; // the state they were asked for with: asked again only after something has changed
+  let namesTurn = 0; // an answer from before somebody saved may arrive after it, and is then left out
   async function lookForSameNames() {
     if (!may("teacherNames")) return fill("sameNames", "");
     if (namesAreOf !== state.data) {
-      const now = namesAreOf = state.data;
+      const turn = ++namesTurn;
+      namesAreOf = state.data;
       const found = await api(withRole("/api/v1/scheduler/teachers")).catch(() => null);
-      if (namesAreOf !== now) return undefined;
+      if (turn !== namesTurn) return undefined;
       if (found) names = found;
       else namesAreOf = null;
     }
@@ -241,10 +243,13 @@
         <div class="inline-actions"><button type="submit" class="btn primary">Save</button><button type="button" class="btn" data-close>Close</button></div></form>`, "Short names for teachers");
     $("sameName").addEventListener("change", (e) => { dialog.close(); actions.shortNames({ key: e.target.value }); });
     onSubmit("shortNameForm", async (f) => {
-      names = await send("POST", "/api/v1/scheduler/teachers", { key: one.key, short: Object.fromEntries(one.lines.map((l, n) => [l.id, f[n]])) });
+      const saved = await send("POST", "/api/v1/scheduler/teachers", { key: one.key, short: Object.fromEntries(one.lines.map((l, n) => [l.id, f[n]])) });
+      namesTurn += 1;
+      names = saved;
+      namesAreOf = null;
       await drawTimetable();
       drawSameNames();
-      const left = names.same.find((s) => s.key === one.key && !s.done);
+      const left = saved.same.find((s) => s.key === one.key && !s.done);
       if (!left) { dialog.close(); toast(`Saved. ${names.to_do ? `${plural(names.to_do, "name")} left.` : "Every teacher can be told apart now."}`); return undefined; }
       fill("sameName", everyName()); // the window stays open: what was done may not be done any more
       return "Saved. Some lines have no short name yet.";
