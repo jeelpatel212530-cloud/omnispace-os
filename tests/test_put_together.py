@@ -1,0 +1,49 @@
+"""What two sentences of one document give only together (backend/put_together.py)."""
+
+from __future__ import annotations
+
+import unittest
+
+from backend.put_together import in_the_time_before, put_together, right_end
+from backend.quantities import worked_out
+
+CAMP = "Forest camp. Forest camp. The camp is from 3 to 6 May. It costs 1,400 rupees with the bus. Bring a lamp or rent one for 90 rupees. 500 rupees are paid at once."
+BIKES = "Bicycle loans. Bicycle loans. A bicycle costs 40 rupees a day. A broken lamp costs 210 rupees. A late return costs 60 rupees a day. A deposit of 800 rupees is paid."
+POOL = "Pool. Pool. A swim costs 25 rupees; a card for 20 swims costs 400 rupees. Children pay half."
+HELP = "Writing help. Writing help. Students help on Mondays. There is no help in the three weeks before the exams. Bring your text."
+
+
+class TestPutTogether(unittest.TestCase):
+    def test_what_is_rented_too(self) -> None:
+        self.assertEqual(put_together("I have to rent a lamp for the forest camp. What do I pay in total?", [POOL, CAMP]), ["1400 rupees and 90 rupees are 1490 rupees."])
+        for other in ("What does the forest camp cost in total?", "What does it cost to rent a lamp for the forest camp?", "We are 4 people who rent a lamp for the forest camp. What do we pay in total?"):
+            self.assertEqual(put_together(other, [POOL, CAMP]), [], other)
+
+    def test_some_days_and_something_broken(self) -> None:
+        self.assertEqual(put_together("I had the bicycle for 3 days and the lamp is broken. What do I pay altogether?", [CAMP, BIKES]), ["3 days at 40 rupees each are 120 rupees, and with the 210 rupees together 330 rupees."])
+        self.assertEqual(put_together("I had the bicycle for 3 days. What do I pay altogether?", [BIKES]), [])
+        self.assertEqual(put_together("I am 3 days late and the lamp of the bicycle is broken. What do I pay altogether?", [BIKES]), [])
+
+    def test_one_with_the_card(self) -> None:
+        self.assertEqual(put_together("How much cheaper is a swim with the card?", [POOL]), ["400 rupees for 20 are 20 rupees for one swim, and that is less than 25 rupees by 5 rupees."])
+        self.assertEqual(put_together("How much do I save with the card for 20 swims?", [POOL]), [])
+
+    def test_in_the_weeks_before(self) -> None:
+        self.assertEqual(in_the_time_before("My exams begin in 12 days. Is there still help with writing?", [HELP]), ["12 days before is within the 3 weeks before, so it is not possible then."])
+        self.assertEqual(in_the_time_before("The exams start in five weeks. Is there help with writing?", [HELP]), ["5 weeks before is earlier than the 3 weeks before."])
+        self.assertEqual(in_the_time_before("The concert starts in 5 days. Is there help with writing?", [HELP]), [])
+
+    def test_the_other_end_of_the_same_hours(self) -> None:
+        hours = "The shop is open from Monday to Friday from 8:10 to 18:20 and on Saturdays from 9:40 to 12:50."
+        self.assertEqual(right_end("It closes at 9:40 on Saturday.", "When does the shop close on Saturday?", hours), "It closes at 12:50 on Saturday.")
+        self.assertEqual(right_end("It opens at 12:50 on Saturday.", "When does the shop open on Saturday?", hours), "It opens at 9:40 on Saturday.")
+        for said in ("It closes at 12:50 on Saturday.", "It is open from 9:40 to 12:50.", "I do not know."):
+            self.assertEqual(right_end(said, "When does the shop close on Saturday?", hours), said)
+
+    def test_a_student_and_two_who_are_not(self) -> None:
+        sizes = worked_out("What do my two little cousins and I pay for the museum? I study here, they don't.", ["A ticket costs 80 rupees, for students 30 rupees."])
+        self.assertIn("together 190 rupees", " ".join(sizes))
+
+
+if __name__ == "__main__":
+    unittest.main()
