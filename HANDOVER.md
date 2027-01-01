@@ -1,6 +1,6 @@
 # OmniSpace, handover for another Claude
 
-## Where everything stands (1 January 2027, 05:03 in India)
+## Where everything stands (1 January 2027, 05:56 in India)
 
 Written by the Claude in Claude Duet for the Claude on Jeel's Mac, and brought up to date after every finished step. **If Claude Duet has reached its limit, begin with "Taking over" below.** Short news are in [NOTES.md](NOTES.md).
 
@@ -36,7 +36,7 @@ It notices rooms that stay empty and frees them. Python 3.12 with FastAPI, plain
 | Git branch | Version | What is there | State |
 |---|---|---|---|
 | `main` | `11f6123` | Everything up to 1 January, 00:51: the interactive 3D, labs called by their name, Codex's corrections for 3D pictures, the booking button, and the assistant's corrections with exams, examples and notebooks for the training | **All green** (run 53024416200) and free |
-| `claude/assistant-training` | `39607b2`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
+| `claude/assistant-training` | `041037d`, still moving | The next round: above 95 % in every kind of question and of floor plan | Work goes on here. It needs a new yes for `main` |
 | `claude/3d-every-detail` | `0ce76ee` | Every part of the 3D building can be changed (size, place, material, colour, by hand and in words), sharper, smoother | Holds the newest `main` (`11f6123`), and the full check is all green. Jeel tries it on the private page. It goes into `main` only on Jeel's yes |
 
 All other branches (`claude/assistant-for-main`, `claude/two-room-plans`, `claude/open-points`, `claude/festive-animations`, `claude/branches-worldwide`, `claude/detailed-3d-view`, `claude/campus-pilot-dec28`, `campus-os`, `pilot-readiness`) are finished. `main` has all their code.
@@ -117,28 +117,33 @@ All nine together: 1,043 of 1,076 (97 %). These are questions that were worked w
    |---|---|---|
    | Ten (`tests/assistant_exam_ten.py`, veterinary science) | 123 of 160 (53002468422) | 155 of 160 (53044367785) |
    | Eleven (`tests/assistant_exam_eleven.py`, hotel work) | 147 of 173 (53036977641) | 167 of 173 (53044348217) |
-   | Twelve (`tests/assistant_exam_twelve.py`, film and sound) | running: 53051418633 | not asked yet |
+   | Twelve (`tests/assistant_exam_twelve.py`, film and sound) | 157 of 170, 159 with two marks that were wrong (53051418633) | not asked yet |
+   | Thirteen (`tests/assistant_exam_thirteen.py`, farming) | being asked with `dd2ed82`: 43 of the first 44 (53060479904) | not asked yet |
 
-   Corrected since then: prices made of several parts (`_basket`, `_with_breakfast`, `_students_and_others`, `the_rest`, free days, in `backend/quantities.py`), tries and pets against their limit, dates and deadlines, "who does it" without a name, a "no" that rests on nothing. **New: `other_price` in `backend/assistant_model.py`.** When the program has worked out a price and the model names another one twice, the sentence of the document and the program's sum answer. Of the sums that the program works out over all twelve sets, all fit the question now (10 of 42 did not).
-6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). Set nine 125 of 130, the same as the small one; set ten 151 of the 156 that it answered (two of GitHub's computers were ended, the model fills their memory); set eleven at first sight 139 of 151. Several of its mistakes were right answers that the app took away; with the corrected app it answers set eleven again (53051043191). It needs a card of 8 to 16 GB, the small one 4 to 6.
-7. Next: more new colleges, better training examples (complete answers, more in the other languages), then the decision on the new hidden test, on a graphics card.
+   Corrected since then: prices made of several parts (`_basket`, `_with_breakfast`, `_students_and_others`, `the_rest`, free days, in `backend/quantities.py`), tries and pets against their limit, dates and deadlines, "who does it" without a name, a "no" that rests on nothing, two questions about one room, a class that somebody wants to hold, a tap that "doesn't stop dripping". **`other_price` in `backend/assistant_model.py`:** when the program has worked out a price and the model names another one twice, the sentence of the document and the program's sum answer. **New file `backend/price_list.py`** (tests: `tests/test_price_list.py`): it reads the prices and limits of a document as a list and does the sum for "6 litres of milk", half price for students, a percentage of the money back before a day, the difference between two prices, ages, weights, credits. Of all that the program works out over the thirteen sets, everything fits the question.
+6. **The strongest free model that fits 8 to 16 GB: `gemma4:12b`** (Apache 2.0, 7.6 GB). Set nine 125 of 130, the same as the small one; set ten 151 of the 156 that it answered; set eleven at first sight 139 of 151, and with the corrected app **150 of 151** (53051043191; it ended as "failure" because GitHub ended the last computer, whose memory the model fills). The small one has 167 of 173 there. It needs a card of 8 to 16 GB, the small one 4 to 6.
+7. Next: the rest of set thirteen, twelve again, `gemma4:12b` on thirteen, better training examples (complete answers, more in the other languages), then the decision on the new hidden test, on a graphics card.
 
 ### Work in progress: the floor plan reader's round
 
-Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505 and 9600 to 9604 are used up). Measured on seeds at first sight:
+Jeel wants more than 95 % in every kind here too. `python -m tests.plan_rooms_exam FIRST COUNT [kinds] [files]` counts the rooms at the right place of invented drawings, no model needed; `SHOW=1` names the drawings that lost rooms. Use seeds that nobody has looked at (7000 to 7006, 9400 to 9407, 9500 to 9505, 9600 to 9604, 9700 to 9703, 9800 to 9804 and 9900 to 9904 are used up). Measured on seeds at first sight:
 
-| Rooms found | clean, scan and photo | poor photo |
+| Rooms found | clean, scan and photo (`39607b2`) | poor photo (`194aef8`, seeds 9900 to 9904) |
 |---|---|---|
-| Thin, double, thick walls | 96 to 100 % | 97 to 100 % |
-| Rows of desks | 97 to 99 % | 92 to 96 % |
-| Windows | 98 to 99 % | 96 to 97 % |
-| Old buildings, thick walls, stairs | 94 to 96 % | 88 % before, 92 to 94 % now |
+| Thin walls | 96 to 100 % | 64 of 64 |
+| Double walls | 96 to 100 % | 57 of 58 |
+| Thick walls | 96 to 100 % | 71 of 72 |
+| Rows of desks | 97 to 99 % | 70 of 70 |
+| Windows | 98 to 99 % | 63 of 65 |
+| Old buildings, thick walls, stairs | 94 to 96 % | 57 of 61 |
 
 **Real old plans** (*only* = `plans`, 53051055963): 19 of 42 rooms at the right place (14 before this round): dormitory 8 of 12, school 6 of 10 with 44 rooms too many, sketch 3 of 7, coloured house 2 of 13.
 
-New in `backend/plan_sight.py`: a wide corridor between two rows of doors is no gap between two floors (`_own_plans`), walls with a ragged or missing end, stairs found by the even distance of their steps (`_has_steps`, `_both_halves`), a row of rooms is no furniture, no two rooms in the same place (`_once_each`). New in `backend/plan_reading.py`: the picture model sees the name of a room itself, dark on white, enlarged and without the shadow (`_to_show`), and a large photo is kept at 2,600 pixels for that (`Found.fine`). What that brings for the words is being measured on the same drawings as on 29 December (53053354231; then 355 of 362 without the poor photos, 82 of 160 on poor photos).
+New in `backend/plan_sight.py`: a wide corridor between two rows of doors is no gap between two floors (`_own_plans`), walls with a ragged or missing end, stairs found by the even distance of their steps (`_has_steps`, `_both_halves`), a row of rooms is no furniture, no two rooms in the same place (`_once_each`), a blurred name is no wall (`_blurred_words`), a room in crumbs through desks and its name is one room (`_without_crumbs`), a second look into the dark part of a photo (`_with_shadows`). New in `backend/plan_reading.py`: the picture model sees the name of a room itself, dark on white, enlarged and without the shadow (`_to_show`), a large photo is kept at 2,600 pixels for that (`Found.fine`), and some sixty more names of rooms on a campus have a kind ("Placement Cell", "Discussion Room", "Badminton Hall").
 
-Next: desks and old buildings on poor photos, the coloured house, a hidden set of drawings for each kind, a stronger picture model.
+**The names** are the weak part on poor photos: at `0711662`, on the same drawings as on 29 December, clean drawings 31 of 32 and ordinary photos 26 of 27, but poor photos 6 of 23 in the first part. Measured now at `691bfcf`, all 48 drawings with `qwen3-vl:8b-instruct` (53059972291) and with `gemma4:12b`, which sees pictures too (53059942277). The table has a new column: all that the app keeps of the words (number, name, seats, kind). The size that is written in a room only tells the scale.
+
+Next: read these two, old buildings, the coloured house, a hidden set of drawings for each kind.
 
 **The floor plans:** Jeel has the notebook "3 Make the floor plan reader ready". It runs about two hours on Kaggle (GPU T4 x2) or on a free Colab T4 and trains nothing. It ends with `omnispace_plans_check.zip`; read `result.md` in it first. Take the trained reader only if it is better on many of the 120 drawings, not on one.
 
