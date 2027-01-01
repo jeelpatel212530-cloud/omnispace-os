@@ -30,6 +30,11 @@ class TestOverTime(unittest.TestCase):
         for question, said in (("My film is a week late. What do I owe?", "7 days at 4 rupees each are 28 rupees."), ("Three films of mine are two weeks late. What do I pay?", "3 times 14 days at 4 rupees each are 168 rupees."), ("My film is three days late. What do I owe?", "3 days at 4 rupees each are 12 rupees.")):
             self.assertEqual(worked_out(question, fee), [said], question)
 
+    def test_the_fee_of_the_thing_that_is_late(self) -> None:
+        fees = ["A late book costs 5 rupees a day, a late chart 20 rupees a day."]
+        for question, said in (("I return a star chart four days late. What does it cost?", "4 days at 20 rupees each are 80 rupees."), ("My book is four days late. What do I owe?", "4 days at 5 rupees each are 20 rupees.")):
+            self.assertEqual(worked_out(question, fees), [said], question)
+
     def test_the_deposit_in_rents(self) -> None:
         flat = "Flats. Flats. A small flat costs 4,000 rupees a month, a large flat 7,000 rupees. The deposit is three months' rent."
         self.assertEqual(deposit_in_rents("How much is the deposit for a large flat?", [flat]), ["The deposit is 3 times 7000 rupees, which is 21000 rupees."])

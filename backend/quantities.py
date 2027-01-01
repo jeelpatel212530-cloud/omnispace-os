@@ -125,6 +125,8 @@ def compared(question: str, sources: Sequence[str]) -> List[str]:
     for n, unit in quantities(words):  # "three weeks ago" too
         if unit not in _COMPARED:
             continue
+        if re.search(rf"\b{re.escape(n)}[\s-]+(?:year|month|week)s?[\s-]+old\b", words, re.I) and not any(re.search(r"\bold\b|\bage\b|\bolder\b|\byounger\b", s, re.I) for s in sources):  # how old somebody is, and no source speaks of that
+            continue
         times, smaller = _IN_SMALLER.get(unit, (0, ""))
         if re.search(rf"(?<!\d){re.escape(n)}\s+{unit}s?\s+(?:too\s+)?(?:late|overdue)\b", words, re.I) and not any(re.search(r"\blater?\b", s, re.I) and _AT_MOST_LATE.search(s) for s in sources):
             continue  # "three days late" is not how long it was kept, so it is not within the 4 days
@@ -211,6 +213,15 @@ def counted(question: str, sources: Sequence[str]) -> List[str]:
     for sentence in sources:
         for limit, noun in re.findall(rf"\b{_AT_MOST}\s+(\d+)\s+([a-z]{{3,}})", digits(sentence), re.I):
             if not unit_at(noun) and noun.lower() not in ("and", "the", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december") and int(limit) != many[0]:
+                asked = in_digits(question).lower()
+                people = re.match(r"(?:people|persons|guests|visitors|members|students|players|children|participants)$", noun, re.I) and (_OF_PEOPLE.search(asked) or re.search(rf"\b{many[0]}\s+(?:[a-z]+\s+)?(?:people|persons|guests|visitors|members|students|players|children|friends|boys|girls|of\s+(?:us|them|my|our))\b|\b(?:group|team|party|class)\s+of\s+{many[0]}\b|\bwith\s+{many[0]}\b(?:\s+(?:more|others)\b|(?!\s+[a-z]))", asked))
+                thing = re.search(rf"\b{many[0]}\s+(?:of\s+)?(?:my\s+|our\s+|the\s+)?(?:own\s+)?([a-z]{{3,}}s)\b", asked)
+                if re.search(rf"\ball\s+(?:of\s+(?:the|my)\s+)?{many[0]}\b(?!\s+(?:days|hours|weeks|evenings))", asked):
+                    people = True
+                if thing and thing[1] not in ("points", "marks", "percent", "rupees", "kilos", "grams", "metres", "meters", "years", "times", "minutes", "hours", "days") and not re.search(rf"\b{re.escape(thing[1][:-1])}", " ".join(sources).lower()) and not re.match(r"(?:people|persons|guests|visitors|members|students|players|children|participants)$", noun, re.I):
+                    people = True  # "five phones", when up to 4 devices are allowed, and no source speaks of phones
+                if not people and not re.search(rf"\b{re.escape(re.sub('(?:es|s)$', '', noun.lower()))}", asked):  # "my son of 10" is no number of people, "59 points" neither
+                    continue
                 over = many[0] > int(limit)
                 return [f"{many[0]} is {'more' if over else 'less'} than {limit} {noun}, so that is {'over' if over else 'within'} the limit."]
     return []
@@ -634,7 +645,9 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     for n, unit in in_days or asked:  # "three days late", when "whoever brings a camera back late pays 130 rupees for every day"
         if unit in ("hour", "day", "week", "month") and n.isdigit() and 1 < int(n) < 100 and "late" in question.lower():
             for s in sources:
-                each = re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", digits(s), re.I)
+                fees = [(hit, part) for part in re.split(r",\s*(?:and\s+)?|;\s*|\band\b", digits(s)) if (hit := re.search(rf"(\d+)\s*rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+{unit}\b(?!\s+(?:each|for\s+each))", part, re.I))]
+                mine = [hit for hit, part in fees if {w[:5] for w in re.findall(r"[a-z]{4,}", part.lower())} & {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"late", "costs", "cost", "days", "pays", "what", unit}]
+                each = (mine or [hit for hit, _ in fees] or [None])[0] if len(mine) < 2 or len({hit[1] for hit in mine}) == 1 else None  # "a late book costs 5 rupees a day, a late chart 20"
                 if each and re.search(r"\blater?\b|\boverdue\b", s, re.I):
                     of_them = next((int(m[1]) for m in re.finditer(r"\b(\d{1,2})\s+(?:[a-z]+\s+)?([a-z]{3,}?)s\b", in_digits(question).lower()) if int(m[1]) > 1 and m[2] != unit
                                     and re.search(rf"\b(?:an?|each|every|per|and)\s+(?:late\s+|overdue\s+)?{m[2]}\b", s, re.I)), 1)  # "two books", when "a late book costs 3 rupees a day"
@@ -667,7 +680,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                 left = max(0, int(n) - int(some[1]))
                 return [f"{some[1]} {unit}s are free, so {n} {unit}s cost {left} times {some[2]} = {left * int(some[2])} rupees."]
         free = re.search(r"\b(\d+)\s+(?:[a-z]+\s+){0,4}?free\b(?!\s+(?:rooms?|places|seats))[^.]*?\b(?:further|other|additional|more|next|extra)\b[^.]*?(\d+)\s*rupees", text, re.I)  # "3 free tickets; every further ticket costs 70 rupees"
-        if free and len(many) == 1:
+        if free and len(many) == 1 and not re.search(r"\bdirty\b|\bunwashed\b|\blost\b|\bbroken\b", question, re.I):
             n, none, more = many[0], int(free[1]), int(free[2])
             return [f"{none} are free, so {n} of them cost {max(0, n - none)} times {more} = {max(0, n - none) * more} rupees."]
         for price, step, unit in re.findall(r"(\d+)\s*rupees\s+(?:for|per)\s+(?:every|each)?\s*(\d+)\s*(minutes|hours|days|weeks|kilograms|pages|kilometres)", text, re.I):

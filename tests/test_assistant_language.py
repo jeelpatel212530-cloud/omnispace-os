@@ -391,6 +391,9 @@ class TestWithAModel(ModelCase):
         uniform, late = ["The first set of the uniform costs 850 rupees and every further set 620 rupees."], ["Whoever comes back late pays 60 rupees for every 15 minutes."]
         self.assertEqual(worked_out("What do three sets of the uniform cost?", uniform), ["3 of them cost 850 + 2 times 620 = 2090 rupees."])
         self.assertEqual(worked_out("We were 30 minutes late. What do we pay?", late), ["30 minutes are 2 times 15 minutes, so 2 times 60 rupees = 120 rupees."])
+        for question in ("May my son of 10 climb alone?", "I failed with 59 points. Was that too few?", "I need about six and a half hours. Is that okay?"):
+            self.assertEqual(counted(question, ["At most 30 people may be inside.", "Up to 12 balls can be borrowed."]), [], question)
+        self.assertEqual(counted("I come with 32 friends. Is that fine?", ["At most 30 people may be inside."]), ["32 is more than 30 people, so that is over the limit."])
         self.assertEqual(counted("I have a phone, a laptop and a watch. Can all five use the wifi?", ["Each student may connect up to 4 devices."]), ["5 is more than 4 devices, so that is over the limit."])
         self.assertEqual(counted("There are six of us. Do we fit into one boat?", ["A boat costs 140 rupees an hour and carries up to 8 people."]), ["6 is less than 8 people, so that is within the limit."])
         self.assertEqual(counted("What do 3 tickets cost?", ["Tickets are sold until 28 August."]), [])
