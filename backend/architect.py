@@ -17,19 +17,20 @@ import re
 import uuid
 from collections import defaultdict
 from time import monotonic
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from datetime import timedelta
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from backend.architect_files import read_layers
 from backend.architect_layers import LINES_WITH_SIZE, STOREY, SYSTEMS
+from backend.architect_models import kind_of, look
 from backend.architect_store import PIECE, ArchitectStore, new_id, total_limit
-from backend.core import ConflictError, OmniSpaceStore, TenantIsolationError, iso_now
+from backend.core import ConflictError, OmniSpaceStore, TenantIsolationError, iso_now, utc_now
 from backend.plan_reading import floor_of_sheet
 
-MOST_PROJECTS, MOST_SHEETS, MOST_FILES = 20, 60, 60
+MOST_PROJECTS, MOST_SHEETS, MOST_FILES, MOST_POINTS = 20, 60, 60, 300
 LEVELS = (-5, 60)
 NOTE = ("This is a picture of the drawings and no survey. Heights marked as assumed are not in the drawing: nobody should drill, build or order by them. "
         "Whoever works in the building asks the architect and looks at the place.")
-_KINDS = {"glb": "model", "gltf": "model", "ifc": "model", "jpg": "picture", "jpeg": "picture", "png": "picture", "webp": "picture"}
 
 
 class Architect:
@@ -128,8 +129,10 @@ class Architect:
 
     def delete(self, tenant_id: str, project_id: str) -> Dict[str, Any]:
         project = self._project(tenant_id, project_id)
-        for file_id, size in {(one["file_id"], one["bytes_of_file"]) for one in project["sheets"]} | {(one["file_id"], one["bytes"]) for one in project["files"]}:
+        for file_id, size in {(one["file_id"], one["bytes_of_file"]) for one in project["sheets"]}:
             self.files.delete(tenant_id, file_id, size)
+        for one in project["files"]:
+            self._throw_away(tenant_id, one)
         del self.store.architect_projects[project_id]
         return {"deleted": project_id}
 
@@ -208,6 +211,125 @@ class Architect:
     def _changed(project: Dict[str, Any]) -> None:
         project["version"] += 1
         project["changed_at"] = iso_now()
+
+    # ---- models and pictures, kept as they came ----
+    @staticmethod
+    def _file(project: Dict[str, Any], file_id: str) -> Dict[str, Any]:
+        found: Optional[Dict[str, Any]] = next((f for f in project["files"] if f["file_id"] == file_id), None)
+        if found is None:
+            raise TenantIsolationError("This file is not there any more.")
+        return found
+
+    def _throw_away(self, tenant_id: str, one: Dict[str, Any]) -> None:
+        self.files.delete(tenant_id, one["file_id"], one["bytes_of_file"])
+        if one.get("view_id"):
+            self.files.delete(tenant_id, one["view_id"], one["view_bytes"])
+
+    def start_file(self, tenant_id: str, project_id: str, filename: str, size: int, sha256: str) -> Dict[str, Any]:
+        """A large file comes in pieces. This says that one is coming, before anything of it is sent, so that somebody hears at once if it cannot be shown or has no room."""
+        project = self._project(tenant_id, project_id)
+        filename = " ".join(filename.split())[:120]
+        kind = kind_of(filename)
+        long_ago = (utc_now() - timedelta(hours=6)).isoformat()
+        for old in [f for f in project["files"] if not f["ready"] and f["added_at"] < long_ago]:  # the connection broke, and nobody came back
+            self._throw_away(tenant_id, old)
+            project["files"].remove(old)
+        if any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):
+            raise ConflictError(f"{filename} is here already.")
+        if len(project["files"]) >= MOST_FILES:
+            raise ValueError(f"A building can have {MOST_FILES} models and pictures at most.")
+        if size < 20:
+            raise ValueError("This file is empty.")
+        self._check_room(tenant_id, size)
+        one = {"file_id": new_id(), "kind": kind, "name": _name(filename.rpartition(".")[0]) or kind.capitalize(), "filename": filename, "sha256": sha256, "bytes": size, "bytes_of_file": size, "added_at": iso_now(), "ready": False}
+        project["files"].append(one)
+        self._changed(project)
+        return {"file_id": one["file_id"], "piece": PIECE, "pieces": self.files.pieces_of(size)}
+
+    def file_piece(self, tenant_id: str, project_id: str, file_id: str, number: int, data: bytes) -> Dict[str, Any]:
+        one = self._file(self._project(tenant_id, project_id), file_id)
+        pieces = self.files.pieces_of(one["bytes_of_file"])
+        if one["ready"] or not 0 <= number < pieces:
+            raise ConflictError("This file is complete already.")
+        if len(data) != (PIECE if number < pieces - 1 else one["bytes_of_file"] - PIECE * (pieces - 1)):
+            raise ValueError("A piece of the file did not arrive completely. Please send it again.")
+        self.files.put(tenant_id, file_id, number, data)
+        return {"number": number}
+
+    def file_done(self, tenant_id: str, project_id: str, file_id: str) -> Dict[str, Any]:
+        """Looks whether all of it has arrived unchanged, and what it is. Whatever cannot be shown is thrown away again."""
+        project = self._project(tenant_id, project_id)
+        one = self._file(project, file_id)
+        if one["ready"]:
+            return self.show(tenant_id, project_id)
+        about, view, view_id = self._once((tenant_id, file_id), lambda: self._look(tenant_id, one))
+        if about is None:
+            self._throw_away(tenant_id, one)
+            project["files"].remove(one)
+            self._changed(project)
+            return {**self.show(tenant_id, project_id), "refused": view}
+        one.update(about, ready=True)
+        if view:  # what an IFC looks like, built once
+            self._check_room(tenant_id, len(view))
+            self.files.put_all(tenant_id, view_id, view)
+            one.update(view_id=view_id, view_bytes=len(view), bytes=one["bytes_of_file"] + len(view))
+        self._changed(project)
+        return self.show(tenant_id, project_id)
+
+    def _look(self, tenant_id: str, one: Dict[str, Any]) -> Tuple[Any, Any, str]:
+        data = b"".join(self.files.all(tenant_id, one["file_id"], one["bytes_of_file"]))
+        if len(data) != one["bytes_of_file"] or hashlib.sha256(data).hexdigest() != one["sha256"]:
+            return None, "The file did not arrive as it was sent. Please choose it again.", ""
+        try:
+            return (*look(one["filename"], data), new_id())
+        except ValueError as exc:
+            return None, str(exc), ""
+
+    def file_content(self, tenant_id: str, project_id: str, file_id: str, original: bool) -> Tuple[Iterator[bytes], int, str, str]:
+        """(its bytes, how many, what it is, its name). `original`: an IFC itself and not the shapes that were built from it."""
+        one = self._file(self._project(tenant_id, project_id), file_id)
+        if not one["ready"]:
+            raise TenantIsolationError("This file has not arrived completely.")
+        if one.get("view_id") and not original:
+            return self.files.all(tenant_id, one["view_id"], one["view_bytes"]), one["view_bytes"], "model/gltf-binary", f"{one['name']}.glb"
+        kind = one.get("type") or ("model/gltf-binary" if one["format"] == "GLB" else "application/octet-stream")
+        return self.files.all(tenant_id, file_id, one["bytes_of_file"]), one["bytes_of_file"], kind, one["filename"]
+
+    def _do_file(self, tenant_id: str, project: Dict[str, Any], one: Dict[str, Any]) -> None:
+        """Its name, whether a picture goes all around, where in the building it was taken, or that it goes."""
+        file = self._file(project, one.get("file") or "")
+        if one.get("gone"):
+            self._throw_away(tenant_id, file)
+            project["files"].remove(file)
+            project["points"] = [p for p in project["points"] if file["file_id"] not in (p["file"], p["to"])]
+            return
+        if name := _name(one.get("name") or ""):
+            file["name"] = name
+        if one.get("around") is not None and file["kind"] == "picture":
+            file["around"] = bool(one["around"])
+        if (level := one.get("level")) is not None:
+            if not LEVELS[0] <= level <= LEVELS[1] or not all(one.get(k) is not None and abs(one[k]) <= 5000 for k in ("dx", "dy")):
+                raise ValueError("This place is not in the building.")
+            file["place"] = {"level": level, "x": round(one["dx"], 2), "y": round(one["dy"], 2)}
+        if "place" in (one.get("forget") or ()):
+            file.pop("place", None)
+
+    def _do_point(self, _tenant: str, project: Dict[str, Any], one: Dict[str, Any]) -> None:
+        """A point in a picture: pressing it leads to another picture or model, or shows a few words."""
+        if point_id := one.get("point"):
+            project["points"] = [p for p in project["points"] if p["point_id"] != point_id]
+            return
+        file = self._file(project, one.get("file") or "")
+        to, text = one.get("to") or "", " ".join(str(one.get("text") or "").split())[:300]
+        if file["kind"] != "picture" or not all(one.get(k) is not None and 0 <= one[k] <= 1 for k in ("dx", "dy")):
+            raise ValueError("Press the place in the picture where the point should be.")
+        if to and (to == file["file_id"] or not self._file(project, to)["ready"]):
+            raise ValueError("A point leads to another picture or model.")
+        if not (to or text):
+            raise ValueError("Say where the point leads, or write something for it.")
+        if len(project["points"]) >= MOST_POINTS:
+            raise ValueError(f"There can be {MOST_POINTS} points at most.")
+        project["points"].append({"point_id": f"p{uuid.uuid4().hex[:8]}", "file": file["file_id"], "x": round(one["dx"], 5), "y": round(one["dy"], 5), "to": to, "text": text})
 
     # ---- what a person says ----
     def change(self, tenant_id: str, project_id: str, version: int, does: List[Dict[str, Any]]) -> Dict[str, Any]:

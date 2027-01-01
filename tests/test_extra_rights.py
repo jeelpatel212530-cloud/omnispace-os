@@ -60,7 +60,7 @@ class TestTheList(RightsCase):
                 self.assertTrue(right.basic.get(role) == "YES" or role in right.acts_as, f"{right.key} for {role}")
 
     def test_whoever_may_change_buildings_may_do_all_of_the_designing(self) -> None:
-        designing = {f"{method} {path}" for method, path in api_routes() if "/building-plans/" in path}
+        designing = {f"{method} {path}" for method, path in api_routes() if "/building-plans/" in path or "/architect/" in path}
         self.assertEqual(designing - set(extra_rights.BY_KEY["manage_rooms"].routes), set())
 
     def test_the_page_about_them_names_every_right(self) -> None:

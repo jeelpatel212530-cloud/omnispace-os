@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import base64
+import urllib.parse
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import Response, StreamingResponse
 from pydantic import Field
 
 from backend.deps import _authorize, _handle_err, _session_email, architect, require_access
@@ -24,8 +26,14 @@ class DrawingReq(Body):
     file_base64: FileText
 
 
+class FileReq(Body):
+    filename: str = Field(max_length=200)
+    bytes: int = Field(ge=0, le=4_000_000_000)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class DoReq(Body):
-    do: Literal["name", "layer", "sheet", "floor", "remove"]
+    do: Literal["name", "layer", "sheet", "floor", "remove", "file", "point"]
     sheet: str = Field(default="", max_length=20)
     layer: Optional[int] = None
     everywhere: bool = False
@@ -33,13 +41,19 @@ class DoReq(Body):
     shown: Optional[bool] = None
     height: Optional[float] = Field(default=None, allow_inf_nan=False)
     size: Optional[float] = Field(default=None, allow_inf_nan=False)
-    forget: List[Literal["height", "size", "shown"]] = Field(default_factory=list, max_length=3)
+    forget: List[Literal["height", "size", "shown", "place"]] = Field(default_factory=list, max_length=3)
     level: Optional[int] = None
     length: Optional[float] = Field(default=None, allow_inf_nan=False)
     dx: Optional[float] = Field(default=None, allow_inf_nan=False)
     dy: Optional[float] = Field(default=None, allow_inf_nan=False)
     name: Optional[str] = Field(default=None, max_length=200)
     storey: Optional[float] = Field(default=None, allow_inf_nan=False)
+    file: str = Field(default="", max_length=20)
+    gone: bool = False
+    around: Optional[bool] = None
+    point: str = Field(default="", max_length=20)
+    to: str = Field(default="", max_length=20)
+    text: str = Field(default="", max_length=400)
 
 
 class ChangeReq(Body):
@@ -118,5 +132,53 @@ def change_project(target_tenant_id: str, project_id: str, req: ChangeReq, reque
     try:
         _may(request, target_tenant_id)
         return architect.change(target_tenant_id, project_id, req.version, [d.model_dump() for d in req.does])
+    except Exception as exc:
+        _handle_err(exc)
+
+
+# ---- models and pictures ------------------------------------------------------------------------------------------------------
+async def _sent(request: Request) -> bytes:
+    return await request.body()
+
+
+@router.post(f"{BASE}/{{project_id}}/files")
+def start_file(target_tenant_id: str, project_id: str, req: FileReq, request: Request) -> Dict[str, Any]:
+    """Says that a model or a picture is coming, and hears in how many pieces."""
+    try:
+        _may(request, target_tenant_id)
+        return architect.start_file(target_tenant_id, project_id, req.filename, req.bytes, req.sha256)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put(f"{BASE}/{{project_id}}/files/{{file_id}}/pieces/{{number}}")
+def one_piece(target_tenant_id: str, project_id: str, file_id: str, number: int, request: Request, data: bytes = Depends(_sent)) -> Dict[str, Any]:
+    """The bytes themselves, and no JSON."""
+    try:
+        _may(request, target_tenant_id)
+        return architect.file_piece(target_tenant_id, project_id, file_id, number, data)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.post(f"{BASE}/{{project_id}}/files/{{file_id}}/done")
+def file_done(target_tenant_id: str, project_id: str, file_id: str, request: Request) -> Dict[str, Any]:
+    try:
+        _may(request, target_tenant_id)
+        return architect.file_done(target_tenant_id, project_id, file_id)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.get(f"{BASE}/{{project_id}}/files/{{file_id}}")
+def file_content(target_tenant_id: str, project_id: str, file_id: str, request: Request, original: bool = False) -> Response:
+    """The file, byte for byte as it came. Of an IFC the shapes that were built from it, unless the original is asked for."""
+    try:
+        _may(request, target_tenant_id)
+        data, size, kind, name = architect.file_content(target_tenant_id, project_id, file_id, original)
+        headers = {"Content-Length": str(size), "Cache-Control": "private, max-age=604800, immutable", "Content-Security-Policy": "default-src 'none'; sandbox", "X-Content-Type-Options": "nosniff"}
+        if original:
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{urllib.parse.quote(name)}"
+        return StreamingResponse(data, media_type=kind, headers=headers)
     except Exception as exc:
         _handle_err(exc)
