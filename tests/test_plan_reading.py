@@ -400,9 +400,19 @@ class TestDrawings(DrawingCase):
         there = drawings.draw(drawings.plan("A floor with 4 classrooms"))
         self.assertFalse(plan_sight._has_no_grain(drawings.scanned(there)))
         for picture, is_flat, same, looks in ((there, True, True, {""}), (there, False, True, {"", "most"}), (there, False, False, {"", "most", "soft", "finer"}), (drawings.scanned(there), False, True, {"most", "soft", "finer"})):
-            with patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
+            with patch.object(plan_sight, "by_the_net", return_value=None), patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
                 plan_sight.find(picture, is_flat)
             self.assertEqual({call.args[4] if len(call.args) > 4 else call.kwargs.get("way", "") for call in look.call_args_list}, looks)
+
+    def test_the_rules_or_the_net(self) -> None:
+        """What the net confirms is read by the rules, which see every line of a tidy drawing. Where they take furniture for rooms, the net is right."""
+        def plan(*rooms: Any) -> Any:
+            return [plan_sight.Found(np.zeros((100, 400), np.uint8), [[tuple(map(float, r))] for r in rooms], 4.0, 8.0)]
+
+        four = [(n * 50, 0, 50, 50) for n in range(4)]
+        desks = [(n * 9, 60, 8, 8) for n in range(20)]
+        for net, rules, trusted in ((four[:3], four, True), (four, four[:1], False), (four, [*four, *desks], False), (four, [], False)):
+            self.assertEqual(plan_sight._net_sees_the_same(plan(*net), plan(*rules)), trusted)
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

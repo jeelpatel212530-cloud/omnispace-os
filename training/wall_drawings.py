@@ -510,7 +510,11 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
 
     thick, rails = np.zeros(s.ink.shape, np.uint8), np.zeros(s.ink.shape, np.uint8)
     inner_only = np.zeros(s.ink.shape, np.uint8)
+    open_ends = _open_ends(luck, edges, spans, k) if luck.random() < 0.2 else []
+    holes = [h for h in holes if h.edge not in open_ends]
     for e in edges:
+        if e in open_ends:
+            continue
         h = half(e)
         a, b, c = e.start * k, e.end * k, e.at * k
         box = (a - h, c - h, b + h, c + h) if e.level else (c - h, a - h, c + h, b + h)
@@ -562,7 +566,76 @@ def drawing(seed: int, finish: bool = True) -> Tuple[np.ndarray, np.ndarray]:
         by = ink.shape[1] / other.shape[1]
         size = (ink.shape[1], max(32, round(other.shape[0] * by)))
         ink, answer = np.vstack([ink, cv2.resize(other, size, interpolation=cv2.INTER_AREA)]), np.vstack([answer, cv2.resize(its, size, interpolation=cv2.INTER_NEAREST)])
+    if finish and luck.random() < 0.35:
+        ink, answer = _on_a_sheet(np.ascontiguousarray(ink), np.ascontiguousarray(answer), luck)
     return _worse(np.ascontiguousarray(ink), np.ascontiguousarray(answer), luck) if finish else (ink, answer)
+
+
+def _open_ends(luck: random.Random, edges: List[Edge], spans: List[Tuple[slice, slice]], k: float) -> List[Edge]:
+    """Plans of schools often show a corridor without anything at its ends. It is a room all the same, as far as the walls beside it go."""
+    found = []
+    for e in edges:
+        if bool(e.one) == bool(e.two):
+            continue
+        rows, cols = spans[(e.one or e.two) - 1]
+        long, short = (rows.stop - rows.start, cols.stop - cols.start) if e.level else (cols.stop - cols.start, rows.stop - rows.start)
+        if long > 3 * short and (e.end - e.start) * k > 0.7 * (short - 5) and luck.random() < 0.85:
+            found.append(e)
+    return found
+
+
+def _on_a_sheet(ink: np.ndarray, answer: np.ndarray, luck: random.Random) -> Tuple[np.ndarray, np.ndarray]:
+    """As it comes from an office: a frame as heavy as the walls, a column or a strip with boxes for the title, a list of the rooms, a legend. Nothing of that is a building."""
+    high, wide = ink.shape
+    unit = max(high, wide) / 100
+    room = [round(luck.uniform(1, 9) * unit) for _ in range(4)]
+    beside, below = (luck.choices((0.0, luck.uniform(9, 30)), (35, 65))[0] * unit for _ in range(2))
+    if beside and below and luck.random() < 0.7:
+        beside, below = (beside, 0.0) if luck.random() < 0.6 else (0.0, below)
+    edge = round(luck.uniform(0.3, 4) * unit) + 3
+    h, w = round(high + room[0] + room[1] + below) + 2 * edge, round(wide + room[2] + room[3] + beside) + 2 * edge
+    sheet, its = np.full((h, w), 255, np.uint8), np.zeros((h, w), np.uint8)
+    top, left = edge + room[0], edge + room[2]
+    sheet[top:top + high, left:left + wide], its[top:top + high, left:left + wide] = ink, answer
+    s = Sheet(h, w, unit, luck)
+    s.ink = sheet
+    heavy, light, font = luck.choice((1, 2, 2, 3, 4, 6, 9)), luck.choice((1, 1, 2, 2, 3, 5)), luck.choice(FONTS)
+    letters = luck.uniform(0.9, 1.8) * unit
+    if luck.random() < 0.85:
+        s.box(edge, edge, w - 2 * edge, h - 2 * edge, wide=heavy)
+        if luck.random() < 0.45:
+            apart = luck.uniform(0.4, 1.4) * unit + heavy
+            s.box(edge + apart, edge + apart, w - 2 * edge - 2 * apart, h - 2 * edge - 2 * apart, wide=light)
+
+    def boxes(x: float, y: float, a: float, b: float) -> None:
+        rows, columns = luck.choice((1, 2, 3, 4, 6, 9)), luck.choice((1, 1, 1, 2, 3))
+        if a > 2 * b:
+            rows, columns = luck.choice((1, 1, 2, 3)), luck.choice((2, 3, 5, 7))
+        lines = [0.0, *sorted(luck.uniform(0.08, 0.95) for _ in range(rows - 1)), 1.0] if luck.random() < 0.5 else [n / rows for n in range(rows + 1)]
+        if luck.random() < 0.85:
+            s.box(x, y, a, b, wide=luck.choice((heavy, light)))
+        for p, q in zip(lines, lines[1:]):
+            s.line((x, y + p * b), (x + a, y + p * b), wide=light)
+            for n in range(columns):
+                s.line((x + n * a / columns, y + p * b), (x + n * a / columns, y + q * b), wide=light)
+                for m in range(luck.choice((0, 1, 1, 2, 4))):
+                    if (q - p) * b > (m + 2) * 1.5 * letters:
+                        s.words(luck.choice(_ON_SHEETS), x + (n + luck.uniform(0.3, 0.6)) * a / columns, y + p * b + (m + 1) * 1.5 * letters, letters * luck.choice((0.7, 1, 1)), font=font, bold=luck.random() < 0.3)
+
+    if beside:
+        x = edge if luck.random() < 0.25 else w - edge - beside
+        if x == edge:
+            sheet[:, :] = np.roll(sheet, round(beside), 1)
+            its[:, :] = np.roll(its, round(beside), 1)
+        part = luck.choice((1.0, 1.0, luck.uniform(0.2, 0.8)))
+        boxes(x, edge + (1 - part) * (h - 2 * edge), beside, part * (h - 2 * edge))
+    if below:
+        part = luck.choice((1.0, 1.0, luck.uniform(0.25, 0.8)))
+        boxes(w - edge - part * (w - 2 * edge), h - edge - below, part * (w - 2 * edge), below)
+    return sheet, its
+
+
+_ON_SHEETS = ("PROJECT", "NEW ACADEMIC BLOCK", "DRAWN BY", "DATE", "SCALE 1:100", "SHEET 4 OF 9", "CLIENT", "REV A", "NOTES", "LEGEND", "D1 900 x 2100", "W2 1200", "CARPET AREA", "12.4 m2", "ROOM SCHEDULE", "GROUND FLOOR PLAN", "NORTH", "ARCHITECT", "CHECKED")
 
 
 def _kind(luck: random.Random, size: float, outdoor: bool) -> str:

@@ -86,8 +86,18 @@ def read(picture: np.ndarray, seen: Sequence[Seen]) -> CampusMap:
         road[p.colour] += p.area if p.road else 0
     roads: List[Road] = []
     if road.max() > 0:  # short pieces of road have the colour of the roads
-        pieces = [p for p in pieces if p.colour != int(road.argmax())]
-        roads = _roads(which == int(road.argmax()), zoom)
+        of_roads = int(road.argmax())
+        alike = [p for p in pieces if p.colour == of_roads and not p.road]
+        mask = which == of_roads
+        if sum(p.area for p in alike) > road.max():  # some maps give houses nearly the same colour: then only what has the form of a road is one
+            mask = np.zeros_like(mask)
+            for p in pieces:
+                if p.colour == of_roads and p.road:
+                    mask[p.y:p.y + p.d, p.x:p.x + p.w] |= p.own
+            pieces = [p for p in pieces if p.colour != of_roads or not p.road]
+        else:
+            pieces = [p for p in pieces if p.colour != of_roads]
+        roads = _roads(mask, zoom)
     bare = [p for p in _pieces(_bare(paper, words), -1, 0.00012) if p.area < 0.004 * paper.size and not p.road and p.area > 0.45 * p.w * p.d]
     owner = np.zeros(paper.shape, np.int32)
     kept: List[_Piece] = []
@@ -266,8 +276,9 @@ def _pieces(mask: np.ndarray, colour: int, least: float) -> Iterator[_Piece]:
         full = np.zeros_like(own)
         cv2.drawContours(full, edges, -1, 1, -1)
         long = max(w, d)
-        # A road is long, thin everywhere, and fills little of the land that it goes round.
-        yield _Piece(colour, x, y, w, d, full > 0, own > 0, int(full.sum()), long > 0.05 * side and area < 0.35 * w * d and wide < 0.03 * side and area < 0.25 * long ** 2)
+        # A road is long, thin everywhere, and fills little of the land that it goes round. A single straight one fills its box, and no house is twelve times as long as it is wide.
+        road = long > 0.05 * side and wide < 0.03 * side and area < 0.25 * long ** 2 and (area < 0.35 * w * d or long > 12 * wide)
+        yield _Piece(colour, x, y, w, d, full > 0, own > 0, int(full.sum()), road)
 
 
 def _name(said: List[Seen]) -> str:

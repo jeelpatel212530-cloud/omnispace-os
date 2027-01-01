@@ -882,7 +882,7 @@ class SpatialAIEngine:
     # Stage 5.1: 3D Digital Twin Scene JSON (Detailed Rooms + Storages + Utilities + Washrooms + Cores)
     # ------------------------------------------------------------------
     def _ground_places(self, places: List[Dict[str, Any]], areas: List[Dict[str, Any]], houses: List[Tuple[float, float, float, float]]) -> List[Dict[str, Any]]:
-        """Playgrounds, parking, gardens ... as flat ground in rows behind everything else. The picture shows that they are there, not where."""
+        """Playgrounds, parking, gardens ... as flat ground in rows behind everything else. The picture shows that they are there, not where, unless they came from a map of the campus."""
         far = max([house[3] for house in houses] + [a["coords_3d"]["z"] + a["coords_3d"]["d"] / 2 for a in areas if a.get("coords_3d")], default=0.0)
         now = utc_now()
         found = []
@@ -894,6 +894,9 @@ class SpatialAIEngine:
                 "outdoor": True, "capacity": details["holds"], "operating_hours": words["hours"], "color": kind.color, "status": "ACTIVE",
                 "coords_3d": {"x": float(-20 + (n % 3) * 20), "y": 0.0, "z": round(far + 8 + (n // 3) * 13, 2), "w": 17.0, "d": 10.0, "h": kind.height},
             })
+            if b.get("ground"):  # from the map of the campus: this one is where it really is
+                turned = abs(b["ground"]["turn"]) > 45
+                found[-1]["coords_3d"].update(x=b["origin"]["x"], z=b["origin"]["z"], w=b["ground"]["d" if turned else "w"], d=b["ground"]["w" if turned else "d"])
         return found
 
     def get_3d_scene(self, tenant_id: str) -> Dict[str, Any]:

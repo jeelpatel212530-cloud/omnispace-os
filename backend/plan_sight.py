@@ -695,8 +695,7 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     if not is_flat:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
-    if not is_flat and (clear := by_the_net(big)):  # the rules below are for drawings made by a program, and for where the net is missing
-        return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in clear]
+    by_net = None if is_flat else by_the_net(big)
     whole = (0, 0, big.shape[1], big.shape[0])
     shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
     looks: Dict[str, List[Found]] = {}
@@ -708,7 +707,9 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
             looks[way] = _with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found
         return looks[way]
 
-    if (clear := _within_filled_walls(big, whole, look("" if is_flat else "most"))) is not None:
+    if by_net and not _net_sees_the_same(by_net, look("most")):
+        found = by_net
+    elif (clear := _within_filled_walls(big, whole, look("" if is_flat else "most"))) is not None:
         found = clear
     elif is_flat or _has_no_grain(picture) and _same(look(""), look("most")):  # two looks at a clean picture that see the same are enough
         found = look("")
@@ -749,7 +750,7 @@ def by_the_net(big: Grey) -> Optional[List[Found]]:
         openings = [(o.kind, (o.a[0] - x0) * zoom, (o.a[1] - y0) * zoom, (o.b[0] - x0) * zoom, (o.b[1] - y0) * zoom, round(o.sure, 2)) for o in seen.openings if set(o.between) & set(kept)]
         doors = sorted(max(abs(o[3] - o[1]), abs(o[4] - o[2])) for o in openings if o[0] == wall_model.DOOR and o[5] > 0.6)
         stairs = [((x - x0) * zoom, (y - y0) * zoom, w * zoom, d * zoom) for x, y, w, d in seen.stairs if here[min(int(y + d / 2), here.shape[0] - 1), min(int(x + w / 2), here.shape[1] - 1)]]
-        fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None
+        fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else own if max(own.shape) < SIDE else None  # letters of a small picture are not enlarged twice
         found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs, [seen.things[k] for k in kept]))
     return found or None
 
@@ -814,6 +815,22 @@ def _has_no_grain(picture: Grey) -> bool:
     count = np.bincount(picture[::2, ::2].astype(np.uint8).ravel(), minlength=256)
     most = int(count.argmax())
     return bool(count[max(0, most - 2):most + 3].sum() > 0.6 * count.sum())
+
+
+def _in_the_picture(plans: List[Found]) -> List[List[Box]]:
+    """All rooms of all plans, in the pixels of the whole picture."""
+    return [[((x / p.place[2]) + p.place[0], (y / p.place[2]) + p.place[1], w / p.place[2], h / p.place[2]) for x, y, w, h in room] for p in plans for room in p.rooms]
+
+
+def _net_sees_the_same(by_net: List[Found], by_rules: List[Found]) -> bool:
+    """
+    Whether the drawing is so tidy that the rules can be trusted: then they see every line, also where the net is not sure. On 36 drawings the net saw again 70 to 100 % of the
+    rooms of the rules where the rules were right (99 % of these rooms were), and mostly less than 45 % on real old plans, where the rules take furniture for rooms.
+    """
+    one, two = _in_the_picture(by_net), _in_the_picture(by_rules)
+    if not one or not two:
+        return False
+    return sum(any(_alike(a, b) > 0.6 for a in one) for b in two) >= 0.68 * len(two) and sum(any(_alike(a, b) > 0.6 for b in two) for a in one) >= 0.5 * len(one)
 
 
 def _same(one: List[Found], two: List[Found]) -> bool:

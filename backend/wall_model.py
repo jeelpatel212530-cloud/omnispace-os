@@ -72,6 +72,7 @@ def _net() -> Optional[Any]:
     how = onnxruntime.SessionOptions()
     how.intra_op_num_threads = CORES
     how.log_severity_level = 3
+    how.add_session_config_entry("session.intra_op.allow_spinning", "0")  # waiting threads leave the processor to others
     return onnxruntime.InferenceSession(str(FILE), how, providers=["CPUExecutionProvider"])
 
 

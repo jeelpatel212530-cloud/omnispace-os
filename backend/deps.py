@@ -73,6 +73,7 @@ from backend.engines import (
     TelemetryAndGhostRoomEngine,
 )
 from backend.building_plans import BuildingPlans
+from backend.campus_maps import CampusMaps
 from backend.exam_seats import ExamSeats
 from backend.foresight import Foresight
 from backend.supervisor import Supervisor, recognised
@@ -362,6 +363,7 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 foresight = Foresight(store, persistence)
 building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
+campus_maps = CampusMaps(store, spatial_ai_engine)
 own_files = OwnFiles(store, persistence)
 interiors = Interiors(store, own_files, Ways(store), ai_models)
 branches.inside_goes_along = interiors.go_along

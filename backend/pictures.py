@@ -67,6 +67,23 @@ def opened(data: bytes, most_pages: int = 1) -> List[Grey]:
     return pages
 
 
+def in_colour(data: bytes) -> np.ndarray:
+    """The first page in blue, green and red, upright and on white paper, after the same checks as in opened()."""
+    grey = opened(data)[0]
+    page = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if page is None or page.dtype != np.uint8 or page.ndim == 2 or page.shape[2] < 3:
+        return np.repeat(grey[:, :, None], 3, axis=2)
+    there = page[:, :, 3:4].astype(np.float32) / 255 if page.shape[2] == 4 else 1.0
+    page = (255 + (page[:, :, :3] - 255.0) * there).round().astype(np.uint8)
+    kind = kind_of(data)
+    turned = 1 if kind == "tiff" else _turned(data, kind)
+    return np.dstack([_upright(page[:, :, n], turned) for n in range(3)])
+
+
+def grey_of(colours: np.ndarray) -> Grey:
+    return np.asarray(cv2.cvtColor(colours, cv2.COLOR_BGR2GRAY))
+
+
 def _size(data: bytes, kind: str) -> Tuple[int, int]:
     """Width and height as the head of the file says, before anything is unpacked: a small file can claim to be enormous."""
     if kind == "png":

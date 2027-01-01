@@ -45,6 +45,11 @@ _CUTS = {**dict.fromkeys((b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM", 
 
 def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
     """The sheets of a file: {"name", "picture" (JPEG as base64), "size", "rooms", "texts", "metre", "metre_from", "door"}."""
+    return [dict(sheet) for sheet in read_apart(checked_kind(name, data), data, "backend.plan_files", SECONDS, MEMORY, CORES)]
+
+
+def checked_kind(name: str, data: bytes) -> str:
+    """What kind of file it is, by what is in it. Raises for what cannot be read."""
     if len(data) > MOST_BYTES:
         raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
     ending = name.lower().rpartition(".")[2]
@@ -53,7 +58,7 @@ def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
     kind = next((k for start, k in _CUTS.items() if data.startswith(start)), None) or KINDS.get(ending, "")
     if not kind or (kind == "picture" and not any(data.startswith(start) for start in _CUTS)):
         raise ValueError(f"This is not a plan that can be read. Send {ACCEPTED}.")
-    return [dict(sheet) for sheet in read_apart(kind, data, "backend.plan_files", SECONDS, MEMORY, CORES)]
+    return kind
 
 
 # ----------------------------------------------------------------------
@@ -479,12 +484,22 @@ def _path(d: str) -> List[List[Tuple[float, float]]]:
     return out
 
 
+def _map(data: bytes) -> List[Dict[str, Any]]:
+    """The map of a campus (backend/campus_map.py), in the pixels of the picture."""
+    from backend import campus_map, pictures, word_reading
+
+    colours = pictures.in_colour(data)
+    found = campus_map.read(colours, word_reading.words(pictures.grey_of(colours)))
+    return [{"size": [colours.shape[1], colours.shape[0]], "is_map": campus_map.is_a_map(found.places), "metre": found.metre, "metre_from": found.metre_from,
+             "places": [p._asdict() for p in found.places], "roads": [r._asdict() for r in found.roads]}]
+
+
 def main() -> None:
     kind, seconds, memory = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     limit_this_program(seconds, memory)
     answer: Dict[str, Any]
     try:
-        answer = {"pages": {"picture": _picture, "pdf": _pdf, "dxf": _dxf, "svg": _svg}[kind](sys.stdin.buffer.read())}
+        answer = {"pages": {"picture": _picture, "pdf": _pdf, "dxf": _dxf, "svg": _svg, "map": _map}[kind](sys.stdin.buffer.read())}
     except MemoryError:
         answer = {"problem": "There is too much in this file. Save only the floor plan, please."}
     except ValueError as exc:
