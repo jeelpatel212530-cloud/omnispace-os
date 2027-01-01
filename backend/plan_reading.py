@@ -25,6 +25,9 @@ UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: m
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
 SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
+A_DOOR = 3  # the number of a door in backend/wall_model.py
+SURE_DOOR = 0.6  # of the doors that were seen less surely, many are none
+AT_THE_WALL = 0.7  # metres between a door that was seen and the wall it belongs to
 ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
 
@@ -460,6 +463,9 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
             continue
         words, seen = names.get(n, ("", ""))
         said = understood(words)
+        steps = sum(_part_of((float(x), float(y), float(w), float(d)), b) * w * d for x, y, w, d in sheet.get("stairs") or () for b in sheet["rooms"][n])
+        if not seen and steps > 0.5 * sum(b[2] * b[3] for b in sheet["rooms"][n]):
+            seen = "stairs"
         kind = said.kind or seen or _guessed_kind(boxes, rooms)
         more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here; the rest of its corners is lost
         for k, (x, y, w, d) in enumerate([max(boxes, key=lambda b: b[2] * b[3])] if kind not in WALKS else boxes):
@@ -473,7 +479,33 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
                 part["unsure"] = [*part.get("unsure", []), "shape"]
             parts.append(part)
     # What lies inside of another room, a cupboard for example, would only overlap.
-    return [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)], corner
+    parts = [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)]
+    _doors_of_the_drawing(sheet, parts, corner, metre)
+    return parts, corner
+
+
+def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:
+    """Each door that was seen goes to the room beside it, or to one of two: the one that is no corridor, and of two rooms the smaller."""
+    for kind, x0, y0, x1, y1, sure in sheet.get("openings") or ():
+        if kind != A_DOOR or sure < SURE_DOOR:
+            continue
+        x0, x1 = sorted(((x0 - corner[0]) / metre, (x1 - corner[0]) / metre))
+        y0, y1 = sorted(((y0 - corner[1]) / metre, (y1 - corner[1]) / metre))
+        level = x1 - x0 > y1 - y0
+        start, end, at = (x0, x1, (y0 + y1) / 2) if level else (y0, y1, (x0 + x1) / 2)
+        along, size, across, deep = ("x", "w", "y", "d") if level else ("y", "d", "x", "w")
+        beside = []
+        for before in (True, False):  # above or left of the door, and below or right of it
+            near = [(abs(p[across] + (p[deep] if before else 0) - at), n) for n, p in enumerate(parts) if p[along] - 0.2 < (start + end) / 2 < p[along] + p[size] + 0.2]
+            if near and min(near)[0] < AT_THE_WALL:
+                beside.append((parts[min(near)[1]], ("S" if before else "N") if level else ("E" if before else "W")))
+        if not beside:
+            continue
+        part, side = min(beside, key=lambda one: (one[0]["kind"] in WALKS, one[0]["w"] * one[0]["d"]))
+        wide = geometry._r(min(max(end - start, 0.6), part[size]))
+        first = geometry._r(max(0.0, min(start - part[along], part[size] - wide)))
+        if not any(d["side"] == side and d["at"] < first + wide and first < d["at"] + d["w"] for d in part["doors"]):
+            part["doors"].append({"side": side, "at": first, "w": wide, "drawn": True, **({"out": True} if len(beside) < 2 else {})})
 
 
 def describe(part: Dict[str, Any], said: Said, seen: str, codes: set[str], written: Iterable[str] = ()) -> None:
@@ -518,14 +550,18 @@ def finished(parts: List[Dict[str, Any]], floors: int) -> Layout:
     for n, p in enumerate(parts, 1):
         p["id"] = f"p{n}"
     same_shafts(parts)
+    for p in parts:  # a door that could not be held by two rooms after they were straightened
+        p["doors"] = [d for d in p["doors"] if geometry._on_wall(p, d)]
     layout: Layout = {"floors": floors, "storey": geometry.STOREY, "capacity": 0, "site": None, "lift_wanted": False, "as_built": True, "parts": parts}
     _entrance(layout)
     return geometry.with_doors(layout)
 
 
 def _entrance(layout: Layout) -> None:
-    """A corridor of the lowest floor that reaches the outside at its end is where people come in."""
+    """A corridor of the lowest floor that reaches the outside at its end is where people come in, unless the drawing shows the door."""
     here = [p for p in layout["parts"] if p["floor"] == 1]
+    if any(door.get("out") for p in here for door in p["doors"]):
+        return
     for way in sorted((p for p in here if p["kind"] in WALKS), key=lambda p: -max(p["w"], p["d"])):
         for side, size in (("W", "d"), ("E", "d"), ("S", "w"), ("N", "w")):
             if way[size] < geometry.ENTRANCE_W or (way["w"] > way["d"]) != (side in "WE") and max(way["w"], way["d"]) > 2 * min(way["w"], way["d"]):

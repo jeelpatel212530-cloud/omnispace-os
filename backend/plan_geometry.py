@@ -250,12 +250,37 @@ def _leads(part: Part, door: Dict[str, Any], others: Iterable[Part]) -> Optional
     return None
 
 
+def door_is_drawn(part: Part) -> bool:
+    return any(door.get("drawn") for door in part["doors"])
+
+
+def neighbours(layout: Layout) -> List[Tuple[str, str, str]]:
+    """Which parts of a floor are beside each other: (id, id, "door" or "wall"). "door" when one can walk from one to the other, also where a corridor simply goes on."""
+    found = []
+    for n, a in enumerate(layout["parts"]):
+        for b in layout["parts"][n + 1:]:
+            if a["floor"] != b["floor"]:
+                continue
+            edge = _shared(a, b)
+            if not edge and not overlap(a, b):
+                continue
+            goes_on = a["kind"] in WALKS and b["kind"] in WALKS and (not edge or edge[2] - edge[1] >= DOOR_W)
+            door = any(_leads(one, d, [other]) for one, other in ((a, b), (b, a)) for d in one["doors"])
+            if door or goes_on or edge and edge[2] - edge[1] >= 0.5:
+                found.append((a["id"], b["id"], "door" if door or goes_on else "wall"))
+    return found
+
+
 def _on_wall(part: Part, door: Dict[str, Any]) -> bool:
     return door["at"] >= -TOUCH and door["at"] + door["w"] <= part["w" if door["side"] in "NS" else "d"] + TOUCH
 
 
 def with_doors(layout: Layout) -> Layout:
-    """Give every room a door to a corridor where it has none that still leads there. Doors that work stay where they are."""
+    """
+    Give every room a door to a corridor where it has none that still leads there. Doors that work stay where they are, and doors that stand in the drawing of a
+    building (`drawn`) also when they lead to another room. Where the doors of a drawing were read, none is invented: problems() says which room shows none.
+    """
+    read = any(door.get("drawn") for p in layout["parts"] for door in p["doors"])
     for f in range(1, layout["floors"] + 1):
         here = [p for p in layout["parts"] if p["floor"] == f]
         walks = [p for p in here if p["kind"] in WALKS]
@@ -266,8 +291,8 @@ def with_doors(layout: Layout) -> Layout:
         for part in here:
             if part["kind"] in WALKS:
                 continue
-            part["doors"] = [door for door in part["doors"] if _on_wall(part, door) and _leads(part, door, walks)]
-            if part["doors"]:
+            part["doors"] = [door for door in part["doors"] if _on_wall(part, door) and (_leads(part, door, here) or door.get("out") if door.get("drawn") else _leads(part, door, walks))]
+            if part["doors"] or read:
                 continue
             edges = [(e[2] - e[1], e) for e in (_shared(part, way) for way in walks) if e]
             if not edges or max(edges)[0] < DOOR_W:
@@ -301,6 +326,8 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
     """
     found: List[Dict[str, Any]] = []
     as_built = bool(layout.get("as_built"))
+    read = any(door.get("drawn") for p in layout["parts"] for door in p["doors"])  # the doors of a drawing
+    linked = {i for a, b, how in neighbours(layout) if how == "door" for i in (a, b)} | {p["id"] for p in layout["parts"] for door in p["doors"] if door.get("out")} if read else set()
 
     def say(text: str, *parts: Part, wrong: bool = True, always: bool = False) -> None:
         wrong = wrong and (always or not as_built)
@@ -342,7 +369,9 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
                 if min(p["w"], p["d"]) < 1.5:
                     say(f"The {TITLES[p['kind']].lower()} on floor {f} is only {_n(min(p['w'], p['d']))} m wide.", p, wrong=False)
                 continue
-            if not any(_leads(p, door, walks) for door in p["doors"]):
+            if read and p["id"] not in linked:
+                say(f"The drawing shows no door to {_name(p)}, or it could not be seen.", p)
+            elif not read and not any(_leads(p, door, walks) for door in p["doors"]):
                 say(f"{_name(p)} has no door to a corridor.", p)
             if p["kind"] not in KINDS:
                 continue
@@ -364,7 +393,7 @@ def problems(layout: Layout) -> List[Dict[str, Any]]:
                     far.append(p)
         if far:
             say(f"More than {FAR:.0f} m to the next stairs from {', '.join(map(_name, far[:6]))}{f' and {len(far) - 6} more' if len(far) > 6 else ''}.", *far, wrong=False)
-    ways_in = [(p, door) for p in layout["parts"] if p["kind"] in WALKS and p["floor"] == 1 for door in p["doors"] if door.get("out")]
+    ways_in = [(p, door) for p in layout["parts"] if (p["kind"] in WALKS or door_is_drawn(p)) and p["floor"] == 1 for door in p["doors"] if door.get("out")]
     if not ways_in:
         say("The building has no entrance.")
     for p, door in ways_in:

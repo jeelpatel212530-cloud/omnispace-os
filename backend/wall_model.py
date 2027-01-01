@@ -25,6 +25,7 @@ OUTSIDE, ROOM, WALL, DOOR, WINDOW, STAIRS = range(6)
 FILE = Path(os.environ.get("OMNISPACE_WALL_MODEL", "") or Path(__file__).parent / "models" / "walls.onnx")
 SIDE = 1024  # pixels of the longer side that the net looks at
 STEP = 32  # its sizes are multiples of this
+TURNS = tuple(int(t) for t in os.environ.get("OMNISPACE_TURNS", "0"))
 LEAST_ROOM = 0.0012  # of the whole picture
 
 
@@ -76,9 +77,12 @@ def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     by = side / max(picture.shape)
     high, wide = (max(2 * STEP, round(v * by / STEP) * STEP) for v in picture.shape)
     small = cv2.resize(picture, (wide, high), interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR)
-    said = net.run(None, {"ink": small[None, None].astype(np.float32) / 255})[0][0]
-    said = np.exp(said - said.max(0))
-    return np.asarray(said / said.sum(0))
+    total = np.zeros((6, high, wide), np.float32)
+    for turn in TURNS:  # the same plan from several sides: what it sees each time is so, and the rest was chance
+        said = net.run(None, {"ink": np.ascontiguousarray(np.rot90(small, turn))[None, None].astype(np.float32) / 255})[0][0]
+        said = np.exp(said - said.max(0))
+        total += np.rot90(said / said.sum(0), -turn, (1, 2))
+    return total / len(TURNS)
 
 
 def look(picture: Grey, side: int = SIDE) -> Optional[Seen]:
@@ -100,8 +104,7 @@ def understood(share: np.ndarray, shape: Tuple[int, int]) -> Seen:
     core = number[pieces]
     what = share.argmax(0)
     wall = _thickness(what == WALL)
-    rooms = _to_the_middle(core, 0.75 * wall + 3)
-    rooms[(core < 0) & (what == OUTSIDE)] = -1
+    rooms = _to_the_middle(core, what == OUTSIDE, 0.75 * wall + 3)
     openings = [o for kind in (DOOR, WINDOW) for o in _openings(what == kind, kind, core, share, wall)]
     sure = [float(inside[core == n].mean()) for n in range(len(kept))]
     steps = (share[STAIRS] > 0.5).astype(np.uint8)
@@ -141,7 +144,7 @@ def _thickness(walls: Mask) -> float:
     return float(max(1.0, 2 * np.median(middle) - 1))
 
 
-def _to_the_middle(core: np.ndarray, reach: float) -> np.ndarray:
+def _to_the_middle(core: np.ndarray, outside: Mask, reach: float) -> np.ndarray:
     """Each room grows into the walls around it until it meets the next one: areas are measured to the middle of the walls, as rooms are kept in the app."""
     if (core < 0).all():
         return core.copy()
@@ -150,6 +153,8 @@ def _to_the_middle(core: np.ndarray, reach: float) -> np.ndarray:
     of[which[core >= 0]] = core[core >= 0]
     grown = of[which]
     grown[far > reach] = -1
+    if outside.any():
+        grown[(core < 0) & (far > cv2.distanceTransform((~outside).astype(np.uint8), cv2.DIST_L2, 5))] = -1  # nearer to the outside than to the room
     return np.asarray(grown)
 
 

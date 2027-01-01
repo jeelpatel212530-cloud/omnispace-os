@@ -82,6 +82,8 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
             "name": name, "picture": base64.b64encode(jpeg(plan.picture if plan.fine is None else plan.fine, 72 if plan.fine is None else 64)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
             "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
+        if plan.openings is not None:  # somebody looked for doors, windows and stairs
+            sheets[-1].update(openings=[[kind, *(round(v, 1) for v in ends), sure] for kind, *ends, sure in plan.openings], stairs=[[round(v, 1) for v in box] for box in plan.stairs or []])
         if not flat and len(plan.rooms) > 1 and time.monotonic() - began < TIME_FOR_WORDS:  # a picture has no words of its own: they are read
             rooms, said, large = read_and_used(plan.picture, plan.fine, plan.rooms, plan.wall, plan.words)
             sheets[-1].update(rooms=rooms, read={str(n): [words, round(sure, 2)] for n, (words, sure) in said.items()}, metre=round(large, 3), metre_from="measures" if large else "")
