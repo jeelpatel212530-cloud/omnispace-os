@@ -64,7 +64,7 @@ def days_and_a_fee(question: str, passages: Sequence[str]) -> List[str]:
 
 def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     """ "How much cheaper is a ride with the card than a single one?", when a ride costs 15 rupees and a card for 30 rides 360."""
-    asked = re.search(r"\b(?:an?|one|each|every|per)\s+(?:single\s+)?([a-z]{3,}?)s?\b(?=[^?]*\b(?:card|pass|pack\w*|booklet|ticket\s+for)\b)", question, re.I)
+    asked = re.search(r"\b(?:an?|one|each|every|per)\s+(?:single\s+)?([a-z]{3,}?)s?\b(?=[^?]*\b(?:card|pass|pack\w*|booklet|flask|thermos|jug|ticket\s+for)\b)", question, re.I)
     less = bool(re.search(r"\b(?:cheaper|less|save|saves|saved)\b", question, re.I))
     whole = re.search(r"\b(?:save|cheaper|less)\b[^?]*\b(?:card|pass|pack|booklet)\b[^?]*?\b(\d{1,3})\s+([a-z]{3,}?)s\b", in_digits(question), re.I)  # "How much do I save with the card for ten meals?"
     if not whole and (not asked or re.search(r"\b\d+\s+[a-z]{3,}s\b", in_digits(question)) or not less and not re.search(r"\b(?:costs?|pay|price|how\s+much)\b", question, re.I)):
@@ -73,7 +73,7 @@ def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     thing = re.escape(called[:-2] if called.endswith("ie") else called.removesuffix("y")) + ("(?:y|ie)" if called.endswith(("y", "ie")) else "")
     for text in passages:
         plain = digits(in_digits(text))
-        single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+|full\s+|whole\s+|normal\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I)
+        single = re.search(rf"\b(?:an?|one|single|each|1|the(?:\s+[a-z]+'s)?)\s+(?:single\s+|full\s+|whole\s+|normal\s+)?{thing}\s+(?:costs?|is)\s+(\d+)\s*rupees", plain, re.I) or re.search(rf"(?<!\d)(\d+)\s*rupees\s+(?:an?|per|each|1)\s+{thing}\b", plain, re.I)
         many = re.search(rf"\b(?:for|with|of)\s+(\d{{1,3}})\s+(?:full\s+|whole\s+|single\s+|normal\s+)?{thing}(?:e?s)?\b(?:[^.;]{{0,20}}?\b(?:costs?|is|for))?\s+(\d+)\s*rupees", plain, re.I)
         if single and many and int(many[1]) > 1 and int(many[2]) < int(many[1]) * int(single[1]):
             each, apart = round(int(many[2]) / int(many[1]), 2), int(many[1]) * int(single[1])

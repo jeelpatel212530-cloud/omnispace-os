@@ -61,7 +61,7 @@ def _packs(question: str, sources: Sequence[str]) -> List[str]:
 
 def _with_what_is_off(question: str, said: List[str], sources: Sequence[str]) -> List[str]:
     """ "First-years have 5 percent off", for somebody who says so."""
-    who = r"first[\s-]years?(?:\s+students?)?" if re.search(r"\bfirst[\s-]year", question, re.I) else r"students?(?:\s+of\s+the\s+college)?" if re.search(r"\b(?:i'?m|i\s+am|as)\s+a\s+student\b|\bi\s+study\b", question, re.I) else ""
+    who = r"first[\s-]years?(?:\s+students?)?" if re.search(r"\bfirst[\s-]year", question, re.I) else r"students?(?:\s+of\s+the\s+college)?" if re.search(r"\b(?:i'?m|i\s+am|as|does|do|for)\s+an?\s+student\b|\bi\s+study\b", question, re.I) else ""
     total = re.search(r"(\d+(?:\.\d+)?) rupees\.$", said[0]) if said else None
     for s in sources if who and total else []:
         off = re.search(rf"\b{who}\s+(?:have|get|pay|receive)\s+(?:(\d{{1,2}})\s*percent|an?\s+(half|third|quarter|fifth|tenth))\s+(?:off|less)\b", digits(s), re.I)
@@ -74,12 +74,17 @@ def _with_what_is_off(question: str, said: List[str], sources: Sequence[str]) ->
 
 def _a_fee_with_something_off(question: str, sources: Sequence[str]) -> List[str]:
     """ "I study at the college. What does an evening class cost me?", when the fee is 3,150 rupees and students get a third off."""
-    if not re.search(r"\b(?:me|i|we)\b", question, re.I) or re.search(r"\d", in_digits(re.sub(r"\b(?:an?|one|first)\b", " ", question, flags=re.I))):
+    if not re.search(r"\b(?:me|i|we|students?|members?)\b", question, re.I) or re.search(r"\d", in_digits(re.sub(r"\b(?:an?|one|first)\b", " ", question, flags=re.I))):
         return []
     for k, s in enumerate(sources):
         if not re.search(r"\b(?:off|less)\b", s, re.I) or "rupees" in s:
             continue
         before = [digits(one) for one in sources[max(0, k - 2):k] if "rupees" in one]
+        if before and re.search(r"\bstudents\b", s, re.I) and re.search(r"\bstudent\b", question, re.I):  # "a printed map costs 110 rupees, on waterproof paper 190 rupees": the one that is asked for
+            named = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"what", "does", "stude", "cost", "costs"}
+            clauses = [c for c in re.split(r",\s+|;\s*", before[-1]) if "rupees" in c]
+            best = max(clauses, key=lambda c: len(named & {w[:5] for w in re.findall(r"[a-z]{4,}", c.lower())}))
+            before = [*before[:-1], best] if named & {w[:5] for w in re.findall(r"[a-z]{4,}", best.lower())} else before
         prices = set(re.findall(r"\b(\d+)\s*rupees\b", before[-1])) if before else set()
         own = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} & {w[:5] for w in re.findall(r"[a-z]{4,}", before[-1].lower())} if before else set()
         if len(prices) == 1 and (own or re.search(r"\bfee\b", before[-1], re.I)):

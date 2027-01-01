@@ -199,8 +199,10 @@ def one_more(question: str, sources: Sequence[str]) -> List[str]:
 def counted(question: str, sources: Sequence[str]) -> List[str]:
     """ "All five of my devices", when "up to 4 devices" are allowed: a count without a unit against the first limit for things or people."""
     question = re.sub(r"\b\d{1,2}(?:\s*(?:am|pm|a\.m\.|p\.m\.)(?!\w)|(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b)", " ", question, flags=re.I)  # a time or a date is no count
-    many = [int(n) for n, unit in quantities(in_digits(question)) if not unit and n.isdigit() and 1 < int(n) < 10_000]
+    many = [int(n) for n, unit in quantities(re.sub(r"\ball\s+\d{1,2}\s+(?!of\b)[a-z]{3,}s\b", " ", in_digits(question), flags=re.I)) if not unit and n.isdigit() and 1 < int(n) < 10_000]  # not "all three prizes"
     if len(many) != 1:
+        return []
+    if re.search(r"\bhow\s+many\s+[a-z]{4,}s\b(?:\s+\w+){0,2}\s+(?:need|book|have\s+to|must|order|rent)\b", question, re.I):  # not whether they all fit into one
         return []
     if _PETS.search(question):  # "two cats", when there may be "one pet in a room"
         for sentence in sources:
@@ -656,6 +658,9 @@ def places_left(question: str, sources: Sequence[str]) -> List[str]:
     return [f"{min(there)} places minus {taken[1]} are {left} places that are left."] if left >= 0 else [f"{taken[1]} is more than the {min(there)} places, so none is left."]
 
 
+_AN_AGE = re.compile(r"\b(?:(?:i\s+am|i'm|(?:my|our)\s+\w+(?:'s|\s+is)|s?he(?:'s|\s+is))\s+(?:only\s+|just\s+|already\s+)?\d{1,2}(?:\s+years?(?:\s+old)?)?(?=\s*[.,!?;]|\s+and\b)|\d{1,2}[\s-]+years?[\s-]+old\b)", re.I)
+
+
 def worked_out(question: str, sources: Sequence[str]) -> List[str]:
     """
     Two ways in which prices are written and that a small model gets wrong: "The first set costs 850 rupees and every further set 620 rupees" for three
@@ -671,6 +676,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
         return []
     if re.search(r"\b\d+\s+of\s+(?:them|these|those|which)\b|\ball\s+(?:the\s+)?\d+\b(?!\s+(?:days|weeks|months|nights|of\s+us)\b)", in_digits(question), re.I):  # "60 pages, ten of them in colour", "all twelve scholarships for ten months": more than one step
         return []
+    whole, question = question, _AN_AGE.sub(" ", question)  # "my daughter is 7" is no number of things
     question = re.sub(rf"{_A_DATE}|\b\d+D\b", " ", re.sub(r"\bboth\b", "2", question, flags=re.I), flags=re.I)  # the 5 October is no number of things, and 3D no three
     asked = quantities(in_digits(question))
     # "It costs 2,400 rupees; members of the alumni club pay a quarter less"
@@ -716,7 +722,7 @@ def worked_out(question: str, sources: Sequence[str]) -> List[str]:
                     said = [f"{nth - 1} nights at {price} rupees are {(nth - 1) * price} rupees, {n - nth + 1} nights with {less[2]} percent off at {cheap:g} rupees are {(n - nth + 1) * cheap:g} rupees, together {(nth - 1) * price + (n - nth + 1) * cheap:g} rupees."]
                     break
             return _with_breakfast(question, n, said[0], " ".join([text, *(digits(s) for s in sources if digits(s) != text and re.search(r"\bbreakfast\b|\bdinner\b|\blunch\b", s, re.I))]))
-    if mixed := _children_free(question, sources) or _students_and_others(question, sources) or _the_same_for_each(question, sources) or _each_time(question, sources) or _less_for_it(question, sources) or _half_of_it(question, sources) or _basket(question, sources):
+    if mixed := _children_free(whole, sources) or _students_and_others(question, sources) or _the_same_for_each(question, sources) or _each_time(question, sources) or _less_for_it(question, sources) or _half_of_it(question, sources) or _basket(question, sources):
         return mixed
     in_days = []  # "a week late", when it costs something for each day
     if "late" in question.lower() and (weeks := re.search(r"\b(\d{1,2})\s+weeks?\s+(?:too\s+)?late\b", _ONE_OF.sub(r"\1 1 \2", re.sub(r"\b(?:a|one)\s+week\b", "1 week", in_digits(question), flags=re.I)), re.I)) and not any(re.search(r"rupees\s+(?:an?|per|each|for\s+(?:an?|each|every))\s+week\b", digits(s), re.I) for s in sources):
@@ -1141,6 +1147,8 @@ def _students_and_others(question: str, sources: Sequence[str]) -> List[str]:
 
 def _of_each(question: str, sources: Sequence[str]) -> List[str]:
     """ "What would two sandwiches and one juice cost?", when a juice costs 35 rupees and a sandwich 55 rupees."""
+    if re.search(r"\b(?:place|seat|bed|spot|half)\s+(?:in|of)\s+(?:an?|one)\b", question, re.I):  # one thing and not two
+        return []
     items = {}
     for n, noun in re.findall(r"\b(\d{1,2}|an?|one)\s+([a-z]{3,})\b", question.lower()):
         if not unit_at(noun) and not unit_at(noun.rstrip("s")) and not re.match(r"(?:nights?$|[a-z]{3,}ed$|student|person|people|guest|visitor|member|friend|adult|child|teacher|professor|cours|somebody|someone)", noun):  # who pays, and the courses of a menu

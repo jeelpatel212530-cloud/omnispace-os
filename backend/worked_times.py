@@ -250,6 +250,25 @@ def after_it_has_run(question: str, sources: Sequence[str]) -> List[str]:
     return []
 
 
+def over_at(question: str, sources: Sequence[str]) -> List[str]:
+    """ "The guided tour begins at 11:00. When is it over?", when a tour takes 50 minutes."""
+    begins = re.findall(rf"\b(?:begins?|starts?|from|at)\s+(?:at\s+)?{_A_TIME}", question, re.I)
+    if len(begins) != 1 or len(re.findall(_A_TIME, question)) != 1 or not _WHEN.search(question) or not re.search(r"\b(?:over|ends?|finish\w*|done)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "begin", "start", "over", "what", "time", "finis", "does", "from"}
+    found = set()
+    for s in map(in_digits, sources):
+        for part in re.split(r";\s*|,\s+(?:and\s+)?(?=[a-z]+\s+(?:takes?|lasts?)\b)", s):
+            long = re.search(r"\b(?:takes?|lasts?)\s+(?:about\s+)?(\d{1,3})\s+(minutes?|hours?)(?!\s+(?:and|by|to|on\s+foot))\b", part, re.I)
+            if long and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", part.lower())}:
+                found.add((_long(long[1], long[2]), f"{long[1]} {long[2].lower()}"))
+    if len(found) != 1:
+        return []
+    minutes, said = found.pop()
+    start = 60 * int(begins[0][0]) + int(begins[0][1])
+    return [f"{_clock(start)} and {said} are {_clock(start + minutes)}."]
+
+
 def until_tomorrow(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """ "My run is tomorrow at 9. Can I still cancel it this afternoon?", when that is free until 24 hours before."""
     at, clock = _minute(re.sub(r"\bat\s+(\d{1,2})(?=\s*(?:[.,?!]|$))", r"at \1:00", question)), re.search(r"\b(\d{1,2}):(\d\d)\b", now)
@@ -313,4 +332,4 @@ def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
 
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return until_tomorrow(question, now, sources) or after_it_has_run(question, sources) or with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)
+    return until_tomorrow(question, now, sources) or after_it_has_run(question, sources) or over_at(question, sources) or with_more_time(question, sources) or the_next_turn(question, sources) or arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

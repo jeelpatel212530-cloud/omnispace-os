@@ -131,6 +131,11 @@ class TestWorkedTimes(unittest.TestCase):
         self.assertEqual(how_long("How many hours are we away on the excursion?", ["The bus leaves the college at 6:45 and comes back at about 17:30."]), ["From 06:45 to 17:30 is 10 hours and 45 minutes, 645 minutes."])
         self.assertEqual(how_long("How many hours are we away?", ["We leave on 9 April at 5:40 and come back on 11 April at about 21:00."]), [])
 
+    def test_over_at(self) -> None:
+        tour = ["A guided tour for up to 15 people costs 600 rupees and takes 50 minutes.", "On Saturdays it closes at 13:00."]
+        self.assertEqual(worked_times("The guided tour begins at 11:20. When is it over?", "Friday 1 January 2027, 14:00", tour), ["11:20 and 50 minutes are 12:10."])
+        self.assertEqual(worked_times("The concert begins at 11:20. When is it over?", "Friday 1 January 2027, 14:00", tour), [])
+
 
 if __name__ == "__main__":
     unittest.main()

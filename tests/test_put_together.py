@@ -175,6 +175,10 @@ class TestTheSameForEach(unittest.TestCase):
         self.assertIn("19 and 4 are 23", what_is_left("19 people are climbing. Can four more join?", 2027, ["Climbing wall. No more than 22 people climb at the same time."])[0])
         for question in ("Three of us have the menu with three courses and two drinks each. What does it cost?", "Three of us have the menu and a drink each. What does it cost?"):
             self.assertFalse(any("one person" in said for said in worked_out(question, lunch)))
+    def test_a_cup_from_the_flask(self) -> None:
+        said = put_together("What does a cup of coffee cost from the flask?", ["Coffee and tea. A cup costs 12 rupees, a flask for eight cups 80 rupees."])
+        self.assertTrue(any("10 rupees" in one for one in said), said)
+
 
 if __name__ == "__main__":
     unittest.main()
