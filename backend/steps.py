@@ -55,6 +55,20 @@ def _one_step(wanted: float, known: Iterable[float], percent: bool) -> bool:
     return abs(wanted) < 0.006
 
 
+def _two_steps(shown: Iterable[float]) -> Set[float]:
+    """What comes out of three numbers that all stand in the answer: 40 and 20 minutes after 13:30, or 4 times 35 and 15."""
+    there = [n for n in dict.fromkeys(shown) if n][:8]
+    found: Set[float] = set()
+    for i, a in enumerate(there):
+        for j, b in enumerate(there):
+            if j <= i:
+                continue
+            for k, c in enumerate(there):
+                if k not in (i, j):
+                    found |= {a + b + c, a * b + c, a * b - c, a + b - c, abs(a - b - c)}
+    return found
+
+
 def _value(missing: str, answer: str) -> Optional[float]:
     """118 and 75 are both 118.75 when the answer says so."""
     for n in _NUMBER.findall(_CLOCK.sub(" ", answer)):
@@ -68,6 +82,8 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
     said, told = _plain(answer), _plain(given)
     both = f"{said} {told}"
     bare = {m.split(" (")[0].strip().lower() for m in missing}
+    alone, clock = set(re.findall(r"\d+", _CLOCK.sub(" ", said))), {part for h, m in _CLOCK.findall(said) for part in (h, m, h.lstrip("0"))}
+    bare = {m for m in bare if ":" in m or m in alone or m not in clock} or {m for m in bare if ":" in m}  # the 14 of 14:30
     known = [float(n) for word, n in _WORTH if re.search(rf"\b{word}", both)] + ([2.0] if re.search(r"\bhalf\b|\btwice\b|\bdouble\b|\bboth\b", both) else [])
     known = list(dict.fromkeys([*_numbers(said), *_numbers(told), *known]))
     values: Dict[str, Optional[float]] = {m: _value(m, said) for m in bare if ":" not in m and m not in _WEEK}
@@ -75,6 +91,9 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
     known += [x for n in re.findall(r"\b(\d{1,2}) and a half hours?\b", both) for x in (int(n) + 0.5, 60.0 * int(n) + 30)] + ([1.5, 90.0] if re.search(r"\ban hour and a half\b", both) else [])  # "two and a half hours"
     known = [k for k in known if k not in values.values() or k in _numbers(told)]
     times, days = _times(told), _dates(told)
+    shown = [n for n in [*_numbers(said), *(x for a in re.findall(r"\b(\d{1,2}) and a half hours?\b", said) for x in (60.0 * int(a) + 30,))] if n not in values.values() or n in _numbers(told)]
+    further = _two_steps(shown)
+    pairs = {a + b for i, a in enumerate(shown) for b in shown[i + 1:]}
     left, percent = list(bare), bool(re.search(r"%|per\s?cent", both))
     for _ in range(4):  # each round may use what the one before has found
         still = []
@@ -84,12 +103,12 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
             elif ":" in m:
                 clock = _times(m)
                 long = [int(n) * f for n in known if n == int(n) and n < 2000 for f in (1, 60)]
-                fine = bool(clock) and any((t + way * n - clock[0]) % 720 == 0 for t in times for way in (1, -1) for n in [*long, *(60 * int(a) + int(b) for a, b in re.findall(r"\b(\d{1,2}) hours? (?:and )?(\d{1,2}) min", both))])
+                fine = bool(clock) and any((t + way * n - clock[0]) % 720 == 0 for t in times for way in (1, -1) for n in [*long, *(int(p) for p in pairs | further if p == int(p) and 0 < p < 1000), *(60 * int(a) + int(b) for a, b in re.findall(r"\b(\d{1,2}) hours? (?:and )?(\d{1,2}) min", both))])
                 times += clock if fine else []
             else:
                 value = values[m]
                 its_date = [d for d in _dates(said) if value is not None and d.day == value]
-                fine = value is not None and (value in _numbers(told) or _one_step(value, known, percent) or any(
+                fine = value is not None and (value in _numbers(told) or value in further or _one_step(value, known, percent) or any(
                     abs((d - (start + timedelta(days=way * int(n) * f))).days) <= 1 for d in its_date for start in days for n in known if n == int(n) and n < 400 for f in (1, 7) for way in (1, -1)))
                 if fine and value is not None and not (its_date and len(its_date) == said.count(m)):
                     known.append(value)

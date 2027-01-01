@@ -22,6 +22,9 @@ class TestSteps(unittest.TestCase):
             ({"thursday"}, "It is ready on Thursday.", "Binding takes 2 days. I bring it on Tuesday."),
             ({"20:45"}, "It starts at 18:15 and lasts two and a half hours, so it ends at 20:45.", "An evening has two and a half hours, always from 18:15."),
             ({"2024"}, "Yours is from March 2024, so it is valid until March 2027.", "It is valid for three years. My certificate is from March 2024."),
+            ({"12:15"}, "It starts at 10:15. Two parts of 40 minutes, so 80, and a break of 40: the last part ends at 12:15.", EXAM),
+            ({"14", "14:30"}, "It starts at 13:30, the written part lasts 40 minutes and the break 20 minutes, so the rest begins at 14:30.", "It starts at 13:30. The written part has 40 minutes, with 20 minutes in between."),
+            ({"1150"}, "The hall costs 750 rupees and the cleaning 400 rupees, 1150 rupees in all.", "The hall costs 750 rupees. Cleaning is 400 rupees."),
             ({"82", "50"}, "That is 82.50 rupees for each of you.", "A table costs 330 rupees. We are 4."),
         ):
             self.assertTrue(follows(missing, answer, given), answer)
