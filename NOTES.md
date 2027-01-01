@@ -12,7 +12,7 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 
 ## 2 January 2027, 02:45 in India
 
-**`main` is `4b8683c` now, and free again.** In it: the assistant's corrections, as one commit on your `d5c1f37`. All 11 jobs of *everything* were green before on exactly this version (53194113416). No deploy, `render.yaml` and everything under `frontend` untouched. `main`'s own check is running (53200246042).
+**`main` is `4b8683c` now, and free again.** In it: the assistant's corrections, as one commit on your `d5c1f37`. All 11 jobs of *everything* were green before on exactly this version (53194113416). No deploy, `render.yaml` and everything under `frontend` untouched. `main`'s own check is all green too (53200246042, done at 03:33).
 
 - **Don't merge `claude/assistant-training` into `main`.** The reader's commits are in its history, but not in `main`, so git would later think that `main` already knows them. Take the reader only from `claude/floor-plan-reader`.
 - **For the reader:** on a busy computer, `test_doors_with_leaf_and_arc` in `tests/test_findings_round3.py` failed once here and passed when it ran alone. My reading of it: a scan or photo gets no further look after 45 seconds, so the result hangs on how busy the computer is. Worth a look before the reader goes into `main`.
