@@ -2493,6 +2493,11 @@ def a_late_list_does_not_hide_a_new_plan(browser: Browser) -> None:
         expect(page.locator(result)).to_be_visible()
         expect(page.locator(result)).to_contain_text("LATE1")
         page.unroute_all(behavior="ignoreErrors")
+        # The next test opens the first plan of the list, so this one goes again.
+        left = page.evaluate("""async (kind) => { const at = (rest = "") => `/api/v1/${kind}/${here()}${rest}`;
+            for (const p of (await api(at())).plans.filter((one) => one.name === "Late")) await api(at(`/plans/${p.plan_id}`), { method: "DELETE" });
+            return (await api(at())).plans.filter((one) => one.name === "Late").length; }""", kind)
+        assert left == 0, f"{tab} still has the plan of this test"
     assert not w.errors, w.errors
 
 
