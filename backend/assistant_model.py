@@ -27,6 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.quantities import _PRICE, attempts, compared, counted, dates_compared, days_ahead, days_between, days_compared, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, quantities, saved, sums_that_are_right, the_rest, times_compared, usual_day, worked_out, years_on
+from backend.worked_times import worked_times
 
 if TYPE_CHECKING:
     from backend.ai_models import AiModel
@@ -78,7 +79,7 @@ _NO_FOR = {r"^(?:जी,?\s?)?(?:हाँ|हां)(?=[\s,])": "नहीं",
 ONLY_ASKED = "That is the question again. Answer it with what the tools said, in the same language."
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
-_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
+_NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have(?!\s+to\b)|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
 
 
@@ -341,7 +342,8 @@ def ask_model(
             sentences = [*(s for _, s in near), *(s for p in found for s in re.split(r"(?<=[.!?])\s+", p.text))]
             own = worked_out(in_english or question, sentences) or from_the_list(in_english or question, sentences)
             results[:] = [n for size in own[-1:] for n in re.findall(r"(\d+(?:\.\d+)?) rupees[^\d]*$", size)]
-            sizes = [*(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *times_compared(question, sentences), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *years_on(in_english or question, sentences), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
+            by_the_clock = worked_times(in_english or question, now, sentences)
+            sizes = [*by_the_clock, *(waited_long_enough(in_english or question, sentences) or [*compared(question, sentences), *counted(question, sentences)] or limits_of_things(in_english or question, sentences)), *attempts(in_english or question, sentences), *the_rest(in_english or question, sentences), *([] if by_the_clock else times_compared(question, sentences)), *saved(question, sentences), *own, *days_ahead(in_english or question, now.split(",")[0], sentences), *how_long(in_english or question, sentences), *([] if by_the_clock else years_on(in_english or question, sentences)), *next_ones(in_english or question, now, sentences), *dates_compared(in_english or question, sentences), *last_of_them(in_english or question, now, sentences), *full_marks(in_english or question, [*sentences, *(p.text for p in found)]), *usual_day(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]), *(days_compared(in_english or question, [*(s for _, s in near), *(s for s in sentences if _shares(in_english or question, s))]) if _MAY_I.search(in_english or question) else [])]
             sums[:] = [size for size in sizes if re.search(r"\d rupees", size)]
             limits[:] = [size for size in sizes if re.search(r"over the limit|not (?:old )?enough|too (?:late|early)|not possible then", size)] if sizes and not any("within the limit" in size for size in sizes) else []
             first = "Closest to the question: " + " ".join(s for _, s in near) + "\n" if near else ""

@@ -178,8 +178,9 @@ def given_back(question: str, sources: Sequence[str]) -> List[str]:
         last = (months.index(rule[2]), int(rule[1])) if rule else None
         if rule and last and abs(last[0] - day[0]) <= 6 and day <= last:
             whole = {p.rupees for p in price_list(sources) if not p.unit and p.rupees > 1}
-            if len(whole) == 1:
-                price = whole.pop()
+            named = {float(n) for other in sources for n in re.findall(r"\b(?:price|fee)\s+(?:of|is)\s+(\d+)\s*rupees\b|\bcosts\s+(\d+)\s*rupees\b", digits(other).lower()) for n in n if n}  # and not "pay 1,500 rupees by 29 January"
+            if len(named) == 1 or len(whole) == 1:
+                price = named.pop() if len(named) == 1 else whole.pop()
                 return [f"{rule[3]} percent of {price:g} rupees are {price * int(rule[3]) / 100:g} rupees."]
     return []
 

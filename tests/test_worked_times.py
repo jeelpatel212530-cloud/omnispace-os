@@ -1,0 +1,40 @@
+import unittest
+
+from backend.worked_times import arrival, still_valid, there_and_back, there_before, time_for_each, worked_times
+
+BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
+NOW = "Monday, 4 January 2027, 10:00"
+
+
+class TestWorkedTimes(unittest.TestCase):
+    def test_when_somebody_arrives(self) -> None:
+        self.assertEqual(arrival("When am I at the hospital if I take the bus at 12:40?", BUS), ["12:40 and 25 minutes are 13:05."])
+        self.assertEqual(arrival("What time do we arrive with the bus at 7:50 pm?", BUS), ["19:50 and 25 minutes are 20:15."])
+        self.assertEqual(arrival("When am I there if I take the bus at 11:40?", BUS), [])  # no such bus
+        self.assertEqual(arrival("When does the bus at 12:40 leave?", BUS), [])
+
+    def test_when_to_be_there(self) -> None:
+        shift = ["The late shift is from 13:15 to 20:30.", "Be there 10 minutes before."]
+        self.assertEqual(there_before("When do I have to be on the ward if my shift begins at 13:15?", shift), ["10 minutes before 13:15 is 13:05."])
+        self.assertEqual(there_before("When does the shift end that begins at 13:15?", shift), [])
+
+    def test_whether_it_still_holds(self) -> None:
+        valid = ["It is valid for two years."]
+        self.assertIn("not valid any more", still_valid("I got my certificate in January 2024. Is it still valid?", NOW, valid)[0])
+        self.assertIn("still valid", still_valid("I got my certificate in May 2026. Is it still valid?", NOW, valid)[0])
+        self.assertEqual(still_valid("I got my certificate in January 2025. Is it still valid?", NOW, valid), [])  # it ends in this month
+
+    def test_there_and_back(self) -> None:
+        self.assertEqual(there_and_back("My sister isn't a student. What does she pay for the bus there and back?", BUS), ["2 trips at 30 rupees each are 60 rupees."])
+        self.assertEqual(there_and_back("I'm a student. What do I pay for the bus there and back?", BUS), [])
+        self.assertEqual(there_and_back("What does the bus cost there and back?", ["A ride costs 30 rupees, a return ticket 50 rupees."]), [])
+
+    def test_the_time_for_one(self) -> None:
+        exam = ["Each candidate has 50 minutes and three tasks."]
+        self.assertEqual(time_for_each("How much time is there for each task on average?", exam), ["50 minutes for 3 tasks are about 16.7 minutes each."])
+        self.assertEqual(time_for_each("How long is the exam?", exam), [])
+        self.assertEqual(worked_times("When is the exam?", NOW, exam), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

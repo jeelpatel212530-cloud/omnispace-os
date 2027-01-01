@@ -269,6 +269,12 @@ class TestTheModel(ModelCase):
         self.assertIn("No, uniforms", self.ask("Can I go outside in my uniform?")["response"])
         self.assertIn("Uniforms are not worn outside the campus", self.asked[-1]["messages"][-1]["content"])
 
+    def test_not_having_to_pay_is_an_answer(self) -> None:
+        self.add("Hospital bus. Students travel free of charge with their card, others pay 30 rupees for each trip.")
+        answer = "No, as a student you do not have to pay for the bus."
+        self.answers = [[("search_documents", {"query": "bus"})], answer, answer]
+        self.assertEqual(self.ask("Do I have to pay for the bus as a student?")["response"], answer)
+
     def test_numbers_that_say_the_same_in_another_way(self) -> None:
         self.add("Animal clinic. Emergencies are treated at any hour. Milk costs 58 rupees a litre. Students get 10 percent off.")
         for question, answer in (("My goat is very ill and it's 2 at night. Can I come to the clinic?", "Yes, the clinic is open 24/7 for emergencies, so you can come at 2 a.m."),
