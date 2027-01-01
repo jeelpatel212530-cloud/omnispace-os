@@ -917,6 +917,11 @@ def _words() -> Dict[str, int]:
 
 
 _WORDS = _words()
+# Words that mean something else in another language, and are a number only beside these: "can be renewed once", "das Museum", "bees in the hall", "doston ke saath"
+_ONLY_BESIDE = ((re.compile(r"(?<=\blas\s)once\b|\bonce(?=\s+(?:horas?|d[ií]as?|semanas?|meses|minutos?|personas?|estudiantes|alumnos|rupias|euros?|libros|y\s+media|en\s+punto|de\s+la)\b)", re.I), 11),
+                *((re.compile(rf"\b{w}(?=\s+(?:baje|din|dino|log|logon|rupaye|rupay|rupee|ghante|ghanton|minute|minat|hafte|mahine|students?|chhatra|kamre|kitab\w*|saal)\b)", re.I), n) for w, n in (("das", 10), ("bees", 20), ("tees", 30), ("saath", 60))))
+for _word in ("once", "das", "bees", "tees", "saath"):
+    _WORDS.pop(_word, None)
 # "a single one 360 rupees" is not 1360 rupees
 _WORD = re.compile(r"(?<![\w\u0900-\u0dff-])(?!one\s+\d)(?:" + "|".join(re.escape(w) for w in sorted(_WORDS, key=len, reverse=True)) + r")(?![\w\u0900-\u0dff]|-\w)", re.I)
 
@@ -929,6 +934,8 @@ def in_digits(text: str) -> str:
     """Numbers that are written as words as digits: "forty-five days" is "45 days"."""
     for written, meant in _SPANS:
         text = written.sub(meant, text)
+    for written, number in _ONLY_BESIDE:
+        text = written.sub(str(number), text)
     return _WORD.sub(lambda m: str(_WORDS[m[0].lower()]), digits(text))
 
 

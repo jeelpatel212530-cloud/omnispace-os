@@ -125,6 +125,48 @@ def at_the_end(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+_ONCE = {"once": 1, "twice": 2, "one time": 1, "1 time": 1, "1 times": 1}
+
+
+def with_renewals(question: str, sources: Sequence[str]) -> List[str]:
+    """ "For how many days can I have it at most if I renew it?", when it is lent for 9 days and can be renewed once."""
+    if not re.search(r"\b(?:renew\w*|extend\w*|prolong\w*|altogether|in\s+all|in\s+total|at\s+(?:the\s+)?most|longest|maximum)\b", question, re.I) or not re.search(r"\b(?:how\s+(?:long|many\s+(?:days|weeks))|until\s+when|longest|maximum)\b", question, re.I):
+        return []
+    asked = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", question.lower())}
+    sentences = [in_digits(s) for s in dict.fromkeys(s.split(": ", 1)[-1] for s in sources)]
+    for n, s in enumerate(sentences):
+        parts = [(part, int(m[1]), m[2].lower()) for part in re.split(r"[,;]|\band\b(?!\s+can)", s) if (m := re.search(r"\b(?:for|up\s+to)\s+(?:up\s+to\s+)?(\d{1,3})\s+(day|week|month)s?\b", part, re.I))]
+        if not parts or not re.search(r"\b(?:lent|borrow\w*|loan\w*|kept|keep|have)\b", s, re.I):
+            continue
+        named = [p for p in parts if ({w.rstrip("s") for w in re.findall(r"[a-z]{4,}", p[0].lower())} & asked) - {"lent", "day", "week", "most", "have", "keep"}]
+        if len(named) != 1 and len(parts) != 1:
+            continue
+        _, long, unit = (named or parts)[0]
+        again = next((m for other in [s, *sentences[n + 1:n + 6]] if (m := re.search(r"\b(?:renewed|extended|prolonged)\s+(?:up\s+to\s+|only\s+|at\s+most\s+)?(once|twice|\d+\s+times?)\b", other, re.I))), None)
+        if again:
+            times = _ONCE.get(again[1].lower()) or int(again[1].split()[0])
+            return [f"{long} {unit}s and {times} more time{'s' if times > 1 else ''} {long} {unit}s are {long * (times + 1)} {unit}s."]
+    return []
+
+
+def between_two_days(question: str, sources: Sequence[str]) -> List[str]:
+    """ "How many weeks are there between handing in the title and the report?", when one is due by 22 January and the other by 16 April."""
+    asks = re.search(r"\bhow\s+(?:many\s+(days|weeks)|(?:much\s+time|long))\b[^.?]*\b(?:between|from)\b", question, re.I)
+    if not asks:
+        return []
+    asked = set(re.findall(r"[a-z]{4,}", question.lower()))
+    for s in sources:
+        days = [(int(d), _MONTHS.index(m.lower())) for d, m in re.findall(rf"\b(\d{{1,2}})\s+({'|'.join(_MONTHS)})\b", s, re.I)]
+        if len(set(days)) != 2 or len(asked & set(re.findall(r"[a-z]{4,}", s.lower()))) < 2:
+            continue
+        length = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        (one, first), (two, second) = days[0], days[-1]
+        apart = (sum(length[:second]) + two - sum(length[:first]) - one) % 365
+        weeks = f", which is {apart // 7} weeks" + (f" and {apart % 7} days" if apart % 7 else "") if apart >= 7 else ""
+        return [f"From {one} {_MONTHS[first].title()} to {two} {_MONTHS[second].title()} are {apart} days{weeks}."]
+    return []
+
+
 def worked_times(question: str, now: str, sources: Sequence[str]) -> List[str]:
     """All of it, for a question in English."""
-    return arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources)
+    return arrival(question, sources) or there_before(question, sources) or too_late_from(question, sources) or still_valid(question, now, sources) or there_and_back(question, sources) or time_for_each(question, sources) or with_renewals(question, sources) or between_two_days(question, sources)

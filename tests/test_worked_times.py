@@ -1,6 +1,7 @@
 import unittest
 
-from backend.worked_times import arrival, at_the_end, still_valid, there_and_back, there_before, time_for_each, too_late_from, worked_times
+from backend.quantities import in_digits
+from backend.worked_times import arrival, at_the_end, between_two_days, still_valid, there_and_back, there_before, time_for_each, too_late_from, with_renewals, worked_times
 
 BUS = ["The bus to the city hospital leaves at 5:35, 12:40 and 19:50 from the lake wing and takes 25 minutes.", "Students travel free of charge with their card, others pay 30 rupees for each trip."]
 NOW = "Monday, 4 January 2027, 10:00"
@@ -46,6 +47,22 @@ class TestWorkedTimes(unittest.TestCase):
         cabins = ["If you are more than 15 minutes late, the cabin is given to somebody else."]
         self.assertEqual(too_late_from("My cabin is booked from 10:00. Until when do I have to be there?", cabins), ["10:00 and 15 minutes are 10:15."])
         self.assertEqual(too_late_from("My cabin is booked from 10:00. How many people fit in?", cabins), [])
+
+    def test_how_long_with_renewals(self) -> None:
+        loans = ["A small telescope is lent for 9 days, binoculars for 21 days.", "The telescope costs 75 rupees a day.", "It can be renewed once if nobody has asked for it."]
+        self.assertEqual(with_renewals("For how many days can I have the small telescope at most if I renew it?", loans), ["9 days and 1 more time 9 days are 18 days."])
+        self.assertEqual(with_renewals("How long is the telescope?", loans), [])
+        self.assertEqual(with_renewals("For how long can I keep a score altogether?", ["Scores are lent for 14 days and can be renewed three times."]), ["14 days and 3 more times 14 days are 56 days."])
+
+    def test_between_two_days(self) -> None:
+        project = ["The title is handed in by 22 January and the report by 16 April."]
+        self.assertEqual(between_two_days("How many weeks are there between handing in the title and the report?", project), ["From 22 January to 16 April are 84 days, which is 12 weeks."])
+        self.assertEqual(between_two_days("When is the report due?", project), [])
+
+    def test_words_that_are_numbers_in_one_language_only(self) -> None:
+        for text, same in (("It can be renewed once.", "It can be renewed once."), ("Wann öffnet das Museum?", "Wann öffnet das Museum?"), ("There are bees in the hall.", "There are bees in the hall."),
+                           ("a las once de la mañana", "a las 11 de la mañana"), ("das baje aana", "10 baje aana"), ("once días", "11 días"), ("main doston ke saath hoon", "main doston ke saath hoon")):
+            self.assertEqual(in_digits(text), same)
 
 
 if __name__ == "__main__":

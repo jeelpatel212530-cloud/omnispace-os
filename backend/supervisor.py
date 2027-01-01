@@ -142,7 +142,9 @@ _MAKE = r"\b(?:create|design|draw|draft|generate|make|build|plan|prepare|schedul
 _WISHES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("REPORT", re.compile(_MAKE + r".*\b(?:institut\w+|performance|campus|management|monthly|annual|yearly)\b.*\breport\b|"
                           # "The dean wants numbers about our rooms on paper"
-                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b")),
+                          r"\b(?:want|wants|need|needs|give|send|write|print)\b.*\b(?:numbers|figures|statistics|stats)\b.*\b(?:about|on|of|for)\b.*\b(?:rooms?|institut\w+|campus|college|buildings?)\b.*\b(?:on\s+paper|in\s+writing|written|report|printed)\b|"
+                          # "Write up for the principal how often our rooms stand empty", "Summarise how well our rooms are used"
+                          r"\b(?:write\s+(?:up|down)|summari[sz]e|sum\s+up|put\s+together|tell\s+the\s+\w+)\b.*\bhow\s+(?:often|well|much|full|busy|many)\b.*\b(?:rooms?|classrooms?|halls?|buildings?|campus|space)\b")),
     ("EXAMS", re.compile(_MAKE + r".*(?:\bexam\w*\b.*\b(?:time ?table|schedule|plan|date ?sheet)\b|\b(?:time ?table|schedule|date ?sheet)\b.*\bexam\w*\b)|" + r"\b(?:plan|schedule)\b.*\bexams\b")),
     ("BUILDING", re.compile(_MAKE + r".*\b(?:building|block|floor plan)\b.*\b(?:floors?|storeys?|stories|classrooms?|labs?|laborator\w+|rooms)\b|"
                             + _MAKE + r".*\b(?:new|\w+[- ](?:floor|storey|story))\b.*\b(?:building|block)\b|"
