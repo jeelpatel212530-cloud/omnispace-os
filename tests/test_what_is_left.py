@@ -38,6 +38,11 @@ class TestWhatIsLeft(unittest.TestCase):
                                ("My essay is five days late. How many points do I lose?", ["5 days late is more than 4 days, so it is not accepted any more."]), ("How many guides come along?", []), ("How many points does the essay have?", [])):
             self.assertEqual(what_is_left(question, 2027, [tour]), said, question)
 
+    def test_some_time_before_closing(self) -> None:
+        hall = "Ice hall. The hall is open from Monday to Friday from 9:10 to 20:15. Skates are handed out until half an hour before closing. The lights go off at night."
+        for question, said in (("Until what time can I get skates?", ["30 minutes before 20:15 is 19:45."]), ("Until when is the hall open?", []), ("When do the lights go off?", [])):
+            self.assertEqual(what_is_left(question, 2027, [hall]), said, question)
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)

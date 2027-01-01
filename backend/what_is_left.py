@@ -185,5 +185,24 @@ def points_lost(question: str, passages: Sequence[str]) -> List[str]:
     return [f"{n} {unit}{'s' if n != 1 else ''} at {each} {what}{'s' if each != 1 and what != 'percent' else ''} each are {n * each} {what}{'s' if what != 'percent' else ''}."]
 
 
+def before_closing(question: str, passages: Sequence[str]) -> List[str]:
+    """ "Until what time can I use the machines?", when it is open until 18:40 and machines are switched off half an hour before closing."""
+    if not re.search(r"\b(?:until\s+(?:what\s+time|when)|what\s+time|when|how\s+late|how\s+long|latest|last)\b", question, re.I):
+        return []
+    asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"what", "when", "time", "until", "late", "last", "lates", "long", "closi"}
+    for passage in passages:
+        lines = _SENTENCES.split(digits(in_digits(passage)))
+        open_to = {(int(h), int(m)) for s in lines for h, m in re.findall(r"\bopen\b[^.;]*?\d{1,2}:\d\d\s*(?:to|until|till|-|–)\s*(\d{1,2}):(\d\d)", s, re.I)}
+        rules = [(s, hit) for s in lines if (hit := re.search(r"\b(?:(\d{1,2})\s+minutes|(an|1|one)\s+hour)\s+before\s+(?:closing|it\s+closes|we\s+close|the\s+end)\b", s, re.I))]
+        if len(open_to) != 1 or any(len(re.findall(r"\d{1,2}:\d\d\s*(?:to|until|till|-|–)\s*\d{1,2}:\d\d", s)) > 1 for s in lines if "open" in s.lower()):
+            continue
+        mine = [hit for s, hit in rules if asked & {w[:5] for w in re.findall(r"[a-z]{4,}", s.lower())}]
+        if len(mine) == 1:
+            (hour, minute), early = next(iter(open_to)), int(mine[0][1]) if mine[0][1] else 60
+            then = (60 * hour + minute - early) % 1440
+            return [f"{early} minutes before {hour:02d}:{minute:02d} is {then // 60:02d}:{then % 60:02d}."]
+    return []
+
+
 def what_is_left(question: str, year: int, passages: Sequence[str]) -> List[str]:
-    return all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
+    return before_closing(question, passages) or all_of_them(question, passages) or points_lost(question, passages) or with_a_repeat(question, passages) or bring_your_own(question, passages) or missing(question, passages) or still_fit(question, passages) or still_allowed(question, passages) or on_which_date(question, year, passages) or earned(question, passages)
