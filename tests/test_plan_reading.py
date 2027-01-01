@@ -409,9 +409,10 @@ class TestDrawings(DrawingCase):
         def plan(*rooms: Any) -> Any:
             return [plan_sight.Found(np.zeros((100, 400), np.uint8), [[tuple(map(float, r))] for r in rooms], 4.0, 8.0)]
 
-        four = [(n * 50, 0, 50, 50) for n in range(4)]
+        four, many = [(n * 50, 0, 50, 50) for n in range(4)], [(n * 50, 0, 50, 50) for n in range(7)]
+        joined = [(0, 0, 100, 50), *four[2:]]  # where the net has missed a wall, two rooms of the rules fill one of its rooms
         desks = [(n * 9, 60, 8, 8) for n in range(20)]
-        for net, rules, trusted in ((four[:3], four, True), (four, four[:1], False), (four, [*four, *desks], False), (four, [], False)):
+        for net, rules, trusted in ((many[:6], many, True), (joined, four, True), (four[:2], four, False), (four, four[:1], False), (four, [*four, *desks], False), (four, [], False)):
             self.assertEqual(plan_sight._net_sees_the_same(plan(*net), plan(*rules)), trusted)
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:

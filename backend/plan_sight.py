@@ -837,13 +837,21 @@ def _in_the_picture(plans: List[Found]) -> List[List[Box]]:
 
 def _net_sees_the_same(by_net: List[Found], by_rules: List[Found]) -> bool:
     """
-    Whether the drawing is so tidy that the rules can be trusted: then they see every line, also where the net is not sure. On 36 drawings the net saw again 70 to 100 % of the
-    rooms of the rules where the rules were right (99 % of these rooms were), and mostly less than 45 % on real old plans, where the rules take furniture for rooms.
+    Whether the drawing is so tidy that the rules can be trusted: then they see every line, also where the net is not sure. What the net takes for one room may be two or three
+    of theirs, if these fill it. On 32 invented drawings both ways were equally good, on 40 real plans the net was three times as good: so nearly all of it must fit.
     """
     one, two = _in_the_picture(by_net), _in_the_picture(by_rules)
     if not one or not two:
         return False
-    return sum(any(_alike(a, b) > 0.6 for a in one) for b in two) >= 0.68 * len(two) and sum(any(_alike(a, b) > 0.6 for b in two) for a in one) >= 0.5 * len(one)
+    seen = [any(_alike(a, b) > 0.6 for a in one) for b in two]
+    met = 0
+    for a in one:
+        inside = [n for n, b in enumerate(two) if (share := sum(_shared(p, q) for p in a for q in b)) > 0.85 * _size(b) and share > 0.12 * _size(a)]
+        parts = 2 <= len(inside) <= 3 and sum(_size(two[n]) for n in inside) > 0.8 * _size(a)
+        for n in inside if parts else ():
+            seen[n] = True
+        met += parts or any(_alike(a, b) > 0.6 for b in two)
+    return sum(seen) >= 0.85 * len(two) and met >= 0.5 * len(one)
 
 
 def _same(one: List[Found], two: List[Found]) -> bool:
