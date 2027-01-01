@@ -344,6 +344,13 @@ class TestTheModel(ModelCase):
             self.answers = [claim]
             self.assertNotEqual(self.ask("How much does a late book cost?")["llm_provider"], "local_llm", claim)
 
+    def test_what_no_timetable_knows_is_looked_for_in_the_documents(self) -> None:
+        self.add("The market stall. Set-up on Sundays begins at 7:15, and the market opens at 8:30.", "Market.txt")
+        right = "Set-up begins at 7:15 on Sundays."
+        self.answers = [[("ask_campus", {"question": "What is the schedule for Sunday?"})], "There are no events or bookings scheduled for Sunday. Please contact the office.", right, right]
+        said = self.ask("When do we have to start setting up on Sunday?")
+        self.assertEqual((said["response"], said["sources"]), (right, ["Market.txt"]))
+
     def test_what_a_model_asks_its_tools_is_not_written_down(self) -> None:
         self.add(LIBRARY)
         self.answers = [[("ask_campus", {"question": "A late book costs 5 rupees a day, is that so?"})], "A late book costs 5 rupees a day."]

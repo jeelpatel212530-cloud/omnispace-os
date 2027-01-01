@@ -90,6 +90,8 @@ ONLY_ASKED = "That is the question again. Answer it with what the tools said, in
 CHOOSE = "The tools named rooms that are free. Choose one of them for this person and say in one sentence why, for example because its seats fit the number of people best."
 _NOT_KNOWN = re.compile(r"\b(?:do not|don't|cannot|can't) (?:know|say|tell|choose|recommend)\b", re.I)
 _NOTHING = re.compile(r"\b(?:do not|don't|cannot|can't|does not|doesn't) (?:know|say|tell|have(?!\s+to\b)|find|see|mention)\b|\bno (?:information|details|mention)\b|\bnot (?:known|mentioned|listed|given|stated)\b|\bno\b[^.;]{1,40}\b(?:is|are) (?:mentioned|listed|stated)\b", re.I)
+_NOTHING_ON = re.compile(r"\b(?:no|not\s+any)\s+(?:\w+\s+){0,2}(?:events?|bookings?|classes|lessons|schedule)\b|\bnothing\s+(?:is|has\s+been)?\s*(?:booked|scheduled|planned|on)\b", re.I)
+_ROOM_ASKED = re.compile(r"\b(?:rooms?|halls?|labs?|classrooms?|book(?:ed|ings?)?|free|class(?:es)?|timetable|lessons?|lectures?)\b", re.I)
 _FREE_ROOM = re.compile(r"\b([A-Z][A-Z0-9-]*\d) \(\d+ seats")
 
 
@@ -662,7 +664,9 @@ def ask_model(
             if days and said_days - days or theirs and (numbers_in(text) and not numbers_in(text) & theirs and not (reckons_well and any(_used(text, t) for t in sources.values())) or not numbers_in(text) and near[0][0] >= SURELY_CLOSE and _NOTHING.search(text) and not strange):  # nobody has heard of an acting course: that is so, however close the voice training is
                 again = READ_AGAIN.format(sentence=near[0][1])
         other = _other_language(question, text)
-        if again:
+        if not sources and not done.suggestion and _NOTHING_ON.search(text) and not _CODE.search(question) and not _ROOM_ASKED.search(in_english or question) and documents(look_for):  # "When do we have to start setting up on Sunday?" is in no timetable, but perhaps in a document
+            ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])
+        elif again:
             messages.extend([{"role": "assistant", "content": text}, {"role": "user", "content": again}])
         elif not sources and not done.suggestion and (other or not any(_used(text, k) for k in known)) and documents(look_for):
             ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])
