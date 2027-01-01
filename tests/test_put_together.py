@@ -119,6 +119,10 @@ class TestTheSameForEach(unittest.TestCase):
             ("I'm a student. What does a sleeping mat cost me for three nights?", store, "45 rupees."),
         ):
             self.assertTrue((worked_out(question, sources) or [""])[0].endswith(total), question)
+        shop = ["Aprons cost 260 rupees and hats 90 rupees.", "A set of three knives costs 2,400 rupees; a single knife is 950 rupees.", "Students pay 15 percent less for everything except knives."]
+        self.assertTrue(worked_out("I'm a student. What do I pay for an apron?", shop)[0].endswith("221 rupees."))
+        self.assertTrue(worked_out("I'm a student. What do two aprons cost?", shop)[0].endswith("= 442 rupees."))
+        self.assertFalse(any("percent" in said for said in worked_out("I'm a student. What does a single knife cost?", shop)))
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 11 times?", wall)[0].endswith("the card is cheaper by 50 rupees."))
         self.assertTrue(saved("Is it cheaper to buy the card if I climb 9 times?", wall)[0].endswith("without the card it is cheaper by 90 rupees."))
         self.assertEqual(worked_out("What does the tent deposit and two nights cost me as a student?", [*store, "Each loan needs a deposit of 1,000 rupees."])[:1], [])

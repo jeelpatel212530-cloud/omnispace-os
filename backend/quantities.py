@@ -781,14 +781,21 @@ def _less_for_me(question: str, sources: Sequence[str]) -> List[str]:
         prices: List[Tuple[str, str]] = re.findall(r"(\d+)\s*rupees(?:\s+(?:an?|per|each)\s+(night|day|hour|week|month))?\b", text[:less.start()], re.I)
         if less[2]:
             prices = [found for other in sources for found in re.findall(rf"\b{less[2].lower()}s?\b[^.;,\d]{{0,30}}?(\d+)\s*rupees(?:\s+(?:an?|per|each)\s+(night|day|hour|week|month))?\b", digits(other), re.I)] if re.search(rf"\b{less[2]}s?\b", asks, re.I) else []
+        if not prices and not less[2]:  # "Aprons cost 260 rupees. Students pay 15 percent less for everything except knives."
+            but = re.search(r"\b(?:except|but\s+not|not\s+for)\b(.*)$", text[less.end():], re.I)
+            things = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", asks)} - _NO_THING - {"student", "member"}
+            if but and any(re.search(rf"\b{thing[:max(3, len(thing) - 2)]}", but[1], re.I) for thing in things):
+                return []
+            prices = [(n, unit) for other in sources for thing in things for n, unit in re.findall(rf"\b{thing}s?\b[^.;,\d]{{0,20}}?(\d+)\s*rupees(?:\s+(?:an?|per|each)\s+(night|day|hour|week|month))?\b", digits(other), re.I)]
         if len(set(prices)) != 1:
             return []
         price, unit = prices[0]
         often = re.search(rf"\b(\d{{1,2}})\s+{unit}s?\b", asks) if unit else None
         share = 1 - int(less[4]) / 100 if less[4] else 1 - 1 / _A_SHARE[(less[1] or less[3]).lower()]
         mine = round(int(price) * share, 2)
+        of_it = next((n for other in sources if (n := _how_many_of_it(question, other, price)) > 1), 1)
         said = f"{price} rupees with {'half off' if less[1] else f'a {less[3]} less' if less[3] else f'{less[4]} percent less'} are {mine:g} rupees"
-        return [said + (f" a {unit}, and {often[1]} {unit}s are {int(often[1]) * mine:g} rupees." if often and int(often[1]) > 1 else f" a {unit}." if unit else ".")]
+        return [said + (f" a {unit}, and {often[1]} {unit}s are {int(often[1]) * mine:g} rupees." if often and int(often[1]) > 1 else f" a {unit}." if unit else f", and {of_it} times {mine:g} = {of_it * mine:g} rupees." if of_it > 1 else ".")]
     return []
 
 
