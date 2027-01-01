@@ -209,7 +209,7 @@
   let names = { same: [], to_do: 0, others: [] };
   let namesAreOf = null; // the state they were asked for with: asked again only after something has changed
   async function lookForSameNames() {
-    if (!may("daysOff")) return fill("sameNames", "");
+    if (!may("teacherNames")) return fill("sameNames", "");
     if (namesAreOf !== state.data) {
       const now = namesAreOf = state.data;
       const found = await api(withRole("/api/v1/scheduler/teachers")).catch(() => null);
