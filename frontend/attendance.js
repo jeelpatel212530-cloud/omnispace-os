@@ -27,7 +27,7 @@
     return PARTS[view.name]();
   }
   const draw = () => show(view.name);
-  actions.attendanceView = ({ view: name }) => show(name);
+  actions.attendanceView = ({ view: name }) => { changedHere.clear(); return show(name); };
 
   // ---- today: I am here ------------------------------------------------------------
   async function drawToday() {
@@ -460,11 +460,13 @@
   };
 
   // ---- settings --------------------------------------------------------------------------------------------------
+  const changedHere = new Set(); // fields somebody has changed and not saved yet: an answer that arrives now leaves them alone
+  $("attendanceSettings").addEventListener("input", (e) => changedHere.add(e.target.name));
   async function drawSettings() {
     const s = await api(address("/settings"));
     const f = $("attendanceSettings").elements;
-    for (const name of ["students", "staff", "by_itself"]) f[name].checked = s[name];
-    for (const name of ["late_after", "enough", "keep_days", "term_first", "term_last"]) f[name].value = s[name];
+    for (const name of ["students", "staff", "by_itself"]) if (!changedHere.has(name)) f[name].checked = s[name];
+    for (const name of ["late_after", "enough", "keep_days", "term_first", "term_last"]) if (!changedHere.has(name)) f[name].value = s[name];
     $("machineInstitution").textContent = state.tenantId;
     $("machineAddress").textContent = `${location.origin}/api/v1/connectors/${state.tenantId}/attendance`;
     $("machineExample").textContent = `{"events": [{"person": "21CS045", "at": "${today()}T09:03:00", "room": "${state.data.spaces[0]?.code || "A101"}"}]}`;
@@ -472,6 +474,7 @@
   onSubmit("attendanceSettings", async (f) => {
     await send("PUT", address("/settings"), {
       students: f.students === "on", staff: f.staff === "on", by_itself: f.by_itself === "on", late_after: Number(f.late_after), enough: Number(f.enough), keep_days: Number(f.keep_days), term_first: f.term_first, term_last: f.term_last });
+    changedHere.clear();
     view.name = "settings";
     return changed(f.students === "on" ? "Saved. Next: the groups of students." : "Saved.");
   });
@@ -484,6 +487,7 @@
   const PARTS = { today: drawToday, staff: drawStaff, reports: drawReports, insights: drawInsights, compare: drawCompare, groups: drawGroups, settings: drawSettings };
   sections[TAB] = () => { countAlerts(); return draw(); };
   document.addEventListener("institution-changed", () => {
+    changedHere.clear();
     Object.assign(view, { name: "", day: "", staffDay: "" });
     open = file = null;
     classes = groups = courses = teachers = people = [];

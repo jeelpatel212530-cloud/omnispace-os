@@ -89,6 +89,8 @@ def visit(browser: Browser, view: str) -> tuple[int, list[str]]:
     if choice:
         window.open("tab-governance")
         page.click(f'[data-act="chooseInstitution"][data-id="{choice[0]}"]')
+        # On a slow computer this takes longer. Before it is open, only the pages of the platform itself are there to be checked.
+        page.wait_for_function("""(id) => state.tenantId === id && state.data && document.querySelector('#phaseTabs [data-tab="tab-command"]:not(.hidden)')""", arg=choice[0], timeout=30000)
         page.wait_for_timeout(900)
 
     def next_button(scope: str, place: str) -> tuple | None:
