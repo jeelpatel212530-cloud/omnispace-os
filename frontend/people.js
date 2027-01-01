@@ -95,12 +95,21 @@
   };
   const emptyDraft = (value = "INHERIT") => Object.fromEntries(roles.data.permission_catalog.map((p) => [p.key, value]));
 
+  /** Without the list of rights, the example and the forms would make a role that allows nothing. So they come with it. */
+  function rolesShown(on) {
+    const first = on && $("rolesReady").classList.contains("hidden");
+    $("rolesReady").classList.toggle("hidden", !on);
+    $("rolesLoading").classList.toggle("hidden", on);
+    if (first && roles.wanted) $("crRoleName").focus({ preventScroll: true });
+    roles.wanted = false;
+  }
   async function drawRoles() {
     if (!roles.data && !may("peopleList")) $("extraRoles").open = true; // the only thing here for a head of department
     const mine = roles.asked = (roles.asked || 0) + 1;
     const d = await api(withRole(`${org()}/custom-roles`));
     if (mine !== roles.asked) return; // asked again meanwhile: this answer may be older than what was just saved
     roles.data = d;
+    rolesShown(true);
     if (!Object.keys(roles.draft).length) roles.draft = emptyDraft();
     settle("crMultiRoleToggle", d.allow_multiple_custom_roles);
     drawParents();
@@ -323,9 +332,9 @@
     await draw();
     return `${plural(done.people, "person is", "people are")} in the charge of ${done.name} now.`;
   });
-  actions.openRoles = () => { $("extraRoles").open = true; $("extraRoles").scrollIntoView({ block: "start" }); $("crRoleName").focus({ preventScroll: true }); };
+  actions.openRoles = () => { $("extraRoles").open = true; $("extraRoles").scrollIntoView({ block: "start" }); roles.wanted = !roles.data; $("crRoleName").focus({ preventScroll: true }); };
 
   sections[TAB] = draw;
   window.loadGovernanceView = draw;
-  document.addEventListener("institution-changed", () => { Object.assign(roles, { data: null, draft: {}, editing: "", seen: "", preview: "", people: new Set() }); members = []; });
+  document.addEventListener("institution-changed", () => { Object.assign(roles, { data: null, draft: {}, editing: "", seen: "", preview: "", people: new Set() }); members = []; rolesShown(false); });
 })();

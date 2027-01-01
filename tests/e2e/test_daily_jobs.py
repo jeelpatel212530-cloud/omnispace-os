@@ -570,7 +570,7 @@ def every_subject_has_its_colour(browser: Browser) -> None:
     box = lambda on, name: on.locator("#timetable .class", has_text=name)  # noqa: E731
     expect(p.locator("#timetable .class")).to_have_count(3)
     paint = "(e) => getComputedStyle(e).backgroundColor"
-    before = {name: box(p, name).evaluate(paint) for name in ("Rocks", "Rivers", "Clouds")}
+    before = p.evaluate("""() => Object.fromEntries([...document.querySelectorAll("#timetable .class")].map((e) => [e.querySelector("strong").textContent.trim(), getComputedStyle(e).backgroundColor]))""")
     assert len(set(before.values())) == 3, before
     box(p, "Rocks").click()
     p.get_by_role("button", name="Change the colour").click()
@@ -590,11 +590,11 @@ def every_subject_has_its_colour(browser: Browser) -> None:
         s.locator("#ttDate").dispatch_event("change")
         s.select_option("#ttGroup", "Geo 1")
         expect(box(s, "Rocks")).to_be_visible()
-        assert box(s, "Rocks").evaluate(paint) == wanted
-        assert box(s, "Rivers").evaluate(paint) == before["Rivers"]
-        if size is PHONE:  # the time on the left, and beside it the name with all the room there is
-            at = box(s, "Rivers").evaluate("(e) => [e.querySelector('strong').getBoundingClientRect().left - e.querySelector('span').getBoundingClientRect().right, e.querySelector('strong').clientWidth]")
-            assert at[0] >= 0 and at[1] > 180, at
+        expect(box(s, "Rocks")).to_have_css("background-color", wanted)
+        expect(box(s, "Rivers")).to_have_css("background-color", before["Rivers"])
+        if size is PHONE:  # the time on the left, and beside it the name with all the room there is. It waits, as the page may just be drawing again.
+            s.wait_for_function("""() => { const box = [...document.querySelectorAll("#timetable .class")].find((e) => e.textContent.includes("Rivers")); if (!box) return false;
+                const name = box.querySelector("strong"); return name.clientWidth > 180 && name.getBoundingClientRect().left >= box.querySelector("span").getBoundingClientRect().right; }""", timeout=5000)
         assert not s.evaluate("() => document.documentElement.scrollWidth > innerWidth + 1"), "the page is too wide"
         s.select_option("#ttGroup", "")
     box(s, "Rocks").first.click()
@@ -607,6 +607,7 @@ def a_late_answer_does_not_hide_a_new_role(browser: Browser) -> None:
     w = Window(browser, "institution-owner")
     page = w.open("tab-governance")
     page.locator("#extraRoles > summary").click()
+    expect(page.get_by_role("button", name="Example: class representative")).to_be_visible()
     expect(page.locator("#crAssignRoleCheckboxes")).not_to_contain_text("Late Role")
     held = []
 
@@ -647,6 +648,28 @@ def a_late_answer_does_not_hide_a_new_role(browser: Browser) -> None:
     assert page.evaluate(has), "the new role was taken away again"
     page.evaluate("""async () => { const at = `/api/v1/governance/org/${state.tenantId}/custom-roles`; const { roles } = await api(withRole(at));
         await api(withRole(`${at}/${roles.find((r) => r.name === "Late Role").role_id}`), { method: "DELETE" }); }""")
+    assert not w.errors, w.errors
+
+
+def extra_roles_wait_for_their_list(browser: Browser) -> None:
+    """Pressed before the list of rights was there, the example made a role that allows nothing."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-governance")
+    late = []
+    page.route(re.compile(r"/custom-roles\?"), late.append)
+    with page.expect_request(re.compile(r"/custom-roles\?")):
+        page.reload()  # opens the section that was open before
+    page.locator("#extraRoles > summary").click()
+    example = page.get_by_role("button", name="Example: class representative")
+    expect(page.locator("#rolesLoading")).to_be_visible()
+    expect(example).to_be_hidden()
+    page.wait_for_timeout(200)
+    for route in late:
+        route.continue_()
+    page.unroute_all(behavior="ignoreErrors")
+    example.click()
+    expect(page.locator("#rolesLoading")).to_be_hidden()
+    expect(page.locator("#crPermissionCategories .tick:checked")).to_have_count(3)
     assert not w.errors, w.errors
 
 
@@ -2702,7 +2725,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
