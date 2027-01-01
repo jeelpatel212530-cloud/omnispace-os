@@ -72,9 +72,10 @@ class TestWhenItIsWorthIt(unittest.TestCase):
         self.assertFalse(is_worth_it("What do 3 nights cost?", "I do not know.", {"Dogs.txt": "Dogs are welcome."}))
 
     def test_the_same(self) -> None:
-        self.assertTrue(says_the_same("You pay 950 rupees: 720 + 230.", "It is 950 rupees."))
+        self.assertTrue(says_the_same("You pay 950 rupees for the 3 nights.", "It is 950 rupees.", "What do three nights cost?"))
         self.assertFalse(says_the_same("You pay 810 rupees.", "It is 950 rupees."))
         self.assertFalse(says_the_same("Yes, 6 weeks.", "No, 6 weeks."))
+        self.assertFalse(says_the_same("It lasts five Saturdays. The first is on 6 February, so it ends on 13 March.", "It ends on 6 March."))
 
     def test_the_computer_of_the_institution_decides(self) -> None:
         with patch.object(campus_program, "_ask_model") as ask:

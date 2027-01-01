@@ -41,8 +41,12 @@ def to_work_out(question: str, before: str, sources: Dict[str, str], name: str, 
     return [{"role": "system", "content": WORK_OUT.text.format(name=name, now=now)}, {"role": "user", "content": f"{documents}\n\n{sooner}Question: {question}"}]
 
 
-def says_the_same(one: str, other: str) -> bool:
-    """The same numbers, and no yes against a no: then the first answer stays."""
+_DAYS = re.compile(r"\b(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)\b", re.I)
+
+
+def says_the_same(one: str, other: str, question: str = "") -> bool:
+    """The same numbers and the same days, and no yes against a no: then the first answer stays. What only the question says need not be said again."""
     yes, no = r"\W*(?:yes|ja|oui|s[íi])\b", r"\W*(?:no|nein|non)\b"
     against = re.match(yes, one, re.I) and re.match(no, other, re.I) or re.match(no, one, re.I) and re.match(yes, other, re.I)
-    return not against and bool(_numbers(other)) and _numbers(other) <= _numbers(one)
+    days, others = ({d.lower() for d in _DAYS.findall(text)} for text in (one, other))  # "on 13 March" from "6 February", and after thinking "on 6 March"
+    return not against and bool(_numbers(other)) and _numbers(other) - _numbers(question) == _numbers(one) - _numbers(question) and others <= days

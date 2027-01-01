@@ -219,6 +219,7 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.ask("What do I pay as a student for two hours on the ice rink with rented skates?")["response"], whole)
         lists, asks = "You pay 50 rupees an hour, which is 100 rupees for two hours. Skates cost another 25 rupees.", "What do I pay for two hours with rented skates?"
         self.assertTrue(_only_lists(lists, asks))
+        self.assertFalse(_only_lists("An hour costs 50 rupees, and skates cost another 25 rupees.", "How much is an hour on the ice, and how much are skates?"))
         both = "How many people can be on the list and in the course together?"
         self.assertTrue(_only_lists("There are 16 places, and the waiting list has room for eight people.", both))
         self.assertFalse(_only_lists("There are 16 places and room for eight on the list, so 24 people.", both))
@@ -607,6 +608,13 @@ class TestWithAModel(ModelCase):
         self.add("Food and drinks stay outside of the studio.", "Studio.txt")
         self.answers = ["Can I bring drinks into the studio?", [("search_documents", {"query": "studio drinks"})], *["हां, स्टूडियो में पेय लाना नहीं अनुमत है।"] * 2]
         self.assertEqual(self.ask("क्या मैं स्टूडियो में पेय ला सकता हूँ?")["response"], "नहीं, स्टूडियो में पेय लाना नहीं अनुमत है।")
+
+    def test_when_a_club_meets_and_where_stands_in_a_document(self) -> None:
+        self.add("The quake club meets every second Tuesday at 18:15 in C17.", "Quake club.txt")
+        for question in ("When does the quake club meet and in which room?", "In which room does the quake club meet?"):
+            self.answers = ["The quake club meets every second Tuesday at 18:15 in C17."] * 3
+            self.assertIn("18:15", self.ask(question)["response"], question)
+        self.assertEqual(self.ask("Which room is free tomorrow at 10 for 20 people?")["tool_traces"][0]["tool"], "find_available_spaces")
 
     def test_until_when_a_practice_room_is_open_stands_in_a_document(self) -> None:
         self.add("Practice rooms are open from 06:30 to 22:45. Drums are allowed in the cellar only.", "Practice rooms.txt")

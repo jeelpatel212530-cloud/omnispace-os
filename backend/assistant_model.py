@@ -165,6 +165,7 @@ def numbers_in(text: str) -> set[str]:
 
 _PAYS_FOR_SEVERAL = re.compile(r"\b(?:how\s+much|what)\b.*\b(?:pay|cost|costs|price|total)\b.*\b(?:with\s+(?:an?|the|two|three|\d+)|and|plus|including|if\s+i\s+(?:also\s+)?(?:need|want|take|bring|have|hire|rent|add)|together|altogether|in\s+total)\b"
                                 r"|\b(?:and|plus|also|as\s+well)\b.*\b(?:how\s+much|what)\b.*\b(?:pay|costs?|owe)\b", re.I | re.S)  # "I lost my card and my key. What does that cost me?"
+_TWO_PRICES = re.compile(r"\b(?:how\s+much|what)\b[^?]*\band\s+(?:how\s+much|what)\b", re.I)  # "How much is a helmet, and how much is a hammer?": nobody wants them added up
 _ALSO_ASKS = re.compile(r"^\W*(?:when|where|who|which|until\s+when|from\s+when|how\s+(?:long|many|often)|on\s+which)\b.*\band\b|\band\s+(?:when|where|who|how\s+(?:long|many|often)|until|from\s+when|on\s+which|which|may|can|is|are|do|does)\b", re.I)  # "What does a room cost and when can we check in?"
 _ON_TOP = re.compile(r"\bon\s+top\s+of\b|\bin\s+addition\s+to\b|\b(?:plus|besides)\s+the\s+(?:regular|usual|normal|standard)\b", re.I)
 ON_TOP = "You named only what comes on top. Say for this person also the price that it comes on top of, and the sum of both with the calculation, like: 40 + 15 = 55 rupees."
@@ -644,7 +645,7 @@ def ask_model(
             again = UNHEARD.format(words=", ".join(unheard[:4]))
         if not again and free_unsaid(text):
             again = FREE
-        if not again and sources and not done.suggestion and _PAYS_FOR_SEVERAL.search(in_english or question) and not _ALSO_ASKS.search(in_english or question):  # "a lesson if I need boots": 520 and 25, and nobody has added them up
+        if not again and sources and not done.suggestion and _PAYS_FOR_SEVERAL.search(in_english or question) and not _ALSO_ASKS.search(in_english or question) and not _TWO_PRICES.search(in_english or question):  # "a lesson if I need boots": 520 and 25, and nobody has added them up
             money = sorted({int(n) for n, unit in quantities(text) if unit == "rupee" and n.isdigit()})
             if 2 <= len(money) <= 4 and not any(sum(some) in money for size in (2, 3) for some in combinations(money, size)) and not any(a * int(n) in money for a in money for n in asked_for() if int(n) > 1):
                 again = TOGETHER
@@ -758,7 +759,7 @@ def ask_model(
         worked = _THOUSANDS.sub("\u202f", thought.get("content") or "").strip()
         thought_about.append(worked)
         if thought.get("thought") and worked and fit(worked) and not _NOTHING.search(worked) and not (not_english(question) and _NOTHING_ABROAD.search(worked) and not re.search(r"\d", worked)) and not _other_language(question, worked):
-            if not says_the_same(done.text, worked):
+            if not says_the_same(done.text, worked, in_english or question):
                 done.text, second, first = worked, False, worked
             for own in (sums, results, moments, limits, in_time):  # in new words the program is wrong more often
                 own.clear()
@@ -926,7 +927,7 @@ def _moments_in(text: str) -> List[str]:
 
 def _only_lists(answer: str, question: str) -> bool:
     """ "You pay 60 rupees per hour, which is 120 rupees for two hours. Shoes cost an additional 35 rupees.": two amounts that nobody has put together. Or a beginning and lengths, when the end was asked for."""
-    if re.search(r"\b(?:total|altogether|together|in\s+all|sum)\b|=", answer, re.I) or _NOTHING.search(answer):
+    if re.search(r"\b(?:total|altogether|together|in\s+all|sum)\b|=", answer, re.I) or _NOTHING.search(answer) or _TWO_PRICES.search(question):
         return False
     money = {int(n) for n, unit in quantities(answer) if unit == "rupee" and n.isdigit()}
     counts = {int(n) for n in numbers_in(in_digits(f"{question} {answer}")) if n.isdigit() and 1 < int(n) < 100}

@@ -134,6 +134,7 @@ _ROOM_AFFAIRS = re.compile(rf"\b(?:rooms?|classrooms?|halls?|labs?|spaces?|class
 _WHERE_PEOPLE_LIVE = re.compile(r"\b(?:hostels?|dorm\w*|residences?|guest\s*house|mess)\b")
 _MY_OTHER_THING = re.compile(r"\bmy\s+(?!own\b|last\b|next\b|rooms?\b|requests?\b|orders?\b)(?!(?:\w+\s+)?(?:%s)\b)\w+" % reading._BOOKED_THING)
 _TO_CHANGE = re.compile(r"\b(?:chang(?:e|ing)|swap|exchange|transfer|switch)\b")
+_MEETS_IN = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:do|does|did)\s+(?:the|my|our|your)\b|^(?:when|what\s+time|who)\b.*\band\s+(?:in\s+)?(?:which|what)\s+(?:room|hall|classroom|lab)\b")
 _IN_WHICH_ROOM = re.compile(r"\b(?:which|what)\s+(?:room|hall|classroom|lab)\s+(?:is|are|will)\s+(?:the|my|our|there)\b")
 _WRONG_THERE = re.compile(r"\b(?:cold|freezing|hot|boiling|stuffy|smells?|stinks?|stinking|dark|dirty|filthy|noisy|loud|leaks?|leaking|drips?|dripping|flooded|wet|mou?ldy|stuck|jammed|dead|broken|noise|crack(?:ed)?|(?:has|have)\s+stopped|water\s+on|(?:does|do|did|will|is)\s*(?:not|n't)\s+(?:work|open|clos|shut|lock|turn\w*\s+on|start)\w*|(?:nobody|no\s+one)\s+can\s+(?:open|close|shut|lock)|sparks?|sparking|flickers?|flickering|squeak\w*|creak\w*|crackl\w*|rattl\w*|buzz\w*|humm?ing|hums|wobbl\w*|loose|bent|torn|slippery|spilled|spilt|(?:a|big|small|huge)\s+(?:hole|crack|dent|gap|puddle)|kicked\s+in|smashed|shattered|vandali[sz]ed|scratched|peeling|rust(?:y|ed)|rotten|wasps?|rats?|mice|mouse|cockroach(?:es)?|ants|bed\s?bugs|(?:came|come|comes|has\s+come|fell|fallen)\s+(?:off|down|loose)|out\s+of\s+order|blocked|clogged)\b")
 _WOULD_LIKE = re.compile(r"\b(?:would\s+like|'d\s+like|(?:i|we)(?:'d|'ll|\s+would|\s+will)\s+(?:take|use)|(?:would|'d)\s+love|would\s+be\s+(?:perfect|great|ideal|nice|good|lovely|best|fine)|put\s+(?:me|us)\s+(?:down|in)|(?:please|can\s+you|could\s+you)\s+(?:get|keep|hold|save|take|grab)|could\s+use|(?:can|could|may|shall)\s+(?:i|we)\s+(?:meet|sit|hold|do|move\s+into)|give\s+(?:me|us)|want|need|can\s+(?:i|we)\s+(?:have|get|use|take)|could\s+(?:i|we)\s+(?:have|get|use|take)|looking\s+for)\b")
@@ -858,6 +859,10 @@ class AICopilotAgent:
         # "Until what time is the practice room open?" asks for hours, "What is the temperature of the cold room?" for a number, and a document has them; no list of rooms that are free now
         hours = tool == "find_available_spaces" and (_HOURS_OF.search(text) or _ONE_FACT.search(text)) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
         if hours and self._in_documents(a, text, one_word=True):
+            return True
+        # "When does the quake club meet and in which room?" asks about the club, not for a room that is free now
+        meets = tool == "find_available_spaces" and _MEETS_IN.search(text) and not _FREE.search(text) and self._things(a) - set(words(" ".join(_ROOM_WORDS)))
+        if meets and self._in_documents(a, text, one_word=True):
             return True
         # "Which languages can I learn in the lab?" asks for languages, not for a lab
         thing = re.match(r"(?:and\s+|so\s+)?(?:which|what|how\s+many)\s+([a-z]{4,})\s+(?:can|may|could|do|does|is|are|will|should|must)\b", text)
