@@ -89,8 +89,15 @@
     $("btnFindData").textContent = kind === "CAMPUS_PROGRAM" ? "Prepare it" : "Find my data";
     startAgain();
   }
+  let turn = 0; // the number of the latest look or change: an answer about something older is not shown
+  function forgetPreview() {
+    plan = null;
+    turn += 1;
+    ["sourceConnect", "sourceOutput"].forEach((id) => $(id).classList.add("hidden"));
+  }
   function startAgain() {
-    given = plan = null;
+    forgetPreview();
+    given = null;
     ["sourceColumns", "sourceConnect"].forEach((id) => $(id).classList.add("hidden"));
     showBox("sourceOutput", "");
     $("sourceOutput").classList.add("hidden");
@@ -107,16 +114,19 @@
       await draw();
       return `${made.source.name} is prepared. Follow the three steps above.`;
     }
+    const mine = turn;
     const [kind, sourceId] = f.kind.split(":");
-    given = { kind, source_id: sourceId };
+    const asked = { kind, source_id: sourceId };
     if (kind === "FILE") {
       const file = form("sourceWhere").file.files[0];
-      Object.assign(given, { file_name: file.name, file_base64: await readFile(file, "readAsDataURL") });
+      Object.assign(asked, { file_name: file.name, file_base64: await readFile(file, "readAsDataURL") });
     } else {
-      for (const name of ["url", "host", "port", "database", "user", "password"]) if (f[name]) given[name] = name === "port" ? Number(f[name]) : f[name];
-      given.own_certificate = f.own_certificate === "on";
+      for (const name of ["url", "host", "port", "database", "user", "password"]) if (f[name]) asked[name] = name === "port" ? Number(f[name]) : f[name];
+      asked.own_certificate = f.own_certificate === "on";
     }
-    const found = await send("POST", address("/look"), { what, given });
+    const found = await send("POST", address("/look"), { what, given: asked });
+    if (mine !== turn) return undefined;
+    given = asked;
     tables = found.tables;
     fillSelect(form("sourceColumns").table, tables.map((t) => [t.name, t.sheets ? `All ${t.sheets.length} sheets together` : t.grid ? `${t.name} (drawn as a week)` : t.name]));
     form("sourceColumns").table.value = tables[0].name;
@@ -156,8 +166,7 @@
     $("wholeBuilding")?.classList.toggle("hidden", Boolean(f.col_building?.value));
     const everyDate = Boolean(f.col_date?.value);
     ["first_day", "last_day"].forEach((name) => { f[name].required = !everyDate && !f[name].disabled; });
-    plan = null;
-    $("sourceConnect").classList.add("hidden");
+    forgetPreview();
   }
   form("sourceColumns").table.addEventListener("change", chooseTable);
   $("sourceColumns").addEventListener("input", checkColumns);
@@ -186,7 +195,9 @@
       what, table: t.name, columns, periods, first_day_number: f.first_day_number || "MONDAY_1", first_day: f.first_day || null, last_day: f.last_day || null, same_number: f.same_number || null, building: columns.building ? "" : f.building || "",
       links: Object.fromEntries(Object.entries(t.links).filter(([column]) => f[`link_${column}`] && Object.values(columns).includes(column))),
     };
+    const mine = turn += 1;
     const r = await send("POST", address("/preview"), { given, plan: next });
+    if (mine !== turn) return;
     plan = next;
     $("sameNumber").classList.toggle("hidden", !r.elsewhere);
     if (r.elsewhere) form("sourceColumns").same_number.value = r.elsewhere.as;
@@ -210,5 +221,5 @@
   });
 
   document.addEventListener("click", (e) => { if (e.target.closest('#bookingViews [data-view="import"]')) draw().catch((err) => toast(err.message, true)); });
-  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); });
+  document.addEventListener("institution-changed", () => { sources = []; fill("sourceList", ""); $("sourceWhere").reset(); startAgain(); });
 })();

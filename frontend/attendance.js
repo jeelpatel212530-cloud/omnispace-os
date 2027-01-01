@@ -419,13 +419,15 @@
 
   // ---- a list from a file ------------------------------------------------------------------------------------
   const forgetFile = () => { file = null; $("btnSaveStudents").classList.add("hidden"); };
-  $("studentsForm").addEventListener("input", (e) => { forgetFile(); if (e.target.name === "file") { fill("studentColumns", ""); $("studentsOutput").classList.add("hidden"); } });
+  const lookAtStudents = untilChanged("studentsForm", (e) => { forgetFile(); $("studentsOutput").classList.add("hidden"); if (e.target.name === "file") fill("studentColumns", ""); });
   onSubmit("studentsForm", async (f, form) => {
     forgetFile();
+    const still = lookAtStudents();
     const chosen = form.elements.file.files[0];
     const columns = Object.fromEntries(["roll", "name", "email", "group"].map((c) => [c, f[`col_${c}`]]).filter(([, column]) => column));
     const body = { file_name: chosen.name, file_base64: await readFile(chosen, "readAsDataURL"), group: f.group, columns };
     const r = await send("POST", address("/students"), body);
+    if (!still()) return;
     if (!r.columns.roll) {
       fill("studentColumns", `<p class="full">OmniSpace did not find the roll numbers. Which column is what?</p>${[["roll", "Roll number"], ["name", "Name"], ["email", "Email"], ["group", "Section or batch"]].map(([c, label]) => `<label>${label} <select name="col_${c}"><option value="">Not there</option>${r.all_columns.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>`).join("")}`);
       showBox("studentsOutput", "Choose the columns above and look again.", true);

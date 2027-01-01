@@ -424,6 +424,7 @@
     f.date.value = start.date;
     f.start.value = start.time;
     f.end.value = end.time;
+    forgetFree();
   }
 
   /** The times of the form. An evening booking may end after midnight. */
@@ -436,6 +437,14 @@
   const freeRooms = (f) => api(`/api/v1/scheduler/free-rooms?${new URLSearchParams({
     tenant_id: state.tenantId, ...chosenTimes(f), min_capacity: f.people || 1, ...(f.building ? { building_id: f.building } : {}),
   })}`).then((r) => r.rooms);
+
+  // A list of free rooms is about one time, one number of people and one building. "Book" in it takes the time of the form, so it goes when they change.
+  const wanted = () => JSON.stringify(["date", "start", "end", "people", "building"].map((name) => $("bookingForm").elements[name].value));
+  let listIsFor = ""; // empty: what is shown is no list
+  function forgetFree() {
+    if (listIsFor && listIsFor !== wanted()) $("bookingResult").classList.add("hidden");
+  }
+  $("bookingForm").addEventListener("input", forgetFree);
 
   const freeRow = (r) => `<li><div><strong>${esc(r.code)}</strong> ${esc(r.name)}<div class="muted">${esc(r.building_name)}, ${esc(r.floor_name)}, ${plural(r.capacity, "seat")}${r.free_until ? `, free until ${esc(until(r.free_until))}` : ""}</div></div>
     <div class="inline-actions">${may("book") ? `<button type="button" class="btn primary" data-act="bookThis" data-id="${esc(r.space_id)}">Book ${esc(r.code)}</button>` : ""}
@@ -450,7 +459,10 @@
   actions.showFree = async () => {
     if (!checked()) return;
     const f = fields();
+    const asked = wanted();
     const rooms = await freeRooms(f);
+    if (asked !== wanted()) return; // changed meanwhile: this list is about the old time
+    listIsFor = asked;
     showBox("bookingResult", { html: rooms.length
       ? `<h3>${plural(rooms.length, "room")} free ${esc(inWords(f))}</h3><ul class="rows">${rooms.slice(0, 30).map(freeRow).join("")}</ul>${rooms.length > 30 ? `<p class="muted">And ${rooms.length - 30} more. Choose a building to see fewer.</p>` : ""}`
       : `<p>No room for ${plural(Number(f.people || 1), "person", "people")} is free ${esc(inWords(f))}. Try another time or building.</p>` });
@@ -458,6 +470,8 @@
   };
 
   async function book(f, spaceId, anyway = false) {
+    const asked = wanted();
+    listIsFor = "";
     try {
       const res = await send("POST", "/api/v1/scheduler/book", {
         ...chosenTimes(f), title: f.title, course_code: f.title, min_capacity: Number(f.people), preferred_space_id: spaceId || null,
@@ -481,8 +495,10 @@
       const told = err.reason === "room-held" && (await send("POST", "/api/v1/scheduler/ask-for-room", { space_id: spaceId, ...chosenTimes(f) }).catch(() => ({}))).told;
       const [reason, others] = err.message.split(/ (?=Free then: |No other suitable room)/);
       const free = others?.startsWith("Free then") ? (await freeRooms({ ...f, building: "" })).slice(0, 3) : [];
+      listIsFor = free.length ? asked : "";
       showBox("bookingResult", { html: `<p>${esc(reason)}${told ? " We told them that you would like it." : ""}</p>${free.length ? `<p>These rooms are free then:</p><ul class="rows">${free.map(freeRow).join("")}</ul>`
         : others ? "<p>No other suitable room is free then. Try another time.</p>" : ""}` }, true);
+      forgetFree();
       return undefined;
     } finally {
       $("bookingResult").scrollIntoView({ block: "nearest" });
@@ -557,8 +573,11 @@
   $("icsFile").addEventListener("change", async (e) => {
     calendarText = "";
     $("btnImportIcs").classList.add("hidden");
-    if (!e.target.files[0]) return;
-    const text = await readFile(e.target.files[0]);
+    $("icsOutput").classList.add("hidden");
+    const file = e.target.files[0];
+    if (!file) return;
+    const text = await readFile(file);
+    if (file !== e.target.files[0]) return; // another file was chosen meanwhile
     const events = readCalendar(text);
     if (!events.length) return showBox("icsOutput", "This is not a calendar file, or it is empty.", true);
     const known = events.filter((v) => roomNamed(v.LOCATION));

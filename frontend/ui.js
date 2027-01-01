@@ -367,6 +367,16 @@ function onSubmit(target, work) {
   });
 }
 
+/**
+ * What a page says about a form is right only until the form is changed: then `forget` takes it away.
+ * An answer may also come later than the change. So: `const still = look();` before asking, and `if (!still()) return;` after it.
+ */
+function untilChanged(form, forget) {
+  let turn = 0;
+  $(form).addEventListener("input", (e) => { turn += 1; forget(e); });
+  return () => { const mine = turn += 1; return () => mine === turn; };
+}
+
 /** Run something when a list or a switch changes. When it is refused, the old choice comes back. */
 function onChange(id, work) {
   const el = $(id);

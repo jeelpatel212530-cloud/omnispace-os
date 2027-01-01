@@ -595,6 +595,101 @@ def a_changed_import_is_looked_at_again(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def a_list_of_free_rooms_is_about_the_form(browser: Browser) -> None:
+    """ "Book" in the list takes the time of the form. So the list goes when another time is chosen, and stays while the name is typed."""
+    w = Window(browser, "teacher")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="book"]')
+    day, other = page.evaluate("() => [addDays(campusParts().date, 47), addDays(campusParts().date, 48)]")
+    for name, value in (("date", day), ("start", "06:00"), ("end", "07:00"), ("people", "5")):
+        page.fill(f'#bookingForm [name="{name}"]', value)
+    out, free = page.locator("#bookingResult"), page.get_by_role("button", name="Show free rooms")
+    for name, value, back in (("date", other, day), ("end", "08:00", "07:00"), ("people", "6", "5")):
+        free.click()
+        expect(out).to_contain_text("free")
+        page.fill('#bookingForm [name="title"]', f"Before {name}")
+        expect(out).to_be_visible()
+        page.fill(f'#bookingForm [name="{name}"]', value)
+        expect(out).to_be_hidden()
+        page.fill(f'#bookingForm [name="{name}"]', back)
+    held = []
+    page.route("**/scheduler/free-rooms?*", held.append)
+    with page.expect_request("**/scheduler/free-rooms?*"):
+        free.click()
+    page.fill('#bookingForm [name="date"]', other)
+    page.wait_for_timeout(200)
+    with page.expect_response("**/scheduler/free-rooms?*"):
+        held[0].continue_()
+    page.wait_for_timeout(300)
+    expect(out).to_be_hidden()
+    page.unroute_all(behavior="ignoreErrors")
+    page.fill('#bookingForm [name="title"]', "Botany walk")
+    free.click()
+    out.locator('[data-act="bookThis"]').first.click()
+    expect(out).to_contain_text("Booked: Botany walk")
+    page.fill('#bookingForm [name="date"]', day)  # what was booked stays true
+    expect(out).to_contain_text("Booked: Botany walk")
+    out.get_by_role("button", name="Cancel this booking").click()
+    page.locator("dialog [data-yes]").click()
+    expect(out).to_be_hidden()
+    assert not w.errors, w.errors
+
+
+def old_answers_go_when_the_form_changes(browser: Browser) -> None:
+    """A list of students, a connected list, a calendar file and "What if": what was found is about the form as it was."""
+    w = Window(browser, "institution-owner")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="import"]')
+    # A table, and which column is what.
+    page.select_option('#sourceWhere [name="kind"]', "FILE")
+    page.select_option('#sourceWhere [name="what"]', "ROOMS")
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("Rooms", [["Room No", "Seats", "Places"], ["Q-901", 30, 31], ["Q-902", 40, 41]])))
+    page.click("#btnFindData")
+    page.fill('#sourceColumns [name="building"]', "Quartz Block")
+    show = page.get_by_role("button", name="Show what would happen")
+    show.click()
+    expect(page.locator("#sourceOutput")).to_contain_text("2 rooms to add")
+    expect(page.locator("#sourceConnect")).to_be_visible()
+    page.select_option('#sourceColumns [name="col_capacity"]', "Places")
+    expect(page.locator("#sourceOutput")).to_be_hidden()
+    expect(page.locator("#sourceConnect")).to_be_hidden()
+    held = []
+    page.route("**/preview*", held.append)
+    with page.expect_request("**/preview*"):
+        show.click()
+    page.set_input_files('#sourceWhere [name="file"]', _excel(("Others", [["Room No", "Seats"], ["Q-903", 30]])))
+    page.wait_for_timeout(200)
+    with page.expect_response("**/preview*"):
+        held[0].continue_()
+    page.wait_for_timeout(300)
+    for box in ("#sourceOutput", "#sourceConnect", "#sourceColumns"):
+        expect(page.locator(box)).to_be_hidden()
+    expect(page.locator("#sourceColumns .form-msg")).to_have_count(0)
+    page.unroute_all(behavior="ignoreErrors")
+    # A calendar file.
+    event = "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:old-1\nDTSTART:20270602T040000Z\nDTEND:20270602T050000Z\nSUMMARY:Ferns\nLOCATION:A103\nEND:VEVENT\nEND:VCALENDAR"
+    page.set_input_files("#icsFile", {"name": "t.ics", "mimeType": "text/calendar", "buffer": event.encode()})
+    expect(page.locator("#icsOutput")).to_contain_text("1 entry")
+    page.set_input_files("#icsFile", [])
+    expect(page.locator("#icsOutput")).to_be_hidden()
+    # What if.
+    page = w.open("tab-foresight")
+    page.fill('#whatIfForm [name="more_students"]', "50")
+    page.locator("#whatIfForm button[type=submit]").click()
+    expect(page.locator("#whatIfOutput")).to_be_visible()
+    page.fill('#whatIfForm [name="more_students"]', "60")
+    expect(page.locator("#whatIfOutput")).to_be_hidden()
+    # A building from words.
+    page = w.open("tab-spatial-stage5")
+    page.evaluate("() => document.querySelectorAll('#tab-spatial-stage5 details').forEach((d) => { d.open = true; })")
+    page.fill('#planWordsForm [name="prompt"]', "A building called Opal Block with 2 classrooms")
+    page.locator("#planWordsForm button[type=submit]").click()
+    expect(page.locator("#s5PromptOutput")).to_contain_text("Add this to the campus", timeout=20000)
+    page.fill('#planWordsForm [name="prompt"]', "A building called Opal Block with 3 classrooms")
+    expect(page.locator("#s5PromptOutput")).to_be_hidden()
+    assert not w.errors, w.errors
+
+
 def shifts_and_breaks(browser: Browser) -> None:
     """The admin divides the day; everybody sees each shift with its breaks, also a night shift that goes on after midnight."""
     w = Window(browser, "institution-owner")
@@ -1132,6 +1227,12 @@ def attendance_from_the_list_to_the_report(browser: Browser) -> None:
     expect(out).to_contain_text("does not say which group")
     expect(page.locator("#btnSaveStudents")).to_be_hidden()
     page.set_input_files('#studentsForm [name="file"]', {"name": "students.csv", "mimeType": "text/csv", "buffer": _students(12).encode()})
+    page.click("#studentsForm button[type=submit]")
+    expect(out).to_contain_text("15 students in 2 groups")
+    page.fill('#studentsForm [name="group"]', "CSE 9Z")  # another group: what was found is not true any more
+    expect(out).to_be_hidden()
+    expect(page.locator("#btnSaveStudents")).to_be_hidden()
+    page.fill('#studentsForm [name="group"]', "")
     page.click("#studentsForm button[type=submit]")
     expect(out).to_contain_text("15 students in 2 groups")
     assert "98765432" not in page.content()
@@ -2156,8 +2257,10 @@ def rooms_for_many_classes_and_the_admin_approves(browser: Browser) -> None:
     expect(page.locator("#allocWithout")).to_contain_text(f"too few seats for {largest + 1}")
     expect(page.locator("#allocButtons button")).to_have_count(0)
     page.locator("#allocLines tr", has=page.locator('[name=code][value="HUGE"]')).get_by_role("button", name="Remove this class").click()
+    expect(page.locator("#allocOld")).to_contain_text("worked out before that")  # a class is gone: the plan is about the old list
     page.get_by_role("button", name="Work it out").click()
     expect(page.locator("#allocWithout")).to_be_empty(timeout=60000)
+    expect(page.locator("#allocOld")).to_be_hidden()
     assert page.locator("#allocTable tbody tr").filter(has=page.locator('[data-act="allocRoom"]')).count() == 2
     page.locator('[data-act="allocRoom"]').first.click()
     page.locator('dialog.window [name="space_id"]').select_option(index=2)
@@ -2333,6 +2436,14 @@ def exams_from_the_list_to_the_timetable(browser: Browser) -> None:
     assert page.locator("#examTable tbody tr").count() == 3
     page.select_option("#examGroup", "4B")
     assert page.locator("#examTable tbody tr").count() == 1
+    old = page.locator("#examOld")
+    expect(old).to_be_hidden()
+    page.fill("#examForm [name=name]", "Mid-semester exams, changed")
+    expect(old).to_contain_text("worked out before that")
+    page.fill("#examForm [name=name]", "Mid-semester exams")
+    page.get_by_role("button", name="Work it out").click()
+    expect(old).to_be_hidden(timeout=60000)
+    expect(page.locator("#examResult")).to_be_visible(timeout=60000)
     s.open("tab-exams")
     expect(s.page.locator("#examPlans")).to_contain_text("No exams are published yet")
     page.get_by_role("button", name="Look for another plan").click()
@@ -2822,7 +2933,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
