@@ -120,3 +120,36 @@ def follows(missing: Set[str], answer: str, given: str) -> bool:
             return True
         left = still
     return False
+
+
+_MORE = re.compile(r"(?<![\d:])(\d{1,2}):(\d\d)\s*(\+|plus|-|−|–|minus)\s*(?:(\d{1,2})\s*(?:hours?|h)\b)?\s*(?:and\s+|,\s*)?(?:(\d{1,3})\s*(?:minutes?|min)\b)?\s*(?:=|→|is|are|makes)\s*(\d{1,2}):(\d\d)(?![\d:])", re.I)
+_LATER = re.compile(rf"\b(\d{{1,2}})\s+{_MONTH}\s*(\+|plus|-|−|–|minus)\s*(\d{{1,3}})\s+(days?|weeks?)\s*(?:=|→|is|makes)\s*(\d{{1,2}})\s+{_MONTH}\b", re.I)
+
+
+def steps_corrected(text: str, year: int) -> str:
+    """ "13:30 + 40 minutes = 14:20, 14:20 + 20 minutes = 14:40": each step with its right result, and the next one goes on with that."""
+    at = 0
+    while found := _MORE.search(text, at):
+        way = 1 if found[3].lower() in ("+", "plus") else -1
+        if not (found[4] or found[5]):
+            at = found.end()
+            continue
+        then = (60 * int(found[1]) + int(found[2]) + way * (60 * int(found[4] or 0) + int(found[5] or 0))) % 1440
+        right, said = f"{then // 60:02d}:{then % 60:02d}", f"{found[6]}:{found[7]}"
+        rest = text[found.start(6):]
+        if right != said.zfill(5):
+            rest = re.sub(rf"(?<![\d:]){said}(?![\d:])", right, rest)
+        text = text[:found.start(6)] + rest
+        at = found.start(6)  # the result may be the beginning of the next step
+    at = 0
+    while found := _LATER.search(text, at):
+        at = found.start(6)
+        months = [next(k for k, m in enumerate(_MONTHS, 1) if m.startswith(found[g].lower()[:3])) for g in (2, 7)]
+        try:
+            then = date(year, months[0], int(found[1])) + timedelta(days=(1 if found[3].lower() in ("+", "plus") else -1) * int(found[4]) * (7 if found[5].lower().startswith("week") else 1))  # type: ignore[assignment]
+        except ValueError:
+            continue
+        right, said = f"{then.day} {_MONTHS[then.month - 1].title()}", f"{found[6]} {found[7]}"  # type: ignore[attr-defined]
+        if (then.day, then.month) != (int(found[6]), months[1]):  # type: ignore[attr-defined]
+            text = text[:at] + re.sub(rf"(?<!\d){re.escape(said)}\b", right, text[at:], flags=re.I)
+    return text

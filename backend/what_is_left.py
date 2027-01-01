@@ -74,6 +74,12 @@ def on_which_date(question: str, year: int, passages: Sequence[str]) -> List[str
     if not re.search(r"\b(?:when|which\s+(?:date|day)|what\s+(?:date|day)|until|till|by|over|end|ends|last)\b", question, re.I):
         return []
     asked = {w[:5] for w in re.findall(r"[a-z]{4,}", question.lower())} - {"when", "which", "date", "until", "what", "does", "last", "long", "days", "weeks"}
+    begins = re.search(rf"\b{_DATE}\b", in_digits(question), re.I)
+    if begins and re.search(r"\b(?:once\s+a\s+week|every\s+week|weekly|each\s+week)\b", question, re.I) and re.search(r"\b(?:last|end|ends|over|finish\w*)\b", question, re.I):
+        for text in passages:
+            held = {int(n) for n in re.findall(r"\b(?:has|have|with|of|takes|lasts)\s+(\d{1,2})\s+(?:evenings|lessons|sessions|classes|meetings|days)\b", digits(in_digits(text)), re.I)}
+            if len(held) == 1 and asked & {w[:5] for w in re.findall(r"[a-z]{4,}", _SENTENCES.split(text)[0].lower())} and (then := _moved(begins[1], begins[2], str(n := held.pop() - 1), "weeks", False, year)):
+                return [f"{n + 1} times, once a week: {n} weeks after {begins[1]} {begins[2].title()} is {then.day} {_MONTHS[then.month - 1].title()}."]
     for text in passages:
         lines = _SENTENCES.split(digits(in_digits(text)))
         for i, s in enumerate(lines):

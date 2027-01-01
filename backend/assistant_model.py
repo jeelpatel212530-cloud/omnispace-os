@@ -28,7 +28,7 @@ from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.over_time import by_time
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
-from backend.steps import follows
+from backend.steps import follows, steps_corrected
 from backend.quantities import _PRICE, attempts, can_be_worked_out, compared, counted, dates_compared, days_ahead, days_between, days_compared, digits, full_marks, how_long, in_digits, last_of_them, lengths, made_of, next_ones, one_more, part_needed, quantities, saved, sums_corrected, sums_that_are_right, the_rest, times_compared, usual_day, without_it, worked_out, years_on
 from backend.what_is_left import what_is_left
 from backend.worked_times import at_the_end, worked_times
@@ -57,6 +57,7 @@ TOOLS = [
 ]
 NO_TOOL_YET = "You answered without a tool. Call the tool that fits this question now: {question}"
 NOT_GIVEN = "Your answer holds a number or a day that no tool gave: {numbers}. Say your answer once more, in whole sentences and with the numbers of the tools only."
+IN_STEPS = " For a time or a date write every step with its result, like '9:30 + 40 minutes = 10:10, 10:10 + 15 minutes = 10:25' or '11 January + 7 weeks = 1 March', and then say what it comes to."
 SHOW_THE_SUM = " If you add or multiply, write both numbers too, like '3 days at 7 are 21'."
 OTHER_LANGUAGE = "Answer once more, in the language of the question: {question}"
 CODES = "Write the codes of rooms exactly as they are, in Latin letters: {codes}. Say it once more in the language of the question."
@@ -578,7 +579,7 @@ def ask_model(
     def once_more(text: str) -> bool:
         """Whether something is told or shown to the model after which it may answer better: numbers it made up, or passages it did not look for."""
         wrong, rooms = not_given(text), _FREE_ROOM.findall(" ".join(known))
-        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) + (SHOW_THE_SUM if _PRICE.search(in_english or question) or re.search(r"\bhow\s+(?:many|long|much)\b", in_english or question, re.I) else "") + (f" This was worked out and is right: {' '.join(sums[:2])}" if sums else "") if wrong else ""
+        again = NOT_GIVEN.format(numbers=", ".join(sorted(wrong))) + (SHOW_THE_SUM if _PRICE.search(in_english or question) or re.search(r"\bhow\s+(?:many|long|much)\b", in_english or question, re.I) else "") + (IN_STEPS if reckons_well and re.search(r"\b(?:when|what\s+time|which\s+(?:date|day)|until|by\s+when|how\s+(?:long|late))\b", in_english or question, re.I) else "") + (f" This was worked out and is right: {' '.join(sums[:2])}" if sums else "") if wrong else ""
         if not again and other_price(text):
             again = WORKED_OUT.format(sums=" ".join(sums[:2]))
         if not again and _only_asks(text, question):
@@ -672,6 +673,8 @@ def ask_model(
             message["content"] = _THOUSANDS.sub("\u202f", message["content"] or "")
             if sources and not message["tool_calls"]:
                 message["content"] = sums_corrected(message["content"], _given(known) | asked_for())
+                if reckons_well:
+                    message["content"] = steps_corrected(message["content"], int(re.findall(r"20\d\d", now)[0]))
             if not message["tool_calls"] and not done.tools and turn == 0:  # small models forget it: then the documents are looked through for them
                 if documents(look_for):
                     ready("search_documents", {"query": look_for}, use("search_documents", {"query": look_for})[:TOOL_TEXT])

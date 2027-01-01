@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.steps import follows
+from backend.steps import follows, steps_corrected
 
 EXAM = "The exam has three parts of 40 minutes each and a break of 20 minutes. It starts at 10:15. The fee is 1,300 rupees; a repeat costs half. The exam is on 20 May, and registration ends 14 days before."
 JOB = "Helpers earn 80 rupees an hour and work at most 15 hours a week. On Sundays they get 30 percent more. Lunch for 45 rupees is deducted each day."
@@ -28,6 +28,17 @@ class TestSteps(unittest.TestCase):
             ({"82", "50"}, "That is 82.50 rupees for each of you.", "A table costs 330 rupees. We are 4."),
         ):
             self.assertTrue(follows(missing, answer, given), answer)
+
+    def test_steps_are_corrected(self) -> None:
+        for said, right in (
+            ("13:30 + 40 minutes = 14:20, 14:20 + 20 minutes = 14:40, so it begins at 14:40.", "13:30 + 40 minutes = 14:10, 14:10 + 20 minutes = 14:30, so it begins at 14:30."),
+            ("9:30 + 2 hours and 35 minutes = 12:05.", "9:30 + 2 hours and 35 minutes = 12:05."),
+            ("23:50 plus 20 minutes is 0:20.", "23:50 plus 20 minutes is 00:10."),
+            ("11 January + 7 weeks = 8 February. The last evening is 8 February.", "11 January + 7 weeks = 1 March. The last evening is 1 March."),
+            ("12 March - 21 days = 21 February", "12 March - 21 days = 19 February"),
+            ("It is open from 9:30 to 10:15.", "It is open from 9:30 to 10:15."),
+        ):
+            self.assertEqual(steps_corrected(said, 2027), right)
 
     def test_what_does_not(self) -> None:
         for missing, answer, given in (

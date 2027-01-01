@@ -12,6 +12,10 @@ class TestWorkedTimes(unittest.TestCase):
         exam = "Sign language exam. It starts at 10:15. There are three parts of 40 minutes each and a break of 20 minutes."
         self.assertEqual(at_the_end("When is the sign language exam over?", [exam]), ["10:15 and 2 hours and 20 minutes are 12:35."])
 
+    def test_two_parts_with_names(self) -> None:
+        exam = "Diving exam. The exam has a written part of 30 minutes and a practical part of 50 minutes, with 15 minutes in between. It starts at 9:00."
+        self.assertEqual(at_the_end("When is the diving exam over?", [exam]), ["09:00 and 1 hours and 35 minutes are 10:35."])
+
     def test_when_somebody_arrives(self) -> None:
         self.assertEqual(arrival("When am I at the hospital if I take the bus at 12:40?", BUS), ["12:40 and 25 minutes are 13:05."])
         self.assertEqual(arrival("What time do we arrive with the bus at 7:50 pm?", BUS), ["19:50 and 25 minutes are 20:15."])

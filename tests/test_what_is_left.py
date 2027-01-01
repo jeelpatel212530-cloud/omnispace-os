@@ -55,6 +55,10 @@ class TestWhatIsLeft(unittest.TestCase):
                                ("How much money does the book fair give at most?", ["4 times 5000 rupees is 20000 rupees."]), ("How much can our club get from the book fair at most?", [])):
             self.assertEqual(what_is_left(question, 2027, [fair]), said, question)
 
+    def test_the_last_of_some_weeks(self) -> None:
+        yoga = "Yoga. A yoga course has six lessons. It costs 900 rupees."
+        self.assertEqual(what_is_left("The yoga course begins on 20 January and is held once a week. When is the last lesson?", 2027, [yoga]), ["6 times, once a week: 5 weeks after 20 January is 24 February."])
+
     def test_nothing_is_said_in_doubt(self) -> None:
         for question in ("When does the swimming exam begin?", "What do I pay for the badge?", "How many people are in the water?", "What do I get for 2 hours after 18:00?", "When is the library open?"):
             self.assertEqual(what_is_left(question, 2027, [POOL, KIOSK]), [], question)
