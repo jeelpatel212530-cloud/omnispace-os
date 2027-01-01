@@ -28,6 +28,12 @@ class TestPutTogether(unittest.TestCase):
         self.assertEqual(put_together("How much cheaper is a swim with the card?", [POOL]), ["400 rupees for 20 are 20 rupees for one swim, and that is less than 25 rupees by 5 rupees."])
         self.assertEqual(put_together("How much do I save with the card for 20 swims?", [POOL]), [])
 
+    def test_something_that_is_taken_along(self) -> None:
+        ferry = "Ferry. Ferry. The ferry goes every hour. A crossing costs 20 rupees. Bicycles are taken along for 12 rupees. Dogs travel free."
+        self.assertEqual(put_together("What does one crossing with my bicycle cost?", [ferry]), ["20 rupees and 12 rupees are 32 rupees."])
+        for other in ("What does one crossing cost?", "What does a crossing with my dog cost?", "What does the bicycle cost on the ferry?", "What do I pay extra for a crossing with my bicycle?"):
+            self.assertEqual(put_together(other, [ferry]), [], other)
+
     def test_in_the_weeks_before(self) -> None:
         self.assertEqual(in_the_time_before("My exams begin in 12 days. Is there still help with writing?", [HELP]), ["12 days before is within the 3 weeks before, so it is not possible then."])
         self.assertEqual(in_the_time_before("The exams start in five weeks. Is there help with writing?", [HELP]), ["5 weeks before is earlier than the 3 weeks before."])

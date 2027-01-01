@@ -78,6 +78,21 @@ def one_with_the_card(question: str, passages: Sequence[str]) -> List[str]:
     return []
 
 
+def taken_along(question: str, passages: Sequence[str]) -> List[str]:
+    """ "What do I pay for one ride with my bicycle?", when a ride costs 15 rupees and bicycles are taken along for 10."""
+    asked = re.search(r"\b(?:an?|one|the|each|every|single)\s+(?:single\s+)?([a-z]{3,})\s+(?:together\s+)?with\s+(?:my|a|an|one|our|the)\s+(?:(?:own|big|small|little|large|old|new)\s+)?([a-z]{3,}?)s?\b(?!\s+(?:card|pass|discount|ticket))", question, re.I)
+    if not asked or not re.search(r"\b(?:costs?|pay|price|how\s+much|charged?|owe)\b", question, re.I) or re.search(r"\b\d+\b|\bwe\b|\bextra\b|\bmore\b", in_digits(question).replace("1 ", " "), re.I):
+        return []
+    thing, along = re.escape(asked[1].lower()), re.escape(asked[2].lower())
+    for text in passages:
+        plain = digits(text)
+        base = re.findall(rf"\b(?:an?|one|each|every|the)\s+(?:single\s+)?{thing}\s+costs?\s+(\d+)\s*rupees", plain, re.I)
+        extra = re.findall(rf"\b{along}s?\s+(?:is|are|can\s+be|may\s+be|go|goes|comes?|travels?)?\s*(?:taken|brought|carried|taken\s+along|along|extra|allowed|transported)?\s*(?:along|with\s+you|too|in)?\s*(?:for|costs?|at)\s+(\d+)\s*rupees", plain, re.I)
+        if len(set(base)) == len(set(extra)) == 1:
+            return [f"{base[0]} rupees and {extra[0]} rupees are {int(base[0]) + int(extra[0])} rupees."]
+    return []
+
+
 def in_the_time_before(question: str, passages: Sequence[str]) -> List[str]:
     """ "The exams begin in ten days. Is there still help?", when there is none in the two weeks before the exams."""
     for until in re.finditer(r"\b([a-z]{4,})\b[^.?!]{0,30}?\b(?:in|only)\s+(\d{1,2})\s+(day|week|month)s?\b(?!\s+ago)", in_digits(question), re.I):
@@ -138,7 +153,7 @@ def within_the_hours(question: str, passages: Sequence[str]) -> List[str]:
 
 def put_together(question: str, passages: Sequence[str]) -> List[str]:
     """What is paid in all, for a question in English."""
-    return with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages)
+    return with_what_is_rented(question, passages) or days_and_a_fee(question, passages) or one_with_the_card(question, passages) or taken_along(question, passages)
 
 
 _CLOSES = re.compile(r"\b(?:clos(?:e|es|ed|ing)|shuts?|ends?|until\s+(?:when|what\s+time)|how\s+long\b[^?]*\bopen)\b", re.I)
