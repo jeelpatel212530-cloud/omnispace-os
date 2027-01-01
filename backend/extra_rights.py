@@ -63,6 +63,7 @@ RIGHTS: Tuple[Right, ...] = (
         {TEACHER: "PART", MANAGER: "YES"}, _raised(MEMBER, TEACHER, to=MANAGER),
         ("POST /api/v1/etl/sanitize-csv", "POST /api/v1/connectors/calendar/ics-import", "POST /api/v1/scheduler/days-off",
          "DELETE /api/v1/scheduler/days-off/{day_id}", "PUT /api/v1/scheduler/day-plan", "GET /api/v1/scheduler/teachers", "POST /api/v1/scheduler/teachers",
+         "PUT /api/v1/scheduler/subjects/colour",
          "DELETE /api/v1/scheduler/events/{event_id}",
          f"PUT {YEAR}", f"POST {YEAR}/entries", f"PUT {YEAR}/entries/{{day_id}}", f"DELETE {YEAR}/entries/{{day_id}}", f"POST {YEAR}/take",
          f"GET {EXAMS}", f"GET {EXAMS}/plans/{{plan_id}}/plan.csv", f"POST {EXAMS}/read-file", f"POST {EXAMS}/plans", f"PUT {EXAMS}/plans/{{plan_id}}",

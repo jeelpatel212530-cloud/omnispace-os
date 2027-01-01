@@ -97,7 +97,10 @@
 
   async function drawRoles() {
     if (!roles.data && !may("peopleList")) $("extraRoles").open = true; // the only thing here for a head of department
-    const d = roles.data = await api(withRole(`${org()}/custom-roles`));
+    const mine = roles.asked = (roles.asked || 0) + 1;
+    const d = await api(withRole(`${org()}/custom-roles`));
+    if (mine !== roles.asked) return; // asked again meanwhile: this answer may be older than what was just saved
+    roles.data = d;
     if (!Object.keys(roles.draft).length) roles.draft = emptyDraft();
     settle("crMultiRoleToggle", d.allow_multiple_custom_roles);
     drawParents();

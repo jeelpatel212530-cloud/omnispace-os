@@ -67,6 +67,9 @@ function until(moment) {
   return date === campusParts().date ? time : `${dayName(date)}, ${time}`;
 }
 
+/** The style of a subject's colour. A booking made by hand has none. */
+const colourOf = (n) => (Number.isInteger(n) ? `sc sc${n}` : "");
+
 const span = (start, end) => `${clock(start)}–${clock(end)}`;
 
 function minutesInWords(minutes) {

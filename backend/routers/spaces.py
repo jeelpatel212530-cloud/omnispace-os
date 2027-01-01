@@ -47,6 +47,7 @@ from backend.deps import (
     spatial_ai_engine,
     storage_engine,
     store,
+    subject_colours,
     teachers,
     tenant_vault,
     triage_engine,
@@ -590,6 +591,7 @@ def _classes_for(tenant_id: str, viewer_role: str, start: datetime, end: datetim
     """
     me, visiting = _session_email(request), bool(request and (_current_session(request) or {}).get("visiting"))
     classes = store.classes_between(tenant_id, start, end)
+    subject_colours.show(tenant_id, classes)
     if not visiting:
         teachers.show(tenant_id, classes, viewer_role, me)
     for ev in classes:
@@ -859,6 +861,34 @@ def save_day_plan(req: DayPlanReq, request: Request) -> Dict[str, Any]:
     try:
         tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
         return day_plan.save(tenant_id, role, [s.model_dump() for s in req.shifts], [b.model_dump() for b in req.breaks])
+    except Exception as exc:
+        _handle_err(exc)
+
+
+class ColourReq(Body):
+    tenant_id: str
+    role: str = ""
+    course: str = Field(max_length=200)
+    colour: int
+
+
+@router.get("/api/v1/scheduler/subjects")
+def get_subjects(request: Request, tenant_id: str = Query(...), course: str = Query("", max_length=200)) -> Dict[str, Any]:
+    """The classes of students that have a timetable, and for one subject its colour and the ones that are taken."""
+    try:
+        _authorize(request, tenant_id)
+        store._assert_tenant(tenant_id)
+        return subject_colours.overview(tenant_id, course)
+    except Exception as exc:
+        _handle_err(exc)
+
+
+@router.put("/api/v1/scheduler/subjects/colour")
+def choose_subject_colour(req: ColourReq, request: Request) -> Dict[str, Any]:
+    """Another colour for a subject. Refused if a subject of the same classes has it."""
+    try:
+        tenant_id, role = _resolve_actor(request, req.tenant_id, req.role)
+        return subject_colours.choose(tenant_id, role, req.course, req.colour)
     except Exception as exc:
         _handle_err(exc)
 

@@ -117,7 +117,7 @@
     const table = [...byDay].map(([day, sittings]) => {
       const rows = sittings.filter((s) => !chosen || isFor(s, chosen));
       return rows.length ? `<h4>${esc(dayName(day, true))}</h4><div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>Exam</th><th>Groups</th><th>Rooms</th></tr></thead>
-        <tbody>${rows.map((s) => `<tr><td>${esc(span(s.start_time, s.end_time))}</td><td><strong>${esc(s.code)}</strong>${s.title && s.title !== s.code ? `<div class="muted">${esc(s.title)}</div>` : ""}</td>
+        <tbody>${rows.map((s) => `<tr><td>${esc(span(s.start_time, s.end_time))}</td><td><span class="subject ${colourOf(s.colour)}">${esc(s.code)}</span>${may("subjectColour") && s.colour != null ? ` <button type="button" class="link" data-act="examColour" data-course="${esc(s.code)}" aria-label="Change the colour of ${esc(s.code)}">Colour</button>` : ""}${s.title && s.title !== s.code ? `<div class="muted">${esc(s.title)}</div>` : ""}</td>
           <td>${esc(s.groups.join(", "))}</td><td><ul class="plain-list">${rooms(s)}</ul></td></tr>`).join("")}</tbody></table></div>` : "";
     }).join("");
     fill("examNotes", planner ? [...r.notes, ...(r.best_possible ? [] : ["This plan keeps every rule. With more time a better spread of the days might be found."])].map((n) => `<li>${esc(n)}</li>`).join("") : "");
@@ -139,6 +139,7 @@
     ].filter(Boolean).join(""));
     drawCompare(p, planner);
   }
+  actions.examColour = ({ course }) => window.chooseSubjectColour(course, draw);
   const groupsOf = (r) => [...new Map(r.sittings.flatMap((s) => s.groups).map((g) => [g.toLowerCase(), g])).values()].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
   const departmentsOf = (r) => [...new Set(r.sittings.map((s) => s.department).filter(Boolean))].sort();
   const isFor = (s, chosen) => (chosen.startsWith("d:") ? s.department === chosen.slice(2) : s.groups.some((g) => g.toLowerCase() === chosen.slice(2).toLowerCase()));

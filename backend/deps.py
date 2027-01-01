@@ -76,6 +76,7 @@ from backend.engines import (
 from backend.building_plans import BuildingPlans
 from backend.exam_seats import ExamSeats
 from backend.foresight import Foresight
+from backend.subject_colours import SubjectColours
 from backend.supervisor import Supervisor, recognised
 from backend.exams import ExamPlanner
 from backend.allocation import RoomPlanner
@@ -170,6 +171,7 @@ etl_engine = SanitizedETLWorker(store)
 scheduler_engine = PriorityPreemptionScheduler(store, rbac)
 days_off = DaysOff(store)
 day_plan = DayPlan(store)
+subject_colours = SubjectColours(store)
 festive = Festive(store)
 year = Year(store, days_off, festive)
 telemetry_engine = TelemetryAndGhostRoomEngine(store, rbac)
@@ -651,7 +653,7 @@ NEWS_FOR_EVERYONE = frozenset({
     "QR_CHECK_IN", "QR_CLAIM_ADHOC", "EARLY_RELEASE", "SCHEDULE_BOOKED", "SCHEDULE_CANCELLED", "SCHEDULE_MOVED", "CALENDAR_ICS_SYNC",
     "TIMETABLE_CSV_IMPORTED", "HIERARCHY_CASCADE", "BUILDING_CHANGED", "BUILDING_DELETED", "BUILDING_MODE_CHANGED", "ROOM_CHANGED", "ROOM_DELETED",
     "ARCHITECTURAL_UNIT_ADDED", "CAMPUS_AREA_ADDED", "SPATIAL_LAYOUT_PUBLISHED", "WORK_ORDER_CREATED", "WORK_ORDER_ACKNOWLEDGED", "WORK_ORDER_RESOLVED",
-    "DAYS_OFF_CHANGED", "DAY_PLAN_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
+    "DAYS_OFF_CHANGED", "DAY_PLAN_CHANGED", "SUBJECT_COLOUR_CHANGED", "EXAMS_PUBLISHED", "EXAMS_WITHDRAWN", "ROOM_PLAN_APPROVED", "ROOM_PLAN_WITHDRAWN", "ROOM_TURNOVER_COMPLETE", "GHOST_ROOM_RELEASED", "CLASSES_NOT_CHECKED_IN", "ROOM_WANTED", "SYSTEM_BOOT",
 })
 
 

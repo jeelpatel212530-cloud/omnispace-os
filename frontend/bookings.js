@@ -4,7 +4,7 @@
  */
 (() => {
   const TAB = "tab-scheduler";
-  const view = { name: "timetable", span: "day", date: "", building: "", room: "", shift: "" };
+  const view = { name: "timetable", span: "day", date: "", building: "", room: "", shift: "", group: "" };
   let classes = []; // what the timetable shows now
   let asked = 0;
 
@@ -31,6 +31,7 @@
     fillSelect("ttRoom", [["", "All rooms"], ...rooms.map((s) => [s.space_id, `${s.code}, ${s.name}`])]);
     if (view.room && !rooms.some((s) => s.space_id === view.room)) view.room = "";
     $("ttRoom").value = view.room;
+    drawGroups();
     fillSelect("bookRoom", [["", "The smallest free room that fits"], ...roomOptions()]);
     if (["timetable", "mine"].includes(view.name)) await drawTimetable();
     if (!$("bookingForm").elements.date.value) proposeTime();
@@ -59,10 +60,60 @@
     else if (view.room) query.set("space_id", view.room);
     const answer = await api(`/api/v1/scheduler/classes?${query}`);
     if (mine !== asked) return; // somebody chose something else in the meantime
-    classes = answer.classes.filter((c) => c.status !== "CANCELLED" && (view.name === "mine" || !view.building || roomById(c.space_id)?.building_id === view.building));
+    classes = answer.classes.filter((c) => c.status !== "CANCELLED" && (view.name === "mine" || ((!view.building || roomById(c.space_id)?.building_id === view.building) && (!view.group || (c.groups || []).includes(view.group)))));
     fill("timetable", view.name === "mine" ? myList() : view.span === "week" ? week(from) : day(from));
     lookForSameNames();
   }
+
+  // ---- one class of students, and the colours of its subjects: backend/subject_colours.py ---------
+  let [groups, groupsAreOf] = [[], null];
+  async function drawGroups() {
+    if (groupsAreOf !== state.data) {
+      const now = groupsAreOf = state.data;
+      const found = state.data.branch?.visiting ? null : await api(`/api/v1/scheduler/subjects?tenant_id=${here()}`).catch(() => null);
+      if (groupsAreOf !== now) return;
+      groups = found?.groups || [];
+    }
+    fillSelect("ttGroup", [["", "All groups"], ...groups.map((g) => [g, g])]);
+    $("ttGroup").closest("label").classList.toggle("hidden", !groups.length);
+    if (view.group && !groups.includes(view.group)) { view.group = ""; drawTimetable(); }
+    $("ttGroup").value = view.group;
+  }
+  $("ttGroup").addEventListener("change", (e) => {
+    view.group = e.target.value;
+    if (view.group) Object.assign(view, { span: "week", room: "", building: "" }); // the timetable of one class is its week
+    draw();
+  });
+  const COLOUR_NAMES = ["Red", "Brown", "Ochre", "Olive", "Green", "Pine", "Petrol", "Sea blue", "Blue", "Indigo", "Purple", "Plum",
+    "Light red", "Light brown", "Light ochre", "Light olive", "Light green", "Turquoise", "Light petrol", "Sky blue", "Light indigo", "Violet", "Orchid", "Rose"];
+  /** Every colour for one subject. Those of the other subjects of its classes cannot be chosen, and say whose they are. */
+  window.chooseSubjectColour = async (course, after) => {
+    const { subject } = await api(`/api/v1/scheduler/subjects?${new URLSearchParams({ tenant_id: state.tenantId, course })}`);
+    if (!subject) throw new Error("This subject is not in the timetable any more.");
+    const dialog = openDialog(`<h2>The colour of ${esc(subject.course)}</h2><p class="muted">It counts for everybody, in the timetable and in the exams. A crossed out colour belongs to another subject of the same class.</p>
+      <div class="colours" role="group" aria-label="Colours">${COLOUR_NAMES.map((name, n) => {
+        const by = subject.taken[n];
+        const said = by ? `${name}, belongs to ${by}` : name;
+        return `<button type="button" class="swatch sc${n}" data-n="${n}" aria-pressed="${n === subject.colour}" ${by ? "disabled" : ""} title="${esc(said)}" aria-label="${esc(said)}">${by ? "✕" : n === subject.colour ? "✓" : ""}</button>`;
+      }).join("")}</div>
+      <p class="form-msg error hidden" role="alert"></p><div class="inline-actions"><button type="button" class="btn" data-close>Close</button></div>`, `The colour of ${subject.course}`);
+    dialog.querySelector(".colours").addEventListener("click", async (e) => {
+      const button = e.target.closest("[data-n]");
+      if (!button) return;
+      try {
+        await send("PUT", "/api/v1/scheduler/subjects/colour", { course, colour: Number(button.dataset.n) });
+      } catch (err) { // somebody else was faster
+        const msg = dialog.querySelector(".form-msg");
+        msg.textContent = err.message;
+        msg.classList.remove("hidden");
+        return;
+      }
+      dialog.close();
+      toast(`${subject.course} has its new colour.`);
+      await after();
+    });
+  };
+  actions.subjectColour = ({ course }) => window.chooseSubjectColour(course, drawTimetable);
 
   // ---- shifts and breaks: what belongs to them is said by backend/day_plan.py ---------
   const dayPlan = () => ({ shifts: [], breaks: [], ...state.data.active_org.day_plan });
@@ -161,7 +212,7 @@
     if (!may("daysOff")) return fill("sameNames", "");
     if (namesAreOf !== state.data) {
       const now = namesAreOf = state.data;
-      const found = await api(withRole(`/api/v1/scheduler/teachers?tenant_id=${here()}`)).catch(() => null);
+      const found = await api(withRole("/api/v1/scheduler/teachers")).catch(() => null);
       if (namesAreOf !== now) return undefined;
       if (found) names = found;
       else namesAreOf = null;
@@ -202,7 +253,7 @@
 
   const label = (c) => `${c.title}, ${span(c.start_time, c.end_time)}, room ${roomById(c.space_id)?.code || "removed"}${c.teachers?.length ? `, ${taughtByInFull(c)}` : ""}`;
   const entry = (c, inside, style = "") => `<li ${style ? `data-style="${style}"` : ""}>
-    <button type="button" class="class ${c.status === "ACTIVE" ? "" : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
+    <button type="button" class="class ${c.status === "ACTIVE" ? colourOf(c.colour) : "is-over"}" data-act="showClass" data-id="${esc(c.event_id)}" title="${esc(label(c))}">${inside}</button></li>`;
 
   const who = (c) => (taughtBy(c) ? ` <span class="teacher">${esc(taughtBy(c))}</span>` : "");
 
@@ -239,7 +290,7 @@
     const at = (m) => ((100 * (m - from)) / (to - from)).toFixed(2);
     const byRoom = groupBy(all, (c) => c.space_id);
     const rooms = state.data.spaces.filter((s) => (!view.building || s.building_id === view.building) && (!view.room || s.space_id === view.room));
-    const shown = rooms.length > 80 ? rooms.filter((s) => byRoom.has(s.space_id)) : rooms;
+    const shown = rooms.length > 80 || view.group ? rooms.filter((s) => byRoom.has(s.space_id)) : rooms;
     const why = dayOff(date) ? `<p class="notice"><strong>${esc(dayOff(date))}.</strong> The weekly timetable makes a pause on this day.</p>` : "";
     if (!all.length) return `${why}<p class="muted">Nothing is booked ${view.room || view.building ? "here " : ""}${shift() ? `in the shift ${esc(view.shift)} ` : ""}on this day.</p>`;
     const pauses = dayOff(date) ? [] : breaksShown().filter((b) => b.to > from && b.from < to);
@@ -290,6 +341,7 @@
       <dl class="facts"><dt>When</dt><dd>${esc(when(c.start_time))}–${clock(c.end_time)}${campusParts(c.end_time).date > campusParts(c.start_time).date ? ` on ${esc(dayName(campusParts(c.end_time).date, true))}` : ""}</dd>
         <dt>Room</dt><dd>${esc(sp ? `${sp.code}, ${sp.name}, ${sp.building_name}` : "This room was removed")}</dd>
         ${c.teachers?.length ? `<dt>${c.teachers.length > 1 ? "Teachers" : "Teacher"}</dt><dd>${esc(taughtByInFull(c))}</dd>` : ""}
+        ${c.groups?.length ? `<dt>For</dt><dd>${esc(c.groups.join(", "))}</dd>` : ""}
         ${c.attendee_count ? `<dt>People</dt><dd>${esc(c.attendee_count)}</dd>` : ""}
         ${c.created_by ? `<dt>Booked by</dt><dd>${esc(c.created_by)}</dd>` : ""}
         ${c.priority_weight >= 100 ? "<dt>Important</dt><dd>Exam or board meeting, other classes make room for it</dd>" : ""}
@@ -298,6 +350,7 @@
         ${c.status === "ACTIVE" ? "" : "<dt>Note</dt><dd>The room was freed early</dd>"}</dl>
       <div class="inline-actions">${sp ? `<button type="button" class="btn" data-act="openRoom" data-id="${esc(sp.space_id)}" data-close>Open the room</button>
         <button type="button" class="btn" data-act="directions" data-id="${esc(sp.space_id)}" data-close>How to get there</button>` : ""}
+        ${may("subjectColour") && c.colour != null ? `<button type="button" class="btn" data-close data-act="subjectColour" data-course="${esc(c.course_or_dept_code)}">Change the colour</button>` : ""}
         ${cancelButton(c).replace("data-act", "data-close data-act")}<button type="button" class="btn" data-close>Close</button></div>`, c.title);
   };
 
@@ -313,7 +366,7 @@
   actions.ttSpan = ({ span: chosen }) => {
     view.span = chosen;
     // A week of every room at once is too much to read, so it starts with one room.
-    if (chosen === "week" && !view.room) view.room = state.selectedSpaceId || state.data.spaces.find((s) => !view.building || s.building_id === view.building)?.space_id || "";
+    if (chosen === "week" && !view.room && !view.group) view.room = state.selectedSpaceId || state.data.spaces.find((s) => !view.building || s.building_id === view.building)?.space_id || "";
     return draw();
   };
   actions.ttMove = ({ by }) => {
@@ -355,7 +408,7 @@
   };
 
   actions.roomTimetable = ({ id }) => {
-    Object.assign(view, { room: id, building: "", span: "week", date: campusParts().date, name: "timetable" });
+    Object.assign(view, { room: id, building: "", span: "week", date: campusParts().date, name: "timetable", group: "", shift: "" });
     openSection(TAB);
     show("timetable");
   };
