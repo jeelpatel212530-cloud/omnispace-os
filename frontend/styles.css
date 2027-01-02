@@ -216,6 +216,7 @@ main { margin-left: 232px; padding: 18px 24px 60px; max-width: 1500px; }
 .btn:active:not(:disabled), .pill:active, .tab:active, .room:active { filter: brightness(1.35); }
 button, .btn { touch-action: manipulation; } /* a tap counts at once, a phone does not wait for a second one */
 /* At work: a line runs along the lower edge. An answer that is there at once does not flicker. */
+#buildingCard[aria-busy="true"] { opacity: 0.45; }
 :where(.btn)[aria-busy="true"] { position: relative; overflow: hidden; opacity: 0.8; }
 .btn[aria-busy="true"]::after { content: ""; position: absolute; left: 0; bottom: 0; width: 40%; height: 3px; background: currentColor; opacity: 0; animation: atWork 0.8s ease-in-out 0.15s infinite alternate; }
 @keyframes atWork { from { opacity: 1; transform: translateX(0); } to { opacity: 1; transform: translateX(150%); } }

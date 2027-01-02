@@ -20,9 +20,12 @@ window.way = (() => {
 
   // ---- the plan -------------------------------------------------------------------------
   /** Called by buildings.js when another building is chosen, or its rooms have changed. */
+  let wanted = ""; // the building that was asked for last
   async function show(buildingId, target) {
+    wanted = buildingId;
     if (buildingId !== shown.building_id || target !== asked) [goal, asked] = [target, target]; // not when only something live has changed
     const got = await api(`/api/v1/buildings/${encodeURIComponent(buildingId)}/model?tenant_id=${here()}`);
+    if (wanted !== buildingId) return; // a late answer about the last one
     if (shown.building_id !== got.building_id) floor = 1;
     const same = shown.model && shown.building_id === got.building_id && JSON.stringify(shown.model) === JSON.stringify(got.model);
     if (shown.building_id !== got.building_id) { view.editor?.leave(true); interior = null; draft = null; }
