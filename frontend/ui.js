@@ -362,6 +362,8 @@ document.addEventListener("invalid", (e) => {
 }, true);
 let wrongs = 0;
 for (const kind of ["input", "change"]) document.addEventListener(kind, (e) => e.target.dataset?.wrong && nothingWrong(e.target), true);
+// What is right can hang on another field, like how many people fit on the chosen room. This comes after the page's own work with the change.
+document.addEventListener("change", (e) => [...(e.target.form?.elements || [])].forEach((f) => { if (f.dataset.wrong && f.validity.valid) nothingWrong(f); }));
 for (const kind of ["submit", "reset"]) document.addEventListener(kind, (e) => [...e.target.elements].forEach(nothingWrong), true); // what is sent was right, also when a program filled it in
 
 /** `work` gets the fields of the form, and returns a sentence that says what happened. */

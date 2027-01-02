@@ -624,6 +624,46 @@ def a_changed_import_is_looked_at_again(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def a_larger_room_takes_the_warning_away(browser: Browser) -> None:
+    """How many people fit is about the chosen room. So the warning goes with the small room, whichever way the larger one is chosen."""
+    w = Window(browser, "teacher")
+    page = w.open("tab-scheduler")
+    page.click('[data-view="book"]')
+    small, large, seats = page.evaluate("""() => {
+        const rooms = [...state.data.spaces].sort((a, b) => a.capacity - b.capacity);
+        return [rooms[0].space_id, rooms.at(-1).space_id, rooms[0].capacity];
+    }""")
+    day = page.evaluate("() => addDays(campusParts().date, 46)")
+    people, room = page.locator('#bookingForm [name="people"]'), page.locator("#bookRoom")
+    warning, free = page.locator("#bookingForm .field-wrong"), page.get_by_role("button", name="Show free rooms")
+    for name, value in (("date", day), ("start", "06:00"), ("end", "07:00"), ("people", str(seats + 1))):
+        page.fill(f'#bookingForm [name="{name}"]', value)
+    room.select_option(small)
+    free.click()
+    expect(warning).to_contain_text(str(seats))
+    room.select_option(large)
+    expect(warning).to_have_count(0)
+    expect(people).not_to_have_attribute("aria-invalid", "true")
+    free.click()
+    expect(page.locator("#bookingResult")).to_contain_text("free")
+    # a warning that is still right stays, whatever else is changed
+    room.select_option(small)
+    free.click()
+    expect(warning).to_have_count(1)
+    page.fill('#bookingForm [name="end"]', "07:30")
+    expect(warning).to_have_count(1)
+    # a room that is taken from the list of free rooms has its own number of seats
+    people.fill(str(seats))
+    free.click()
+    page.fill('#bookingForm [name="title"]', "Choir")
+    page.locator(f'#bookingResult [data-act="bookThis"][data-id="{large}"]').click()
+    expect(page.locator("#bookingResult")).to_contain_text("Booked: Choir")
+    people.fill(str(seats + 1))
+    free.click()
+    expect(warning).to_have_count(0)
+    expect(page.locator("#bookingResult")).to_contain_text("free")
+
+
 def a_list_of_free_rooms_is_about_the_form(browser: Browser) -> None:
     """ "Book" in the list takes the time of the form. So the list goes when another time is chosen, and stays while the name is typed."""
     w = Window(browser, "teacher")
@@ -3117,7 +3157,7 @@ CHECKS = [
     a_booking_on_a_phone_answers_every_tap, an_empty_field_says_so_until_it_is_filled, the_window_of_a_room_does_not_block_the_next_page, the_focus_goes_back_to_the_button, the_year_is_there_before_a_day_is_added, the_section_is_called_after_what_is_left,
     signed_out_shows_and_asks_nothing, every_role_loads_only_its_own_institution, slow_sign_in_still_gives_the_right_page, each_role_sees_what_it_can_use,
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
-    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, a_new_plan_waits_for_its_list, an_open_list_stays_open, a_late_list_does_not_hide_a_new_plan, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, a_late_list_of_sources_leaves_the_form, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
+    teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_larger_room_takes_the_warning_away, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, a_new_plan_waits_for_its_list, an_open_list_stays_open, a_late_list_does_not_hide_a_new_plan, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, a_late_list_of_sources_leaves_the_form, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     settings_that_arrive_late_undo_nothing, attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
     student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
