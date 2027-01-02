@@ -506,6 +506,7 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
                 parts += _other_parts(part, boxes)
     # What lies inside of another room, a cupboard for example, would only overlap.
     parts = [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)]
+    _corridors_to_their_doors(sheet, parts, corner, metre)
     _doors_of_the_drawing(sheet, parts, corner, metre)
     if sheet.get("openings"):  # doors can be seen here. A tiny space without one, without a name and with nothing in it is a cupboard or a shaft
         parts = [p for p in parts if p["doors"] or p["w"] * p["d"] > 2.5 or min(p["w"], p["d"]) > 1.2 or not {"kind", "code"} <= set(p.get("unsure", ())) or p["kind"] != "storage_room"]
@@ -531,6 +532,41 @@ def _other_parts(room: Dict[str, Any], boxes: List[Box]) -> List[Dict[str, Any]]
         part["seen"] = [round(px + (x - room["x"]) * by[0]), round(py + (y - room["y"]) * by[1]), round(w * by[0]), round(d * by[1])]
         found.append(part)
     return found
+
+
+def _corridors_to_their_doors(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:
+    """A corridor that nothing closes at its end is often found too short. Where a room has a door on the line of the corridor's wall
+    behind that end, and nothing else is there, the corridor goes on to the end of that room."""
+    for kind, *ends, sure in sheet.get("openings") or ():
+        if kind != A_DOOR or sure < SURE_DOOR:
+            continue
+        x0, x1 = sorted((ends[n] - corner[0]) / metre for n in (0, 2))
+        y0, y1 = sorted((ends[n] - corner[1]) / metre for n in (1, 3))
+        level = x1 - x0 > y1 - y0
+        middle, at = ((x0 + x1) / 2, (y0 + y1) / 2) if level else ((y0 + y1) / 2, (x0 + x1) / 2)
+        along, size, across, deep = ("x", "w", "y", "d") if level else ("y", "d", "x", "w")
+        for after in (True, False):  # the corridor is below or right of the door, or above or left of it
+            rooms = [p for p in parts if p["kind"] not in WALKS and p[along] < middle < p[along] + p[size] and abs(p[across] + (p[deep] if after else 0) - at) < AT_THE_WALL]
+            walks = [p for p in parts if p["kind"] in WALKS and p[size] > p[deep] and abs(p[across] + (0 if after else p[deep]) - at) < AT_THE_WALL]
+            if not rooms or not walks or any(p[along] <= middle <= p[along] + p[size] for p in walks):
+                continue
+            room, walk = rooms[0], min(walks, key=lambda p: min(abs(p[along] - middle), abs(p[along] + p[size] - middle)))
+            start, end = walk[along], walk[along] + walk[size]
+            longer = {**walk, along: (first := min(start, room[along])), size: max(end, room[along] + room[size]) - first}
+            for other in parts:  # up to what stands in the way
+                if other is walk or not geometry.overlap(longer, other):
+                    continue
+                if other[along] >= end - geometry.TOUCH:
+                    longer[size] = other[along] - longer[along]
+                elif other[along] + other[size] <= start + geometry.TOUCH:
+                    stop = other[along] + other[size]
+                    longer[size], longer[along] = longer[along] + longer[size] - stop, stop
+            if not longer[along] <= middle <= longer[along] + longer[size] or any(o is not walk and geometry.overlap(longer, o) for o in parts):
+                continue
+            walk["seen"][0 if level else 1] -= round((start - longer[along]) * metre)
+            walk["seen"][2 if level else 3] += round((longer[size] - walk[size]) * metre)
+            walk[along], walk[size] = geometry._r(longer[along]), geometry._r(longer[size])
+            break
 
 
 def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:

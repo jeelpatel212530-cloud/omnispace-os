@@ -145,6 +145,7 @@ So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good sta
 
 - Every room is a rectangle. A round room, or one with many corners, becomes the largest rectangle inside of it and is marked. If it was found by the net, the rest of a room with a corner stays as "other part", a place to walk that is open to it. Wings at an angle are found badly.
 - Furniture that touches the walls, or the dashed line of an axis, can cut a room in two. Rooms without a wall between them are parted where the drawing shows a border or each has a name; otherwise they become one.
+- A corridor that nothing closes at its end is drawn up to the end of the last room with a door to it. Whether it goes on behind that, the drawing does not say.
 - A door, a name or a size that the drawing does not show is not invented: the page says that it could not be seen.
 - One closed space alone is no plan, because the frame of a page looks the same. Two rooms are enough, also without doors and words. Of 360 bare drawings with two to four rooms (thin and thick walls, double lines, with and without doors) 321 are read as they are drawn (31 December 2026), before 211. Most of the others
   have words that touch a wall or a door.

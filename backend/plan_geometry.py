@@ -489,12 +489,13 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
             raise ValueError("Only rooms can be described.")
         if one.get("kind") and one["kind"] not in KINDS:
             raise ValueError("A room cannot become a corridor or stairs. Remove it, then add the other one.")
-        if part.get("unsure"):  # somebody has looked at it
-            part.pop("unsure")
+        guessed = part.pop("unsure", ())  # somebody has looked at it
         usual = part["name"] == TITLES[part["kind"]]
         for key in ("kind", "code", "name", "seats", "department"):
             if one.get(key) is not None:
                 part[key] = one[key].strip() if isinstance(one[key], str) else one[key]
+        if one.get("kind") and one.get("seats") is None and "seats" in guessed:  # they were guessed for what it was before
+            part["seats"] = min(5000, max(1, holds(part))) if KINDS[part["kind"]].per_seat else 1
         if usual and not one.get("name") or not part["name"]:
             part["name"] = TITLES[part["kind"]]
         part["code"] = re.sub(r"\s+", "", part["code"]).upper()

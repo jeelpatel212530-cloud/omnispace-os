@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from backend import plan_geometry
 from backend.plan_labels import labels, metre_from_the_whole, read_and_used, spelled
 from backend.plan_reading import floor_parts, how_large, understood
 from backend.word_reading import Seen
@@ -131,6 +132,49 @@ class TestHowLarge(unittest.TestCase):
         rooms = [[(0.0, 0.0, 320.0, 320.0)], [(324.0, 0.0, 240.0, 240.0)], [(0.0, 324.0, 140.0, 150.0)], [(144.0, 324.0, 120.0, 160.0)], [(268.0, 324.0, 130.0, 160.0)]]
         metre, by = how_large({"rooms": rooms, "door": 64.0, "things": {"0": {"bed": 0.3}}}, {})
         self.assertEqual((round(metre), by), (80, "door"))
+
+
+class TestCorridors(unittest.TestCase):
+    """Six rooms of 4 by 5 m on both sides of a corridor of 2 m, 20 pixels for a metre. Nothing closes the corridor at its ends, so it was found too short, and the doors behind its end led nowhere."""
+    ROOMS = [[(80.0 * k + 2, 2.0, 76.0, 96.0)] for k in range(3)] + [[(80.0 * k + 2, 142.0, 76.0, 96.0)] for k in range(3)]
+    DOORS = [[3, 80.0 * k + 30, y, 80.0 * k + 48, y, 0.9] for k in range(3) for y in (100.0, 140.0)]
+
+    def read(self, corridor: tuple, more: tuple = (), doors: tuple = ()) -> dict:
+        rooms = [*self.ROOMS, [corridor], *([r] for r in more)]
+        sheet = {"rooms": rooms, "wall": 4.0, "size": [300, 240], "texts": [], "openings": [*self.DOORS, *doors]}
+        names = {n: (str(101 + n) + "\nOffice", "") for n in range(6)} | {6: ("Corridor", "")} | {7 + n: ("Store", "") for n in range(len(more))}
+        return {p["code"] or p["name"]: p for p in floor_parts(sheet, names, 1, 20.0, set())[0]}
+
+    def test_it_goes_on_to_the_last_door(self) -> None:
+        for corridor in ((2.0, 102.0, 150.0, 36.0), (90.0, 102.0, 148.0, 36.0), (90.0, 102.0, 60.0, 36.0)):
+            with self.subTest(corridor):
+                found = self.read(corridor)
+                self.assertEqual((found["Corridor"]["x"], found["Corridor"]["w"]), (0.0, 12.0))
+                self.assertFalse([p["code"] for p in found.values() if any(d.get("out") for d in p["doors"])])
+                self.assertAlmostEqual(found["Corridor"]["seen"][2], 240, delta=6)  # also where it is in the picture
+
+    def test_it_stops_where_something_else_is(self) -> None:
+        found = self.read((2.0, 102.0, 156.0, 36.0), more=((162.0, 102.0, 76.0, 36.0),))
+        self.assertEqual((found["Corridor"]["x"], found["Corridor"]["w"]), (0.0, 8.0))
+
+    def test_it_does_not_grow_without_a_door(self) -> None:
+        self.DOORS_BEFORE, self.DOORS = self.DOORS, [d for d in self.DOORS if d[1] < 160]
+        self.assertEqual(self.read((2.0, 102.0, 156.0, 36.0))["Corridor"]["w"], 8.0)
+
+
+class TestSeats(unittest.TestCase):
+    """Guessed seats belong to the kind that was guessed. When a person says what the room really is, they are guessed anew."""
+
+    def after(self, wanted: dict, unsure: tuple = ("kind", "seats")) -> int:
+        room = {"id": "p1", "floor": 1, "kind": "classroom", "name": "Classroom", "code": "101", "seats": 58, "doors": [], "x": 0.0, "y": 0.0, "w": 11.2, "d": 7.8, "unsure": list(unsure)}
+        layout = {"floors": 1, "as_built": True, "parts": [room]}
+        return plan_geometry.change(layout, [{"do": "set", "id": "p1", **wanted}])["parts"][0]["seats"]
+
+    def test_another_kind(self) -> None:
+        self.assertEqual(self.after({"kind": "office", "name": "Staff room"}), 10)
+        self.assertEqual(self.after({"kind": "office", "seats": 4}), 4)  # a person said it
+        self.assertEqual(self.after({"name": "Room of the staff"}), 58)
+        self.assertEqual(self.after({"kind": "office"}, unsure=("kind",)), 58)  # the seats are from the drawing
 
 
 class TestCupboards(unittest.TestCase):
