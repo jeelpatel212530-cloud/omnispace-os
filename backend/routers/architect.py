@@ -22,12 +22,12 @@ class NewReq(Body):
 
 
 class DrawingReq(Body):
-    filename: str = Field(max_length=200)
+    filename: str = Field(max_length=1000)  # shortened by short_name()
     file_base64: FileText
 
 
 class FileReq(Body):
-    filename: str = Field(max_length=200)
+    filename: str = Field(max_length=1000)  # shortened by short_name()
     bytes: int = Field(ge=0, le=4_000_000_000)
     sha256: str = Field(pattern=r"^([0-9a-f]{64})?$")  # empty where the browser cannot count it: then only the size is compared
 
