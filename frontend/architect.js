@@ -5,7 +5,7 @@
 (() => {
   const TAB = "tab-architect";
   const GROUPS = [["building", "Building"], ["water", "Water, drains and gas"], ["electricity", "Electricity and data"], ["air", "Air"], ["other", "Other"]];
-  const FROM = { drawing: "from the drawing", joined: "from the pipe it joins", you: "you said it", assumed: "assumed" };
+  const FROM = { drawing: "from the drawing", joined: "from the pipe it joins", you: "you said it", floor: "worked out", assumed: "assumed" };
   const PART_NAMES = { floor_plate: "Floors" };
   let all = { projects: [], systems: {}, used: 0, most: 0, storey: 3.2, note: "" };
   let project = null;
@@ -321,6 +321,7 @@
       row("Size", info.size && (part.how === "duct" ? `${metres(info.size.value)} mm wide` : `${metres(info.size.value)} mm across`), info.size?.from);
       row("Cable", info.cable);
       if (info.high) row(isRun ? (info.slope ? "Height above the floor, at its highest" : "Height above the floor") : "Height", `${metres(info.high.value)} m`, info.high.from);
+      if (info.high?.storey) row("How that comes", `${metres(info.high.storey)} m from floor to floor, ${info.high.said ? "you said it" : "assumed"}, less ${metres(info.high.less)} m for the floor above, assumed`);
       row("Slope", info.slope && `1 in ${metres(info.slope.value)}`, info.slope?.from);
       if (info.slope && !info.outlet) row("Runs to", "no outlet is drawn, so to the end of the longest pipe", "assumed");
       row("Bottom of the window", info.sill && `${metres(info.sill.value)} m`, info.sill?.from);
@@ -390,14 +391,14 @@
     const floors = [...new Set(project.sheets.map((s) => s.level))].sort((a, b) => b - a);
     const placed = { walls: "lies on the others by its walls", origin: "lies where it was drawn", guess: "its place is guessed", you: "you have moved it", first: "" };
     const sized = { units: "size from the file", scale: "size from its scale", guess: "its size is guessed", "no unit": "its size is guessed", "other drawing": "size from the other drawings", you: "you said its size" };
-    fill("archSheets", floors.map((n) => `<li class="floor-row"><div><strong>${esc(floorName(n))}</strong> <span class="muted">${metres(project.floors[n]?.storey || all.storey)} m from floor to floor${project.floors[n]?.storey ? "" : ", assumed"}</span></div><button type="button" class="btn small" data-act="archFloor" data-level="${n}">Change</button></li>
+    fill("archSheets", floors.map((n) => `<li class="floor-row"><div><strong>${esc(floorName(n))}</strong> <span class="muted">${metres(project.floors[n]?.storey || all.storey)} m from floor to floor${project.floors[n]?.storey ? ", you said it" : ", assumed"}</span></div><button type="button" class="btn small" data-act="archFloor" data-level="${n}">Change</button></li>
       ${project.sheets.filter((s) => s.level === n).map((s) => `<li><div><span>${esc(s.filename)}${s.name ? `, ${esc(s.name)}` : ""}</span><div class="muted small">${[sized[s.size_from], placed[s.placed_from]].filter(Boolean).join(" · ")}</div>
         <details><summary>${plural(s.layers.length, "layer")}</summary><ul class="layers">${s.layers.map((l, i) => `<li><span>${dot(l.color)} ${esc(l.name || "Without a name")} <span class="muted small">${esc(titleOf(l.kind))}${l.again ? ", already in another drawing" : ""}</span></span><button type="button" class="btn small" data-act="archLayer" data-sheet="${esc(s.sheet_id)}" data-layer="${i}">Change</button></li>`).join("")}</ul></details></div>
         <span class="inline-actions"><button type="button" class="btn small" data-act="archSheet" data-id="${esc(s.sheet_id)}">Move</button><button type="button" class="btn small" data-act="archSheetGone" data-id="${esc(s.sheet_id)}">Remove</button></span></li>`).join("")}`).join("") || '<li class="muted">No drawings yet.</li>');
   }
   actions.archFloor = ({ level: n }) => {
     askForm(floorName(Number(n)), `<label>Name <input name="name" maxlength="100" value="${esc(project.floors[n]?.name || "")}" placeholder="${esc(floorName(Number(n)))}" /></label>
-      <label>From this floor to the next, in metres <input name="storey" type="number" min="2" max="15" step="0.01" value="${project.floors[n]?.storey || ""}" placeholder="${all.storey}, assumed" /></label>`, "Keep it", async (f) => { await change({ do: "floor", level: Number(n), name: f.name, ...(f.storey ? { storey: Number(f.storey) } : {}) }); });
+      <label>From this floor to the next, in metres <input name="storey" type="number" min="2" max="15" step="0.01" value="${project.floors[n]?.storey || ""}" placeholder="${all.storey}, assumed" /></label>`, "Keep it", async (f) => { await change({ do: "floor", level: Number(n), name: f.name, storey: Number(f.storey) || 0 }); });
   };
   actions.archSheet = ({ id }) => {
     const s = project.sheets.find((one) => one.sheet_id === id);

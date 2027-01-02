@@ -402,14 +402,16 @@ class Architect:
                 sheet.update({key: round(one[key], 3), "placed_from": "you"})
 
     def _do_floor(self, _tenant: str, project: Dict[str, Any], one: Dict[str, Any]) -> None:
-        """The name of a floor and how high it is, from floor to floor."""
+        """The name of a floor and how high it is, from floor to floor. 0: nobody says it any more, and it is assumed again."""
         level = one.get("level")
         if level is None or not LEVELS[0] <= level <= LEVELS[1]:
             raise ValueError("Say which floor, please.")
         floor = project["floors"].setdefault(str(level), {})
         if one.get("name") is not None:
             floor["name"] = _name(one["name"])
-        if (storey := one.get("storey")) is not None:
+        if (storey := one.get("storey")) == 0:
+            floor.pop("storey", None)
+        elif storey is not None:
             if not 2 <= storey <= 15:
                 raise ValueError("A floor is between 2 and 15 metres high.")
             floor["storey"] = round(storey, 3)

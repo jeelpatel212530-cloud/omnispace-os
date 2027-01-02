@@ -182,6 +182,9 @@ const architectShapes = (() => {
   }
   const nameOfFloor = (level) => (level === 0 ? "Ground floor" : level > 0 ? `Floor ${level}` : `Basement ${-level}`);
 
+  /** How high a wall stands between two floors. Nobody has said that, also when somebody has said how high the floor is. */
+  const clear = (floor) => ({ value: floor.high - SLAB, from: floor.from === "you" ? "floor" : "assumed", storey: floor.high, said: floor.from === "you", less: SLAB });
+
   // ---- walls ------------------------------------------------------------------------------------------------------------------------------------------
   /** Straight pieces of lines, with their direction and how far from 0 they run. */
   function piecesOf(lines) {
@@ -475,7 +478,7 @@ const architectShapes = (() => {
     const all = [];
     for (const one of walls) {
       const part = make(one);
-      const info = { what: "Wall", high: { value: floor.high - SLAB, from: floor.from } };
+      const info = { what: "Wall", high: clear(floor) };
       const mine = barsOf(piecesOf(one.lines));
       bars.push(...mine);
       all.push(...one.lines, ...one.things.flatMap((t) => t.lines));
@@ -545,7 +548,7 @@ const architectShapes = (() => {
     }
     for (const one of of("column")) {
       const part = make(one);
-      for (const line of [...one.lines, ...one.things.flatMap((t) => t.lines)]) owned(part, { what: "Column", high: { value: floor.high - SLAB, from: floor.from } }, () => (isClosed(line) ? prism(part, line, floor.at, top) : ribbon(part, line, floor.at + 0.012, 0.03)));
+      for (const line of [...one.lines, ...one.things.flatMap((t) => t.lines)]) owned(part, { what: "Column", high: clear(floor) }, () => (isClosed(line) ? prism(part, line, floor.at, top) : ribbon(part, line, floor.at + 0.012, 0.03)));
     }
     for (const one of of("furniture")) {
       const part = make(one);

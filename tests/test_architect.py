@@ -392,7 +392,13 @@ class TestIn3D(ArchitectCase):
         self.assertTrue(all(t["sill"]["from"] == "assumed" for t in self.things(made, "windows")))  # a plan does not say it
         self.assertIn(["G01", "Studio"], [n["text"] for n in made["names"]])
         self.change(do="floor", level=0, storey=4)
-        self.assertEqual([(f["at"], f["from"]) for f in self.again()["floors"]], [(0, "you"), (4, "assumed")])
+        made = self.again()
+        self.assertEqual([(f["at"], f["from"]) for f in made["floors"]], [(0, "you"), (4, "assumed")])
+        # Nobody has said 3.8: that is worked out from the 4 m, and from a slab that is assumed.
+        high = [{repr(t["high"]) for t in self.things(made, "walls", level) if t["what"] == "Wall"} for level in (0, 1)]
+        self.assertEqual(high, [{repr({"value": 3.8, "from": "floor", "storey": 4, "said": True, "less": 0.2})}, {repr({"value": 3, "from": "assumed", "storey": 3.2, "said": False, "less": 0.2})}])
+        self.change(do="floor", level=0, storey=0)  # an empty field: as it was
+        self.assertEqual([(f["at"], f["from"]) for f in self.again()["floors"]], [(0, "assumed"), (3.2, "assumed")])
 
     def test_pipes_say_what_is_written_and_what_is_assumed(self) -> None:
         made = self.raised(*GROUND)
