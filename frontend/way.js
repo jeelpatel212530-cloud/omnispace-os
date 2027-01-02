@@ -29,8 +29,8 @@ window.way = (() => {
     if (!same) shown = got; // an unchanged plan stays the same object, so that the detailed 3D view does not build everything anew
     $("buildingPlan").classList.toggle("hidden", !got.model);
     $("noBuildingPlan").classList.toggle("hidden", Boolean(got.model));
-    $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here, finds the way inside and can walk in it in 3D."
-      : "There is no plan of this building yet, so the way inside is only described in words.";
+    fill("noBuildingPlan", may("tab-building-plans") ? 'Nobody has published a plan of this building yet. Draw it under <button type="button" class="link" data-act="section" data-tab="tab-building-plans">Plan a building</button>; then everybody sees it here, finds the way inside and can walk in it in 3D.'
+      : "There is no plan of this building yet, so the way inside is only described in words.");
     fillStarts();
     if (got.model) await loadOwn(got.building_id);
     await find();
