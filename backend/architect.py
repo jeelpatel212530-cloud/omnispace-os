@@ -114,7 +114,7 @@ class Architect:
                 notes.append({"kind": "left_out", "sheet": s["sheet_id"], "text": f"{where}: not shown are {', '.join(f'{n} {what}' for what, n in s['left_out'].items())}."})
         unknown = sum(one["kind"] == "unknown" for s in sheets for one in s["layers"])
         if unknown:
-            notes.append({"kind": "ask", "sheet": "", "text": f"{unknown} layer{'s have names or colours that say' if unknown > 1 else ' has a name or colour that says'} nothing. {'They lie' if unknown > 1 else 'It lies'} flat on the floor until you say what {'they are' if unknown > 1 else 'it is'}."})
+            notes.append({"kind": "ask", "sheet": "", "text": f"OmniSpace does not know what {unknown} layer{'s are. They lie' if unknown > 1 else ' is. It lies'} flat on the floor until you say it."})
         return notes
 
     def new(self, tenant_id: str, name: str, email: Optional[str]) -> Dict[str, Any]:

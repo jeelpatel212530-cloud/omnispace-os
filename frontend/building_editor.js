@@ -376,7 +376,7 @@ const buildingEditor = (() => {
         draw();
       }));
       const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1000)} KB`);
-      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everybody of your institution can see them in 3D. Use only what you may use."),
+      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everyone in your institution can see them in 3D. Use only what you may use."),
         files.most ? node("p", { className: "play-small" }, `${size(files.used)} of ${size(files.most)} are used. A video can have ${size(files.video_most || files.most)}. Longer ones can stay at a web address of your institution.`) : null,
         node("ul", { className: "edit-all" }, ...files.files.map((f) => {
           const url = hooks.url(f.file_id);
@@ -447,7 +447,7 @@ const buildingEditor = (() => {
         undo.length = 0;
         hooks.try(whole());
         draw();
-        say("Saved. Everybody of your institution sees it now.");
+        say("Saved. Everyone in your institution sees it now.");
       });
     }
     function leave(sure = false) {

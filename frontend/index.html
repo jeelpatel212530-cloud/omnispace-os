@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=025388d1abe5" />
-  <link rel="stylesheet" href="/static/styles.css?v=025388d1abe5" />
+  <link rel="stylesheet" href="/static/building_play.css?v=867b2d344b7d" />
+  <link rel="stylesheet" href="/static/styles.css?v=867b2d344b7d" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -854,7 +854,7 @@
           <form id="archNew" class="filters"><label>Name of the building <input name="name" required maxlength="100" /></label><button type="submit" class="btn primary">Begin</button></form></section>
         <section class="card"><h3>Your buildings</h3><ul id="archProjects" class="rows"></ul><p id="archUsed" class="muted small"></p></section>
         <section class="card"><h3>Only look at a 3D file</h3><p class="muted">The file stays on your device and nothing is sent, however large it is.</p>
-          <label class="btn file-button">Choose a GLB file<input id="archLocal" type="file" class="sr-only" accept=".glb,model/gltf-binary" /></label></section>
+          <label class="btn file-button">Choose a 3D file (GLB)<input id="archLocal" type="file" class="sr-only" accept=".glb,model/gltf-binary" /></label></section>
       </div>
       <div id="archOne" class="hidden">
         <div class="card-head"><h3 id="archTitle" tabindex="-1"></h3><span class="inline-actions"><button type="button" class="btn small" data-kept data-act="renameArch">Rename</button><button type="button" class="btn small" data-act="closeArch">Back to all buildings</button></span></div>
@@ -892,7 +892,7 @@
           <p id="archDrawingsSay" class="small" role="status"></p>
           <ul id="archSheets" class="rows"></ul></section>
         <section class="card" data-kept><h3>3D models and pictures</h3>
-          <p class="muted">GLB or IFC models, and pictures as JPEG, PNG or WebP. A picture all around (360°) can be stood in; points lead from one picture to the next. Nothing is made smaller. Usual pictures do not become a building to walk in: for that the drawings or a 3D model are needed.</p>
+          <p class="muted">GLB or IFC models, and pictures as JPEG, PNG or WebP. In a 360° picture you stand in the middle and look around, and points lead from one picture to the next. Every file keeps its full quality. Usual pictures do not become a building to walk in: for that the drawings or a 3D model are needed.</p>
           <label class="btn primary file-button">Add models or pictures<input id="archFiles" type="file" class="sr-only" multiple accept=".glb,.ifc,.jpg,.jpeg,.png,.webp" /></label>
           <p id="archFilesSay" class="small" role="status"></p>
           <ul id="archFileList" class="rows"></ul></section>
@@ -1191,66 +1191,66 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=025388d1abe5"></script>
-  <script src="/static/ui.js?v=025388d1abe5"></script>
-  <script src="/static/app.js?v=025388d1abe5"></script>
-  <script src="/static/rooms.js?v=025388d1abe5"></script>
-  <script src="/static/qr.js?v=025388d1abe5"></script>
-  <script src="/static/bookings.js?v=025388d1abe5"></script>
-  <script src="/static/agent.js?v=025388d1abe5"></script>
-  <script src="/static/allocation.js?v=025388d1abe5"></script>
-  <script src="/static/exams.js?v=025388d1abe5"></script>
-  <script src="/static/sources.js?v=025388d1abe5"></script>
+  <script src="/static/roles.js?v=867b2d344b7d"></script>
+  <script src="/static/ui.js?v=867b2d344b7d"></script>
+  <script src="/static/app.js?v=867b2d344b7d"></script>
+  <script src="/static/rooms.js?v=867b2d344b7d"></script>
+  <script src="/static/qr.js?v=867b2d344b7d"></script>
+  <script src="/static/bookings.js?v=867b2d344b7d"></script>
+  <script src="/static/agent.js?v=867b2d344b7d"></script>
+  <script src="/static/allocation.js?v=867b2d344b7d"></script>
+  <script src="/static/exams.js?v=867b2d344b7d"></script>
+  <script src="/static/sources.js?v=867b2d344b7d"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=025388d1abe5"></script>
-  <script src="/static/plan_view.js?v=025388d1abe5"></script>
-  <script src="/static/places.js?v=025388d1abe5"></script>
-  <script src="/static/buildings.js?v=025388d1abe5"></script>
-  <script src="/static/building_plans.js?v=025388d1abe5"></script>
-  <script src="/static/campus_map.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=025388d1abe5"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=025388d1abe5"></script>
-  <script src="/static/architect.js?v=025388d1abe5"></script>
-  <script src="/static/way.js?v=025388d1abe5"></script>
-  <script src="/static/foresight.js?v=025388d1abe5"></script>
-  <script src="/static/tasks.js?v=025388d1abe5"></script>
-  <script src="/static/parts.js?v=025388d1abe5"></script>
-  <script src="/static/festive.js?v=025388d1abe5"></script>
-  <script src="/static/festive_edit.js?v=025388d1abe5"></script>
-  <script src="/static/year.js?v=025388d1abe5"></script>
-  <script src="/static/attendance.js?v=025388d1abe5"></script>
-  <script src="/static/repairs.js?v=025388d1abe5"></script>
-  <script src="/static/visitors.js?v=025388d1abe5"></script>
-  <script src="/static/assistant.js?v=025388d1abe5"></script>
-  <script src="/static/computers.js?v=025388d1abe5"></script>
-  <script src="/static/branches.js?v=025388d1abe5"></script>
-  <script src="/static/institution.js?v=025388d1abe5"></script>
-  <script src="/static/people.js?v=025388d1abe5"></script>
-  <script src="/static/platform.js?v=025388d1abe5"></script>
-  <script src="/static/platform_access.js?v=025388d1abe5"></script>
-  <script src="/static/advanced.js?v=025388d1abe5"></script>
-  <script src="/static/workspace_spatial.js?v=025388d1abe5"></script>
-  <script src="/static/vertical_and_upgrades.js?v=025388d1abe5"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=867b2d344b7d"></script>
+  <script src="/static/plan_view.js?v=867b2d344b7d"></script>
+  <script src="/static/places.js?v=867b2d344b7d"></script>
+  <script src="/static/buildings.js?v=867b2d344b7d"></script>
+  <script src="/static/building_plans.js?v=867b2d344b7d"></script>
+  <script src="/static/campus_map.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=867b2d344b7d"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=867b2d344b7d"></script>
+  <script src="/static/architect.js?v=867b2d344b7d"></script>
+  <script src="/static/way.js?v=867b2d344b7d"></script>
+  <script src="/static/foresight.js?v=867b2d344b7d"></script>
+  <script src="/static/tasks.js?v=867b2d344b7d"></script>
+  <script src="/static/parts.js?v=867b2d344b7d"></script>
+  <script src="/static/festive.js?v=867b2d344b7d"></script>
+  <script src="/static/festive_edit.js?v=867b2d344b7d"></script>
+  <script src="/static/year.js?v=867b2d344b7d"></script>
+  <script src="/static/attendance.js?v=867b2d344b7d"></script>
+  <script src="/static/repairs.js?v=867b2d344b7d"></script>
+  <script src="/static/visitors.js?v=867b2d344b7d"></script>
+  <script src="/static/assistant.js?v=867b2d344b7d"></script>
+  <script src="/static/computers.js?v=867b2d344b7d"></script>
+  <script src="/static/branches.js?v=867b2d344b7d"></script>
+  <script src="/static/institution.js?v=867b2d344b7d"></script>
+  <script src="/static/people.js?v=867b2d344b7d"></script>
+  <script src="/static/platform.js?v=867b2d344b7d"></script>
+  <script src="/static/platform_access.js?v=867b2d344b7d"></script>
+  <script src="/static/advanced.js?v=867b2d344b7d"></script>
+  <script src="/static/workspace_spatial.js?v=867b2d344b7d"></script>
+  <script src="/static/vertical_and_upgrades.js?v=867b2d344b7d"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=025388d1abe5"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=025388d1abe5"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=867b2d344b7d"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=867b2d344b7d"></script>
 </body>
 </html>

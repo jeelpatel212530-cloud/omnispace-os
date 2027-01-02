@@ -141,7 +141,7 @@ class TestOneBuilding(ArchitectCase):
         first, water, *_ = project["sheets"]
         self.assertFalse(any("again" in one for one in first["layers"]))
         self.assertEqual({one["name"] for one in water["layers"] if one.get("again") == first["sheet_id"]}, {"A-WALL", "A-GLAZ", "A-DOOR", "A-FLOR-STRS"})
-        self.assertIn("1 layer has a name or colour that says nothing", " ".join(n["text"] for n in project["notes"]))
+        self.assertIn("OmniSpace does not know what 1 layer is", " ".join(n["text"] for n in project["notes"]))
         self.assertEqual(self.draw(GROUND[0]).status_code, 409)
         lines = self.ok("GET", f"/{self.id}/sheets/{water['sheet_id']}")
         self.assertEqual([len(one["lines"]) for one in lines["layers"]], [one["lines"] for one in water["layers"]])
