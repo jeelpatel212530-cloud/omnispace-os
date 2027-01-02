@@ -149,7 +149,7 @@ const buildingPlay = (() => {
     const stepFree = () => Boolean(hooks.stepFree?.());
     function walk(p) {
       close();
-      if (live.goTo(p, { stepFree: stepFree(), done: () => say(`You are at ${nameOf(p)}`) })) { say(`On the way to ${nameOf(p)}. Any key or a drag of the stick stops.`); return true; }
+      if (live.goTo(p, { stepFree: stepFree(), done: () => say(`You are at ${nameOf(p)}`) })) { say(`On the way to ${nameOf(p)}. ${typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? "Move the round stick" : "Press any key"} to stop.`); return true; }
       say(stepFree() ? "There is no way there without steps." : "There is no way there from here.");
       return false;
     }

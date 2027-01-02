@@ -174,7 +174,7 @@ const buildingParts = (() => {
         for (const [v, text] of all) { const o = node("option", { value: v }, text); if (v === now.scope) o.selected = true; s.append(o); }
         s.value = now.scope;
         s.addEventListener("change", () => { now.scope = s.value; ed.draw(); });
-        parts.push(field("What you change counts for", s), button("Show me which", () => shine(true), "edit-small"));
+        parts.push(field("Change this for", s), button("Show me which", () => shine(true), "edit-small"));
       }
       if (look.gone) parts.push(node("p", {}, "It was taken away."), button("Bring it back", () => set("gone", undefined), "primary"));
       else {
@@ -197,7 +197,7 @@ const buildingParts = (() => {
       }
       if (kind.plan) parts.push(node("p", { className: "play-small" }, `${kind.plan} Finding the way and booking rely on that, so it is changed in the plan of the building.`));
       const before = JSON.stringify(list());
-      if (JSON.stringify(reset(list(), { what: p.what, where: now.scope }, plan().parts)) !== before) parts.push(button("Everything about it as it was at first", () => ed.change((d) => { d.looks = reset(d.looks, { what: now.what, where: now.scope }, plan().parts); })));
+      if (JSON.stringify(reset(list(), { what: p.what, where: now.scope }, plan().parts)) !== before) parts.push(button("Reset everything about it", () => ed.change((d) => { d.looks = reset(d.looks, { what: now.what, where: now.scope }, plan().parts); })));
       shine();
       return parts;
     }

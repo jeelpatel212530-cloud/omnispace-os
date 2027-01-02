@@ -206,7 +206,7 @@
     $("archLook").dataset.shown = what;
     tell(null);
     $("archAround").setAttribute("aria-label", `${file.name}. ${file.around ? "A picture all around: the arrow keys turn you" : "The arrow keys move the picture"}, plus and minus come closer.`);
-    says(file.around ? `Drag to look around. ${file.w} × ${file.h} points, as in the file.` : `${isCoarse ? "Two fingers" : "The wheel"} to come closer, drag to move. ${file.w} × ${file.h} points, as in the file.`);
+    says(file.around ? `Drag to look around. ${file.w} × ${file.h} pixels, as in the file.` : `${isCoarse ? "Two fingers" : "The wheel"} to come closer, drag to move. ${file.w} × ${file.h} pixels, as in the file.`);
   }
   function usePoint(point) {
     if (point.to) { what = point.to; show(); return; }

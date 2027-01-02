@@ -62,6 +62,10 @@ const buildingEditor = (() => {
       node("header", {}, node("h3", { tabIndex: -1 }, "Change this building"), node("button", { type: "button", className: "play-close", act: () => leave(), data: { "aria-label": "Close" } }, "×")),
       node("div", { className: "play-row edit-head" }, saveButton, undoButton, tryButton), says, body);
     const back = node("button", { type: "button", className: "play-tool edit-back", hidden: true, act: () => trial(false) }, "Back to changing");
+    panel.addEventListener("click", (e) => { // before the button itself does something. With the keyboard nothing lies under a finger
+      const on = e.target.closest("label, button, input, select, textarea, summary");
+      last = e.detail && on ? { x: e.clientX, y: e.clientY, at: performance.now(), on: called(on) } : null;
+    }, true);
     play.box.parentElement.append(panel, back);
 
     const field = (label, input, small = "") => node("label", { className: "edit-field" }, node("span", {}, label), input, small ? node("small", {}, small) : null);
@@ -97,6 +101,9 @@ const buildingEditor = (() => {
       saveButton.disabled = !changed();
       undoButton.disabled = !undo.length;
     }
+    const TWICE = 600; // milliseconds in which two presses belong together
+    const called = (e) => e.getAttribute("aria-label") || e.textContent;
+    let last = null; // the press before: {x, y, at, on}
     function draw() {
       head();
       if (!["part", "parts"].includes(page.is)) parts_.drop();
@@ -110,6 +117,15 @@ const buildingEditor = (() => {
       body.replaceChildren(...parts.flat().filter(Boolean));
       body.scrollTop = stays ? top : 0;
       if (was >= 0) controls()[was]?.focus({ preventScroll: true });
+      shelter();
+    }
+    /** Whoever presses twice must not move the slider that the first press has put under the finger. What is still the same button (+, Undo) goes on answering. */
+    function shelter() {
+      if (!last || performance.now() - last.at > TWICE) return;
+      const under = document.elementFromPoint(last.x, last.y)?.closest("label, button, input, select, textarea, summary");
+      if (!under || !body.contains(under) || called(under) === last.on) return;
+      under.classList.add("is-new");
+      setTimeout(() => under.classList.remove("is-new"), TWICE);
     }
 
     function startPage() {
@@ -360,7 +376,7 @@ const buildingEditor = (() => {
         draw();
       }));
       const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1000)} KB`);
-      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everybody of your institution can see them in 3D. Use only what you may use."),
+      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everyone in your institution can see them in 3D. Use only what you may use."),
         files.most ? node("p", { className: "play-small" }, `${size(files.used)} of ${size(files.most)} are used. A video can have ${size(files.video_most || files.most)}. Longer ones can stay at a web address of your institution.`) : null,
         node("ul", { className: "edit-all" }, ...files.files.map((f) => {
           const url = hooks.url(f.file_id);
@@ -431,7 +447,7 @@ const buildingEditor = (() => {
         undo.length = 0;
         hooks.try(whole());
         draw();
-        say("Saved. Everybody of your institution sees it now.");
+        say("Saved. Everyone in your institution sees it now.");
       });
     }
     function leave(sure = false) {
