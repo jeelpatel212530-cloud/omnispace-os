@@ -6,7 +6,7 @@ import numpy as np
 
 from backend import plan_geometry
 from backend.plan_labels import labels, metre_from_the_whole, read_and_used, spelled
-from backend.plan_reading import floor_parts, how_large, understood
+from backend.plan_reading import finished, floor_parts, how_large, understood
 from backend.word_reading import Seen
 
 WALL = 4.0
@@ -160,6 +160,48 @@ class TestCorridors(unittest.TestCase):
     def test_it_does_not_grow_without_a_door(self) -> None:
         self.DOORS_BEFORE, self.DOORS = self.DOORS, [d for d in self.DOORS if d[1] < 160]
         self.assertEqual(self.read((2.0, 102.0, 156.0, 36.0))["Corridor"]["w"], 8.0)
+
+
+class TestOpenSides(unittest.TestCase):
+    """A flat of 8 by 7 m, 20 pixels for a metre: a living room around a corner, a kitchen that is open to it, and a front door to a verandah."""
+
+    def read(self, verandah: bool = True, front: bool = True) -> dict:
+        rooms = [[(2.0, 82.0, 156.0, 56.0), (2.0, 2.0, 76.0, 76.0)], [(82.0, 2.0, 76.0, 76.0)], *([[(40.0, 142.0, 80.0, 36.0)]] if verandah else [])]
+        openings = [[6, 80.0, 10.0, 80.0, 70.0, 0.9], *([[3, 70.0, 140.0, 88.0, 140.0, 0.9]] if front else [])]
+        sheet = {"rooms": rooms, "wall": 4.0, "size": [200, 200], "texts": [], "openings": openings}
+        names = {0: ("Living room", ""), 1: ("Kitchen", ""), 2: ("Verandah", "")}
+        return {p["name"]: p for p in finished(floor_parts(sheet, names, 1, 20.0, set())[0], 1)["parts"]}
+
+    def test_an_open_side_is_no_door(self) -> None:
+        found = self.read()
+        self.assertEqual([(d["side"], d.get("open")) for d in found["Kitchen"]["doors"]], [("W", True)])
+        self.assertEqual([(d["side"], d.get("open")) for d in found["Living room"]["doors"]], [("N", True), ("S", None)])  # its other part, and the front door
+
+    def test_people_come_in_over_the_verandah(self) -> None:
+        found = self.read()
+        self.assertTrue(found["Verandah"]["air"])
+        self.assertFalse(any(p.get("air") for name, p in found.items() if name != "Verandah"))
+        self.assertEqual(found["Living room, other part"]["rest"], "study_room")  # it looks like the room that it belongs to
+        layout = {"floors": 1, "as_built": True, "parts": list(found.values())}
+        changed = plan_geometry.change(layout, [{"do": "set", "id": found["Living room"]["id"], "kind": "library"}])
+        self.assertEqual([p["rest"] for p in changed["parts"] if p.get("rest")], ["library"])
+        self.assertEqual([(name, d["side"]) for name, p in found.items() for d in p["doors"] if d.get("out")], [("Verandah", "S")])
+
+    def test_the_doors_stay_when_the_length_is_set(self) -> None:
+        for length, times in ((8.0, 1), (16.0, 2)):  # the same length: "it is right"
+            with self.subTest(length):
+                before = self.read()
+                layout = {"floors": 1, "as_built": True, "parts": list(before.values())}
+                after = {p["name"]: p for p in plan_geometry.change(layout, [{"do": "scale", "w": length}])["parts"]}
+                for name in ("Kitchen", "Living room"):
+                    self.assertEqual([(d["side"], d.get("open"), round(d["at"], 1), round(d["w"], 1)) for d in after[name]["doors"]],
+                                     [(d["side"], d.get("open"), round(d["at"] * times, 1), round(d["w"] * times, 1)) for d in before[name]["doors"]])
+
+    def test_a_front_door_that_was_seen_is_the_entrance(self) -> None:
+        self.assertEqual([(name, d["side"]) for name, p in self.read(verandah=False).items() for d in p["doors"] if d.get("out")], [("Living room", "S")])
+
+    def test_no_entrance_is_made_up_in_the_rest_of_a_room(self) -> None:
+        self.assertFalse([name for name, p in self.read(verandah=False, front=False).items() for d in p["doors"] if d.get("out")])
 
 
 class TestSeats(unittest.TestCase):

@@ -48,7 +48,7 @@ _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has
 def _nothing_found(filename: str, one_space: bool, model_sees: bool) -> str:
     """What to do next, for the kind of file that was sent."""
     words = "describe the building in words above and correct that plan by hand"
-    sketch = "" if model_sees else " A sketch by hand needs a language model that sees pictures, and your institution has none connected."
+    sketch = "" if model_sees else " A sketch by hand works if the lines of its walls are closed. A rougher one needs an AI model that can look at pictures, and your institution has connected none."
     if one_space:
         return f"Only one closed space was found in this drawing, and no wall inside of it. If the building has more rooms, their walls have to be drawn as well. If it is one room, {words}."
     ending = filename.lower().rpartition(".")[2]
@@ -259,7 +259,7 @@ class BuildingPlans:
             return self.show(tenant_id, plan_id)
         sees = self._sees(tenant_id)
         if not sees["own"] and not (outside and sees["outside"]):
-            raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
+            raise ValueError("Your institution has connected no AI model that can look at pictures. Name the rooms by hand: press a room, then type.")
         key = (tenant_id, plan_id, version, floor, outside)
         place = layout["pictures"][str(floor)]
         sheet = {"picture": kept["picture"], "size": [place["w"] * place["metre"], place["h"] * place["metre"]], "rooms": [[p["seen"]] for p in some]}

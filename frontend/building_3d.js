@@ -105,7 +105,7 @@ const building3d = (() => {
   const finishes = new WeakMap(); // part -> {wall, lower, floor} that the institution chose
   /** [above, below, how high the lower part goes, surface above, surface below] of one wall. `look`: what was chosen for just this wall. */
   const paintOf = (room, look = NONE) => {
-    let [upper, lower, edge] = WALLS[room?.kind] || [PAINT, PAINT, 0];
+    let [upper, lower, edge] = WALLS[room?.rest || room?.kind] || [PAINT, PAINT, 0];
     const own = room && finishes.get(room);
     if (own) [upper, lower, edge] = [own.wall ?? upper, own.lower ?? own.wall ?? lower, own.lower === undefined ? edge : edge || 1.05];
     const natural = (key) => look[key] && !COLOURED.has(SKINS[look[key]]); // bricks have the colour of bricks until somebody chooses another one
@@ -183,6 +183,7 @@ const building3d = (() => {
       if (o.low > 0) solid(o.from - wider, o.to + wider, 0, Math.min(o.low, high));
       if (o.high < high) solid(o.from - wider, o.to + wider, o.high, high);
       t = o.to;
+      if (o.open) continue; // nothing is in it: a verandah
       pile.piece_(o.piece || { what: o.kind, part: w.a || w.b, id: `${(w.a || w.b).id}.${o.kind}.x` }, (look) => (o.kind === "window" ? glazing : doorway)(pile, w, o, base, high, c0, c1, out, closed, full, moving, look));
     }
     solid(t, to, 0, high);
@@ -505,7 +506,7 @@ const building3d = (() => {
     }
     parts.forEach((p, n) => {
       const below = p.kind === "stairs" && f > 1;
-      const usual = finishes.get(p)?.floor || FLOORS[p.kind] || "terrazzo";
+      const usual = finishes.get(p)?.floor || FLOORS[p.rest || p.kind] || "terrazzo";
       const flat = (on, h, k, color) => pile.lightedBy(p, on, color, (solids) => solids.sheet([p.x, h, p.y], [p.w, 0, 0], [0, 0, p.d], Math.ceil(p.w / 0.45), Math.ceil(p.d / 0.45), [0, k, 0], color, (q) => [q[0], q[2]], (q) => lightOf(p)(q[0], h - base, q[2], 0, k, 0)));
       if (!below) pile.piece(p, "floor", "", (look) => {
         const [surface, color] = [floorSkin(look, usual), colourOf(look, usual === "paint" && !look.surface ? 0xcfc8bb : 0xffffff)];

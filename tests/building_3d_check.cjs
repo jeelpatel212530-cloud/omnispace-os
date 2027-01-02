@@ -39,6 +39,7 @@ for (const { name, layout, ways = [] } of JSON.parse(fs.readFileSync(0, "utf8"))
         if (o.kind === "window") {
           counts.windows += 1;
           if (!w.side) say(`${at}: a window between two rooms`);
+          if (Boolean((w.a || w.b).air) !== Boolean(o.open)) say(`${at}: glass around a verandah, or none in a window`);
           const [x, y] = w.along ? [(o.from + o.to) / 2, w.at + shapes.OUT[w.side]] : [w.at + shapes.OUT[w.side], (o.from + o.to) / 2];
           if (parts.some((p) => holds(p, x, y))) say(`${at}: a window that looks into a room`);
         }
@@ -49,6 +50,10 @@ for (const { name, layout, ways = [] } of JSON.parse(fs.readFileSync(0, "utf8"))
         const line = isAlong(d.side) ? p.y + (d.side === "S" ? p.d : 0) : p.x + (d.side === "E" ? p.w : 0);
         const middle = (isAlong(d.side) ? p.x : p.y) + d.at + d.w / 2;
         counts.doors += 1;
+        if (d.open && !d.out) { // no wall at all
+          if (walls.some((w) => w.along === isAlong(d.side) && Math.abs(w.at - line) < 0.5 && w.from < middle && w.to > middle)) say(`${at}: a wall stands where ${p.code || p.name} is open`);
+          continue;
+        }
         if (!walls.some((w) => w.along === isAlong(d.side) && Math.abs(w.at - line) < 0.5 && w.openings.some((o) => o.kind === "door" && o.from < middle && o.to > middle))) say(`${at}: the door of ${p.code || p.name} is missing`);
       }
       if (p.kind === "stairs") {

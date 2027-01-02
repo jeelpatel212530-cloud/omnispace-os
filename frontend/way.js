@@ -82,7 +82,7 @@ window.way = (() => {
       const words = { AVAILABLE: ", free now", BOOKED: ", in use now", OCCUPIED: ", in use now" }[live] || "";
       return `<g class="part kind-${esc(p.kind)} ${isRoom(p) ? "is-room" : ""} ${live === "AVAILABLE" ? "is-free" : ""} ${p.space_id && p.space_id === goal ? "is-chosen" : ""}" ${room ? `data-act="wayPart" data-id="${esc(p.space_id)}" tabindex="0" role="button" aria-label="${esc(`${label}, ${p.name}${words}. Show the way`)}"` : 'aria-hidden="true"'}>
         <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.d}" /><text x="${p.x + p.w / 2}" y="${p.y + p.d / 2}" font-size="${text}">${esc(label)}</text>
-        ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}</g>`;
+        ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : door.open ? "gap" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}</g>`;
     }).join("") + entrances.filter((e) => e.floor === floor && entrances.length > 1).map((e) => `<circle class="entrance" cx="${e.x}" cy="${e.y}" r="0.9" /><text x="${e.x}" y="${e.y}" font-size="1.1">${e.number}</text>`).join("")
       + lines.filter((l) => l.floor === floor).map((l) => `<polyline class="way-line" points="${l.points.map((p) => p.join()).join(" ")}" /><circle class="way-start" cx="${l.points[0][0]}" cy="${l.points[0][1]}" r="0.6" />`).join(""));
     return undefined;

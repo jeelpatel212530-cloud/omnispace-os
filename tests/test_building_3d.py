@@ -65,6 +65,22 @@ def test_every_kind_of_room_is_furnished_and_nothing_stands_in_a_door() -> None:
 
 
 @pytest.mark.skipif(not NODE, reason="needs Node")
+def test_a_house_with_open_sides_and_a_verandah() -> None:
+    """Read from a drawing: the living room goes around a corner and is open to the kitchen, and one comes in over the verandah. There is no wall and no door where the drawing has none."""
+    def part(name: str, kind: str, x: float, y: float, w: float, d: float, *doors: Dict[str, Any], **more: Any) -> Dict[str, Any]:
+        return {"id": name, "floor": 1, "kind": kind, "name": name, "code": "" if kind == "corridor" else name, "seats": 0 if kind == "corridor" else 2, "x": x, "y": y, "w": w, "d": d, "doors": list(doors), **more}
+
+    house = {"floors": 1, "storey": 3.6, "as_built": True, "parts": [
+        part("Living room", "study_room", 4, 3.6, 8, 3.9, {"side": "N", "at": 0.0, "w": 4.2, "drawn": True, "open": True}, {"side": "S", "at": 2.0, "w": 1.0, "drawn": True}),
+        part("Living room, other part", "corridor", 4, 0, 4.2, 3.6, rest="study_room"), part("Kitchen", "canteen", 8.2, 0, 3.8, 3.6, {"side": "W", "at": 0.3, "w": 3.0, "drawn": True, "open": True}),
+        part("Bedroom", "hostel_room", 0, 0, 4, 7.5, {"side": "E", "at": 2.0, "w": 0.9, "drawn": True}),
+        part("Verandah", "corridor", 3.5, 7.5, 5, 1.6, {"side": "S", "at": 1.6, "w": 1.8, "out": True}, air=True)]}
+    ways = [{"floor": 1, "points": [[6.5, 9.5], [6.5, 8.5], [6.5, 4.5], [6.5, 1.5], [10, 1.5]]}]  # from the verandah into the kitchen, through one door only
+    counts = _checked([{"name": "house", "layout": house, "ways": ways}])
+    assert counts["doors"] == 5 and counts["windows"] > 6
+
+
+@pytest.mark.skipif(not NODE, reason="needs Node")
 def test_plans_by_chance() -> None:
     """Also plans that somebody has moved about by hand, with gaps and rooms at odd places."""
     chance = random.Random(29)

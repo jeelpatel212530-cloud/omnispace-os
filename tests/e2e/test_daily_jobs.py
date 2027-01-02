@@ -2469,7 +2469,7 @@ def a_drawing_becomes_a_building(browser: Browser) -> None:
     expect(page.locator("#designSvg image.under")).to_have_count(0)
     page.check("#designUnder")
     # The seats were guessed. One room after the other is looked at.
-    expect(page.locator("#designUnsure")).to_contain_text("rooms to look at")
+    expect(page.locator("#designUnsure")).to_contain_text("places to look at")
     many = page.locator("#designSvg .is-unsure").count()
     page.click("#designNextUnsure")
     expect(page.locator("#designChosen")).to_contain_text("Guessed")
@@ -2489,7 +2489,7 @@ def a_drawing_becomes_a_building(browser: Browser) -> None:
     expect(page.locator("#designSize")).to_contain_text("30 by")
     page.click("#btnPublishDesign")
     box = page.locator("dialog form")
-    expect(box).to_contain_text("nobody has looked at yet")
+    expect(box).to_contain_text("Nobody has looked at")
     box.get_by_role("button", name="Publish").click()
     expect(box).to_be_visible()  # the browser asks for the tick
     box.get_by_text("I have compared this plan with the drawing").click()

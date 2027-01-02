@@ -51,6 +51,7 @@ _WORDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
     ("office", r"office|principal|director|dean|head|hod|registrar|admin(?:istration)?|accounts?|clerk|secretary|cabin|chamber|department|dept|professor|staff|faculty|security|guard|manager|exam(?:ination)? (?:cell|section)|section|nurse|medical|sick|placement(?: cell)?|t ?(?:&|and)? ?p cell|counsell?(?:ing|or)|first aid|infirmary|dispensary|clinic|clerks|rector|affairs|cash(?:ier)?|bank|counter|iqac|cell|research scholars?|ph\.? ?d scholars?|scholars|dr\.? \w+|prof\.?|committee|incubation(?: cent(?:re|er))?"),
     ("study_room", r"cr[eè]che|day ?care|museum|green room|changing(?: room)?|visitors?|maker ?space|common|lounge|living(?: room)?|study|activity|music|art|dance|yoga|prayer"), ("corridor", r"hall"),
 )]
+IN_THE_AIR = re.compile(r"\b(?:verandah?s?|balcon(?:y|ies)|terraces?|deck|porch|portico|patio|sit ?-?out)\b", re.IGNORECASE)  # a roof and a railing, no walls
 _SIZE = re.compile(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:m|mts?|metres?)?\s*[x×*X]\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*(m|mts?|metres?)?(?![\w'\"])")
 _FEET = re.compile(r"(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?\s*[x×*X]\s*(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?")
 _CODE = re.compile(r"(?<![\w.-])(?<!\d[:/])(?:(?!LAB|NO|LIFT)[A-Z]{1,4}[-/.]?\d{1,4}[A-Z]?|(?!LAB|NO\b)[A-Z]{1,3} \d{2,4}[A-Z]?|\d{2,4}[A-Za-z]?)(?:[-/.]\d{1,3})?(?!\w|[-/.:]\d|['’′])")
@@ -518,14 +519,14 @@ def _other_parts(room: Dict[str, Any], boxes: List[Box]) -> List[Dict[str, Any]]
     found: List[Dict[str, Any]] = []
     least = max(2.5, 0.1 * sum(b[2] * b[3] for b in boxes))
     for x, y, w, d in sorted(boxes, key=lambda b: -b[2] * b[3])[1:]:
-        part = {"id": "", "floor": room["floor"], "kind": "corridor", "name": f"{room['name'][:80]}, other part", "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d, "unsure": ["kind"]}
+        part = {"id": "", "floor": room["floor"], "kind": "corridor", "name": f"{room['name'][:80]}, other part", "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d, "rest": room["kind"], "unsure": ["kind"]}
         if min(w, d) < 1.2 or w * d < least or any(geometry.overlap(part, other) for other in (room, *found)):
             continue
         if not (edge := geometry._shared(room, part)) and not any(geometry._shared(other, part) for other in found):
             continue
         if edge:
             side, start, end = edge
-            room["doors"].append({"side": side, "at": geometry._r(start - room["x" if side in "NS" else "y"]), "w": geometry._r(end - start), "drawn": True})
+            room["doors"].append({"side": side, "at": geometry._r(start - room["x" if side in "NS" else "y"]), "w": geometry._r(end - start), "drawn": True, "open": True})
         # where it is in the picture: as it lies in the room there
         px, py, pw, pd = room["seen"]
         by = pw / room["w"], pd / room["d"]
@@ -590,7 +591,7 @@ def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], co
         wide = geometry._r(min(max(end - start, 0.6), part[size]))
         first = geometry._r(max(0.0, min(start - part[along], part[size] - wide)))
         if not any(d["side"] == side and d["at"] < first + wide and first < d["at"] + d["w"] for d in part["doors"]):
-            part["doors"].append({"side": side, "at": first, "w": wide, "drawn": True, **({"out": True} if len(beside) < 2 else {})})
+            part["doors"].append({"side": side, "at": first, "w": wide, "drawn": True, **({"open": True} if kind == A_BORDER else {}), **({"out": True} if len(beside) < 2 else {})})
 
 
 def describe(part: Dict[str, Any], said: Said, seen: str, codes: set[str], written: Iterable[str] = ()) -> None:
@@ -599,7 +600,10 @@ def describe(part: Dict[str, Any], said: Said, seen: str, codes: set[str], writt
     kind = said.kind or seen or part["kind"]
     unsure = [] if said.kind else ["kind"]
     part.update(kind=kind, name=(said.name or TITLES[kind])[:100], code="", seats=0)
-    part.pop("shaft", None)
+    for more in ("shaft", "air"):
+        part.pop(more, None)
+    if kind in WALKS and IN_THE_AIR.search(part["name"]):
+        part["air"] = True
     if kind in SHAFTS:
         part["shaft"] = f"{kind}-{part['floor']}-{part['seen'][0]}-{part['seen'][1]}"
     elif kind in KINDS:
@@ -643,13 +647,13 @@ def finished(parts: List[Dict[str, Any]], floors: int) -> Layout:
 
 
 def _entrance(layout: Layout) -> None:
-    """A corridor of the lowest floor that reaches the outside at its end is where people come in, unless the drawing shows the door."""
+    """Unless the drawing shows the door: people come in over the verandah, or at the end of a corridor of the lowest floor that reaches the outside."""
     here = [p for p in layout["parts"] if p["floor"] == 1]
     if any(door.get("out") for p in here for door in p["doors"]):
         return
-    for way in sorted((p for p in here if p["kind"] in WALKS), key=lambda p: -max(p["w"], p["d"])):
-        for side, size in (("W", "d"), ("E", "d"), ("S", "w"), ("N", "w")):
-            if way[size] < geometry.ENTRANCE_W or (way["w"] > way["d"]) != (side in "WE") and max(way["w"], way["d"]) > 2 * min(way["w"], way["d"]):
+    for way in sorted((p for p in here if p["kind"] in WALKS and not p.get("rest")), key=lambda p: (not p.get("air"), -max(p["w"], p["d"]))):
+        for side, size in sorted((("W", "d"), ("E", "d"), ("S", "w"), ("N", "w")), key=lambda one: -way[one[1]] if way.get("air") else 0):
+            if way[size] < geometry.ENTRANCE_W or not way.get("air") and (way["w"] > way["d"]) != (side in "WE") and max(way["w"], way["d"]) > 2 * min(way["w"], way["d"]):
                 continue
             if not any(o is not way and (e := geometry._shared(way, o)) and e[0] == side for o in here):
                 way["doors"].append({"side": side, "at": geometry._r((way[size] - geometry.ENTRANCE_W) / 2), "w": geometry.ENTRANCE_W, "out": True})

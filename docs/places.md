@@ -23,7 +23,7 @@ a word of its own. The admin does it under **Find your way > Add another place**
 Instead of adding everything by hand, the admin can send a picture of the campus map under **Find your way > From the map of your campus** (PNG, JPG, WebP, TIFF or BMP, at most 10 MB, at most 300 places).
 
 1. Choose the picture. If you know how many metres the land on it is wide, say it. Otherwise the sports grounds on the map tell it, or the size of its houses, and the page says which.
-2. **Look at the map first.** Nothing is stored yet. The map and the list of places lie side by side: correct names, kinds and floors, and take the tick away from what is wrong. What could not be read has no name; write it in.
+2. **Read the map.** Nothing is stored yet. The map and the list of places lie side by side: correct names, kinds and floors, and take the tick away from what is wrong. What could not be read has no name; write it in.
 3. Say where north is on the map. The compass on it tells you; OmniSpace does not read it.
 4. **Add the places.** They stand in the 3D campus where the map shows them, with their outlines and the roads. A building that is in the campus already moves to its place.
 

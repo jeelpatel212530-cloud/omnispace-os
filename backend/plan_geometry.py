@@ -494,6 +494,9 @@ def _change(layout: Layout, one: Dict[str, Any]) -> None:
         for key in ("kind", "code", "name", "seats", "department"):
             if one.get(key) is not None:
                 part[key] = one[key].strip() if isinstance(one[key], str) else one[key]
+        for other in layout["parts"]:  # the other part of a room around a corner
+            if other.get("rest") and other["floor"] == part["floor"] and (edge := _shared(part, other)) and any(d.get("open") and d["side"] == edge[0] for d in part["doors"]):
+                other["rest"] = part["kind"]
         if one.get("kind") and one.get("seats") is None and "seats" in guessed:  # they were guessed for what it was before
             part["seats"] = min(5000, max(1, holds(part))) if KINDS[part["kind"]].per_seat else 1
         if usual and not one.get("name") or not part["name"]:
@@ -511,7 +514,8 @@ def _become(layout: Layout, part: Part, one: Dict[str, Any]) -> None:
     usual = part["name"] == TITLES[part["kind"]]
     part["kind"] = one["kind"]
     part["name"] = (one.get("name") or "").strip() or (TITLES[one["kind"]] if usual else part["name"])
-    part.pop("shaft", None)
+    for more in ("shaft", "air", "rest"):
+        part.pop(more, None)
     part["doors"] = []
     if part["kind"] in KINDS:
         codes = {p["code"] for p in layout["parts"]}
@@ -535,9 +539,11 @@ def rescale(layout: Layout, wide: float) -> float:
         right, lower = _r((p["x"] + p["w"]) * factor), _r((p["y"] + p["d"]) * factor)
         p["x"], p["y"] = _r(p["x"] * factor), _r(p["y"] * factor)
         p["w"], p["d"] = max(1.0, _r(right - p["x"])), max(1.0, _r(lower - p["y"]))
-        p["doors"] = [d for d in p["doors"] if d.get("out")]
+        p["doors"] = [d for d in p["doors"] if d.get("out") or d.get("drawn")]  # with_doors() finds a place for the others
         for door in p["doors"]:
-            door["at"] = _r(door["at"] * factor)
+            long = p["w" if door["side"] in "NS" else "d"]
+            door["w"] = min(_r(door["w"] * factor), long) if door.get("drawn") else door["w"]
+            door["at"] = max(0.0, min(_r(door["at"] * factor), _r(long - door["w"])))
         if p["kind"] in KINDS and "seats" in p.get("unsure", ()) and KINDS[p["kind"]].per_seat:
             p["seats"] = min(5000, max(1, holds(p)))
     for place in (layout.get("pictures") or {}).values():

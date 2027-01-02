@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=d4e77253e41c" />
-  <link rel="stylesheet" href="/static/styles.css?v=d4e77253e41c" />
+  <link rel="stylesheet" href="/static/building_play.css?v=231493ba2609" />
+  <link rel="stylesheet" href="/static/styles.css?v=231493ba2609" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -401,7 +401,7 @@
               <p id="waySays" class="muted small" role="status"></p>
                             <div class="filters"><span class="date-steps"><button type="button" class="btn" data-act="wayTurn" data-move="left" aria-label="Turn left">⟲</button><button type="button" class="btn" data-act="wayTurn" data-move="right" aria-label="Turn right">⟳</button><button type="button" class="btn" data-act="wayTurn" data-move="up" aria-label="Look more from above">↑</button><button type="button" class="btn" data-act="wayTurn" data-move="down" aria-label="Look more from the side">↓</button><button type="button" class="btn" data-act="wayTurn" data-move="closer" aria-label="Closer">+</button><button type="button" class="btn" data-act="wayTurn" data-move="further" aria-label="Further away">−</button></span><span id="wayMore" class="inline-actions hidden"><button type="button" class="btn" data-act="buildingView" data-which="way" data-does="outside" aria-pressed="false">From outside</button><button type="button" class="btn" data-act="buildingView" data-which="way" data-does="inside" aria-pressed="false">Stand inside</button></span>
               <button type="button" class="btn" data-act="buildingView" data-which="way" data-does="large" aria-pressed="false">Large</button><span id="waySimpleOnly" class="inline-actions"><label class="check"><input type="checkbox" id="wayOneFloor" /> Only this floor</label></span><label class="check"><input type="checkbox" id="waySimple" /> Simple drawing</label></div></div>
-            <p class="muted small">Yellow: the way. Orange: doors. Green lines: entrances. Green rooms are free now. The plan was drawn in OmniSpace and is not an escape plan.</p>
+            <p class="muted small">Yellow: the way. Orange: doors. Light lines: open, without a wall. Green lines: entrances. Green rooms are free now. The plan was drawn in OmniSpace and is not an escape plan.</p>
           </div></section>
       </div>
       <section class="card" data-may="editCampus closeWing buildingMode"><h3>Manage this building</h3>
@@ -731,7 +731,7 @@
         <section class="card"><h3>Upload a plan</h3>
           <p class="muted">A floor plan as a photo, PDF or DXF? <button type="button" class="link" data-act="section" data-tab="tab-building-plans">Plan a building</button> finds its walls and rooms.</p><form id="planDrawingForm" class="form-grid"><label class="full">Drawing of a campus or floor (picture, PDF, SVG or JSON) <input id="s5BlueprintFile" type="file" accept=".png,.jpg,.jpeg,.svg,.pdf,.json,.txt" /></label>
             <label class="full">What the drawing shows <textarea name="notes" rows="2" placeholder="For example: Block B, 3 floors, rooms B101 to B312"></textarea></label>
-            <label class="check full"><input type="checkbox" name="outside" /> If our institution uses an AI service outside, this picture may go there. Without this only the words do.</label>
+            <label class="check full"><input type="checkbox" name="outside" /> Allow this picture to go to the AI service outside, if our institution uses one. Without the tick, only your words go there.</label>
             <div class="full"><button type="submit" class="btn">Look at the plan first</button></div></form>
           <div id="s5BlueprintOutput" class="result hidden"></div>
         </section>
@@ -740,13 +740,13 @@
         <p class="muted">Send a picture of the campus map, as it hangs at the gate or stands on the website. OmniSpace finds the buildings, grounds and parking places and reads their names. You correct the list, and then everything stands in the 3D campus where it really is. The picture stays on this server and is not kept.</p>
         <form id="campusMapForm" class="form-grid"><label class="full">The map <input id="campusMapFile" type="file" required accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp,image/gif" /></label>
           <label>Width of the land on the picture, in metres <input name="long" type="number" min="50" max="20000" placeholder="if you know it" /></label>
-          <div class="full"><button type="submit" class="btn">Look at the map first</button></div></form>
+          <div class="full"><button type="submit" class="btn">Read the map</button></div></form>
         <div id="campusMapFound" class="hidden">
           <ul id="campusMapNotes" class="notes"></ul>
           <div class="grid-2"><svg id="campusMapPicture" class="campus-map" role="img" aria-label="The map with the places that were found. All of them are in the list beside it."></svg>
             <div id="campusMapPlaces" class="table-wrap scroll"></div></div>
           <label class="campus-map-north">On this map north is <select id="campusMapNorth"><option value="0">at the top</option><option value="45">at the top right</option><option value="90">on the right</option><option value="135">at the bottom right</option><option value="180">at the bottom</option><option value="225">at the bottom left</option><option value="270">on the left</option><option value="315">at the top left</option></select><small>The compass on the map shows it. In the 3D campus north is always at the top.</small></label>
-          <div class="inline-actions"><button type="button" id="campusMapAdd" class="btn primary" data-act="campusMapAdd"></button><button type="button" class="btn" data-act="campusMapForget">Throw it away</button></div></div>
+          <div class="inline-actions"><button type="button" id="campusMapAdd" class="btn primary" data-act="campusMapAdd"></button><button type="button" class="btn" data-act="campusMapForget">Cancel, add nothing</button></div></div>
       </section>
       <div class="grid-3" data-may="campusLists">
         <section class="card"><h3>Departments</h3><ul id="s5DisciplinesList" class="rows"></ul>
@@ -814,7 +814,7 @@
             <svg id="designSvg" class="floor-plan" role="group" aria-label="Plan of this floor. Tab goes from room to room, Enter chooses one, the arrow keys move it, with Shift they change its size."></svg>
             <div class="filters"><label>New <select id="designAddKind"></select></label><button type="button" class="btn small" data-act="designAdd">Add it</button>
               <label class="check"><input type="checkbox" id="designNeighbours" checked /> A wall that is moved belongs to both rooms</label></div>
-            <p class="muted small">Press a room to choose it, drag it to move it, drag a dot to move a wall. Orange: doors. Green: entrances.</p>
+            <p class="muted small">Press a room to choose it, drag it to move it, drag a dot to move a wall. Orange: doors. Green: entrances. Light lines: open, without a wall.</p>
           </div>
           <div id="designSolid" class="hidden">
             <div class="stage"><canvas id="designCanvas" class="model" tabindex="0" role="img" aria-label="3D view of the plan. Arrow keys turn it, plus and minus come closer."></canvas>
@@ -832,8 +832,8 @@
         <section class="card"><h3>Checks</h3><p id="designChecks"></p><ul id="designProblems" class="notes"></ul>
           <details id="designNotesBox" open><summary>What OmniSpace decided or did not understand</summary><ul id="designNotes" class="notes"></ul></details>
           <div class="inline-actions"><button type="button" id="btnPublishDesign" class="btn primary" data-act="publishDesign">Publish: into the campus</button>
-            <button type="button" class="btn" data-act="designSave" data-kind="svg">Save this floor as a picture (SVG)</button><button type="button" class="btn" data-act="designSave" data-kind="dxf">Save for a drawing program (DXF)</button><button type="button" class="btn" data-act="designSave" data-kind="gltf">Save the 3D model (glTF)</button>
-            <button type="button" class="btn" data-act="designSave" data-kind="json">Save the plan (JSON)</button><button type="button" class="btn danger" data-act="deleteDesign">Delete this plan</button></div></section>
+            <button type="button" class="btn" data-act="designSave" data-kind="svg">Save this floor as a picture (SVG)</button><button type="button" class="btn" data-act="designSave" data-kind="dxf">Save for a drawing program (DXF)</button><button type="button" class="btn" data-act="designSave" data-kind="gltf">Save the 3D model for 3D programs (glTF)</button>
+            <button type="button" class="btn" data-act="designSave" data-kind="json">Save the plan (JSON) to bring it in again</button><button type="button" class="btn danger" data-act="deleteDesign">Delete this plan</button></div></section>
         <details id="designAgain" class="card"><summary>Change the list of rooms and draw it again</summary>
           <form id="designWishes"><div class="form-grid three"><label>Floors <input name="floors" type="number" min="1" max="20" required /></label><label>Students in the whole building <input name="capacity" type="number" min="0" max="100000" /></label><label>Staircases <input name="stairs" type="number" min="0" max="4" /></label>
             <label>Lifts <input name="lifts" type="number" min="0" max="6" /></label><label>Entrances <input name="entrances" type="number" min="1" max="6" /></label><span></span>
@@ -1191,66 +1191,66 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=d4e77253e41c"></script>
-  <script src="/static/ui.js?v=d4e77253e41c"></script>
-  <script src="/static/app.js?v=d4e77253e41c"></script>
-  <script src="/static/rooms.js?v=d4e77253e41c"></script>
-  <script src="/static/qr.js?v=d4e77253e41c"></script>
-  <script src="/static/bookings.js?v=d4e77253e41c"></script>
-  <script src="/static/agent.js?v=d4e77253e41c"></script>
-  <script src="/static/allocation.js?v=d4e77253e41c"></script>
-  <script src="/static/exams.js?v=d4e77253e41c"></script>
-  <script src="/static/sources.js?v=d4e77253e41c"></script>
+  <script src="/static/roles.js?v=231493ba2609"></script>
+  <script src="/static/ui.js?v=231493ba2609"></script>
+  <script src="/static/app.js?v=231493ba2609"></script>
+  <script src="/static/rooms.js?v=231493ba2609"></script>
+  <script src="/static/qr.js?v=231493ba2609"></script>
+  <script src="/static/bookings.js?v=231493ba2609"></script>
+  <script src="/static/agent.js?v=231493ba2609"></script>
+  <script src="/static/allocation.js?v=231493ba2609"></script>
+  <script src="/static/exams.js?v=231493ba2609"></script>
+  <script src="/static/sources.js?v=231493ba2609"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=d4e77253e41c"></script>
-  <script src="/static/plan_view.js?v=d4e77253e41c"></script>
-  <script src="/static/places.js?v=d4e77253e41c"></script>
-  <script src="/static/buildings.js?v=d4e77253e41c"></script>
-  <script src="/static/building_plans.js?v=d4e77253e41c"></script>
-  <script src="/static/campus_map.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=d4e77253e41c"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=d4e77253e41c"></script>
-  <script src="/static/architect.js?v=d4e77253e41c"></script>
-  <script src="/static/way.js?v=d4e77253e41c"></script>
-  <script src="/static/foresight.js?v=d4e77253e41c"></script>
-  <script src="/static/tasks.js?v=d4e77253e41c"></script>
-  <script src="/static/parts.js?v=d4e77253e41c"></script>
-  <script src="/static/festive.js?v=d4e77253e41c"></script>
-  <script src="/static/festive_edit.js?v=d4e77253e41c"></script>
-  <script src="/static/year.js?v=d4e77253e41c"></script>
-  <script src="/static/attendance.js?v=d4e77253e41c"></script>
-  <script src="/static/repairs.js?v=d4e77253e41c"></script>
-  <script src="/static/visitors.js?v=d4e77253e41c"></script>
-  <script src="/static/assistant.js?v=d4e77253e41c"></script>
-  <script src="/static/computers.js?v=d4e77253e41c"></script>
-  <script src="/static/branches.js?v=d4e77253e41c"></script>
-  <script src="/static/institution.js?v=d4e77253e41c"></script>
-  <script src="/static/people.js?v=d4e77253e41c"></script>
-  <script src="/static/platform.js?v=d4e77253e41c"></script>
-  <script src="/static/platform_access.js?v=d4e77253e41c"></script>
-  <script src="/static/advanced.js?v=d4e77253e41c"></script>
-  <script src="/static/workspace_spatial.js?v=d4e77253e41c"></script>
-  <script src="/static/vertical_and_upgrades.js?v=d4e77253e41c"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=231493ba2609"></script>
+  <script src="/static/plan_view.js?v=231493ba2609"></script>
+  <script src="/static/places.js?v=231493ba2609"></script>
+  <script src="/static/buildings.js?v=231493ba2609"></script>
+  <script src="/static/building_plans.js?v=231493ba2609"></script>
+  <script src="/static/campus_map.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=231493ba2609"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=231493ba2609"></script>
+  <script src="/static/architect.js?v=231493ba2609"></script>
+  <script src="/static/way.js?v=231493ba2609"></script>
+  <script src="/static/foresight.js?v=231493ba2609"></script>
+  <script src="/static/tasks.js?v=231493ba2609"></script>
+  <script src="/static/parts.js?v=231493ba2609"></script>
+  <script src="/static/festive.js?v=231493ba2609"></script>
+  <script src="/static/festive_edit.js?v=231493ba2609"></script>
+  <script src="/static/year.js?v=231493ba2609"></script>
+  <script src="/static/attendance.js?v=231493ba2609"></script>
+  <script src="/static/repairs.js?v=231493ba2609"></script>
+  <script src="/static/visitors.js?v=231493ba2609"></script>
+  <script src="/static/assistant.js?v=231493ba2609"></script>
+  <script src="/static/computers.js?v=231493ba2609"></script>
+  <script src="/static/branches.js?v=231493ba2609"></script>
+  <script src="/static/institution.js?v=231493ba2609"></script>
+  <script src="/static/people.js?v=231493ba2609"></script>
+  <script src="/static/platform.js?v=231493ba2609"></script>
+  <script src="/static/platform_access.js?v=231493ba2609"></script>
+  <script src="/static/advanced.js?v=231493ba2609"></script>
+  <script src="/static/workspace_spatial.js?v=231493ba2609"></script>
+  <script src="/static/vertical_and_upgrades.js?v=231493ba2609"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=d4e77253e41c"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=d4e77253e41c"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=231493ba2609"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=231493ba2609"></script>
 </body>
 </html>

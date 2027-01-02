@@ -796,6 +796,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 .floor-plan text { fill: #f8fafc; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
 .floor-plan .part-size { fill: #cbd5e1; }
 .floor-plan .door { stroke: #fb923c; stroke-width: 0.3; }
+.floor-plan .gap { stroke: #cbd5e1; stroke-width: 0.2; }
 .floor-plan .way-in { stroke: #4ade80; stroke-width: 0.4; }
 .floor-plan .handle { fill: #fde047; stroke: #020617; stroke-width: 0.1; }
 .floor-plan .handle[data-side="E"], .floor-plan .handle[data-side="W"] { cursor: ew-resize; }
@@ -825,6 +826,7 @@ pre.code-area { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0;
 #campusMapPlaces input[name="floors"] { max-width: 64px; }
 .campus-map-north { display: block; max-width: 420px; margin-bottom: 12px; }
 #campusMapPlaces input:not([type="checkbox"]), #campusMapPlaces select { width: 100%; min-width: 70px; }
+#campusMapPlaces select { min-width: 128px; } /* "Playground" has room beside the arrow */
 
 /* ---- attendance: code in class, compare ---- */
 #codePicture { display: block; width: min(70vh, 100%); margin: 8px auto; background: #fff; border-radius: 10px; }

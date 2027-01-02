@@ -33,8 +33,8 @@
       <div class="muted">${plural(p.floors, "floor")} · ${plural(p.rooms, "room")} · room for ${plural(p.capacity, "student")}</div></div>
       <button type="button" class="btn" data-act="openDesign" data-id="${esc(p.plan_id)}">Open</button></li>`).join("") || '<li class="muted">No plans yet. Describe a building above.</li>');
     const { own, outside } = all.sees || {};
-    $("designSees").textContent = own ? `The names in a picture are read by ${own}, the language model of your institution. The picture stays with you.`
-      : `Your institution has no language model that sees pictures. The words in a PDF or DXF are read anyway; the rooms in a photo you name yourself${outside ? ", or you allow the service below" : ""}.`;
+    $("designSees").textContent = own ? `Names and numbers are read on this server. Those that are hard to read are read once more by ${own}, the AI model of your institution. The picture stays with you.`
+      : `Names and numbers are read on this server, and the picture stays here. What cannot be read is marked, and you fill it in${outside ? ", or you allow the service below to read it" : ""}.`;
     $("designOutsideBox").classList.toggle("hidden", Boolean(own) || !outside);
     $("designOutside").checked = false;
     $("designOutsideText").textContent = `Send this one drawing to ${outside || ""}, outside of your institution, so that it reads the names. Leave it empty if the plan is confidential.`;
@@ -50,6 +50,7 @@
   }
   async function open(making) {
     const next = await making;
+    $("designPlan").querySelectorAll(".form-msg").forEach((m) => m.remove()); // they were about the last plan
     floor = 1;
     chosen = "";
     solid = false;
@@ -131,7 +132,7 @@
     if (!from) return;
     const n = unsure().length;
     $("designUnsure").textContent = reading === plan.plan_id && left() ? `Reading the names in the picture, ${plural(left(), "room")} left. You can go on meanwhile.`
-      : n ? `${plural(n, "room")} to look at: something was guessed there. They have a dashed edge.` : "Everything has been looked at.";
+      : n ? `${plural(n, "place")} to look at: something was guessed there. They have a dashed edge.` : "Everything has been looked at.";
     $("designNextUnsure").classList.toggle("hidden", !n);
     $("designReadNames").classList.toggle("hidden", !left() || Boolean(reading) || !(all.sees.own || all.sees.outside));
     $("designSizeGuessed").classList.toggle("hidden", !plan.size_guessed);
@@ -228,7 +229,7 @@
         <label>Seats <input name="seats" type="number" min="0" max="5000" value="${p.seats}" required /></label><label class="full">Department <input name="department" maxlength="80" value="${esc(p.department || "")}" /></label>` : `${built ? `<label class="full">Kind <select name="kind">${kinds}</select></label>` : ""}<p class="muted full">${p.shaft ? "It stands at the same place on every floor, so a change counts for all of them." : "Rooms need a door to a corridor or an entrance hall."}</p>`}
       ${[["x", "From the left, metres"], ["y", "From the top, metres"], ["w", "Width, metres"], ["d", "Depth, metres"]].map(([k, t]) => `<label>${t} <input name="${k}" type="number" step="0.1" min="${k === "x" || k === "y" ? 0 : 1}" max="250" value="${metres(p[k])}" required /></label>`).join("")}
       ${room ? `<label>Door in the wall <select name="side">${[["N", "above"], ["S", "below"], ["W", "on the left"], ["E", "on the right"]].map(([v, t]) => `<option value="${v}" ${door?.side === v ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-        <label>Door, metres from the corner <input name="at" type="number" step="0.1" min="0" value="${door ? metres(door.at) : ""}" /></label>` : ""}
+        <label>Door, metres from the left or upper corner <input name="at" type="number" step="0.1" min="0" value="${door ? metres(door.at) : ""}" /></label>` : ""}
       <div class="inline-actions full"><button type="submit" class="btn primary">Save</button><button type="button" class="btn danger" data-act="dropPart">Remove${p.shaft ? " on every floor" : ""}</button></div></form>`);
   }
   document.addEventListener("submit", async (e) => {
@@ -266,14 +267,15 @@
     svg.classList.toggle("has-drawing", Boolean(under));
     svg.innerHTML = (under ? `<image class="under" href="${esc(ofPlan(`/drawing.jpg?floor=${floor}`))}" x="${under.x}" y="${under.y}" width="${under.w}" height="${under.h}" preserveAspectRatio="none" />` : "") + parts.map((p) => {
       const label = nameOf(p);
-      const size = Math.min(1.5, Math.max(0.3, (p.w / Math.max(4, label.length)) * 1.5));
+      const size = Math.min(1.5, Math.max(0.3, Math.min((p.w / Math.max(4, label.length)) * 1.5, p.d * 0.6)));
       const [cx, cy] = [p.x + p.w / 2, p.y + p.d / 2];
       const below = `${metres(p.w)} × ${metres(p.d)} m${p.seats > 1 ? `, ${p.seats}` : ""}`;
+      const sized = isRoom(p) && p.w > 4 && p.d > size * 2.1; // both lines fit between the walls
       return `<g class="part kind-${esc(p.kind)} ${isRoom(p) ? "is-room" : ""} ${wrong.has(p.id) ? "is-wrong" : ""} ${p.unsure?.length ? "is-unsure" : ""} ${p.id === chosen ? "is-chosen" : ""}" data-part="${esc(p.id)}" tabindex="0" role="button" aria-pressed="${p.id === chosen}"
           aria-label="${esc(`${label}, ${titleOf(p.kind)}, ${metres(p.w)} by ${metres(p.d)} metres${p.seats ? `, ${p.seats} seats` : ""}${wrong.has(p.id) ? ", something is wrong" : ""}${p.unsure?.length ? ", guessed" : ""}`)}">
-        <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.d}" /><text x="${cx}" y="${cy}" font-size="${size}">${esc(label)}</text>
-        ${isRoom(p) && p.w > 4 ? `<text class="part-size" x="${cx}" y="${cy + size * 1.1}" font-size="${Math.min(size * 0.55, (p.w * 1.6) / below.length)}">${below}</text>` : ""}
-        ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}
+        <rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.d}" /><text x="${cx}" y="${sized ? cy - size * 0.35 : cy}" font-size="${size}">${esc(label)}</text>
+        ${sized ? `<text class="part-size" x="${cx}" y="${cy + size * 0.65}" font-size="${Math.min(size * 0.55, (p.w * 1.45) / below.length)}">${below}</text>` : ""}
+        ${p.doors.map((door) => { const [x1, y1, x2, y2] = doorEnds(p, door); return `<line class="${door.out ? "way-in" : door.open ? "gap" : "door"}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" />`; }).join("")}
         ${p.id === chosen ? [["W", p.x, cy], ["E", p.x + p.w, cy], ["N", cx, p.y], ["S", cx, p.y + p.d]].map(([side, x, y]) => `<circle class="handle" data-side="${side}" cx="${x}" cy="${y}" r="0.6" />`).join("") : ""}</g>`;
     }).join("");
     if (held) hold(held);
@@ -406,11 +408,11 @@
     if (plan.size_guessed) { $("designScale").elements.w.focus(); throw new Error("The size of this building was only guessed. Set its real length first. If the length there is right already, press Set it."); }
     if (plan.drawing) {
       const n = unsure().length;
-      askForm(`${there ? "Change" : "Add"} ${plan.name} in the campus?`, `<p class="full">${there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`}</p>
-        ${n ? `<p class="full"><span class="badge WARNING">Guessed</span> ${plural(n, "room")} nobody has looked at yet.</p>` : ""}<label class="check full"><input type="checkbox" name="compared" required /> I have compared this plan with the drawing</label>`, "Publish", () => into({ compared: true }));
+      askForm(`${there ? `Change ${plan.name} in` : `Add ${plan.name} to`} the campus?`, `<p class="full">${there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`}</p>
+        ${n ? `<p class="full"><span class="badge WARNING">Guessed</span> Nobody has looked at ${n} of its ${plural(plan.layout.parts.length, "place")} yet: rooms, corridors and stairs.</p>` : ""}<label class="check full"><input type="checkbox" name="compared" required /> I have compared this plan with the drawing</label>`, "Publish", () => into({ compared: true }));
       return undefined;
     }
-    if (!await ask(`${there ? "Change" : "Add"} ${plan.name} in the campus?`, there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`, "Publish")) return undefined;
+    if (!await ask(`${there ? `Change ${plan.name} in` : `Add ${plan.name} to`} the campus?`, there ? "Rooms get the size, seats and names of this plan, and new rooms are added. No room is deleted." : `The building with its ${plural(plan.layout.floors, "floor")} and ${plural(plan.rooms, "room")} can be seen and booked from now on.`, "Publish")) return undefined;
     return into();
   };
   actions.deleteDesign = async () => {

@@ -40,6 +40,20 @@ const buildingShapes = (() => {
     return found;
   }
 
+  const [RAIL, POST, BEAM] = [0.95, 0.24, 0.25]; // of a verandah: how high its railing is, how wide a post, and what carries its roof
+  /** The open places between the posts of a verandah, beside the way in. */
+  function railing(wall, high) {
+    const found = [];
+    let start = wall.from + POST;
+    for (const [a, b] of [...wall.openings.map((d) => [d.from - POST, d.to + POST]).sort((p, q) => p[0] - q[0]), [wall.to - POST, wall.to]]) {
+      const count = Math.max(1, Math.round((a - start) / 3.2));
+      const wide = (a - start - (count - 1) * POST) / count;
+      if (wide > 0.3) for (let n = 0; n < count; n += 1) found.push({ kind: "window", open: true, from: round(start + n * (wide + POST)), to: round(start + n * (wide + POST) + wide), low: RAIL, high: high - BEAM });
+      start = Math.max(start, b);
+    }
+    return found;
+  }
+
   // ---- one floor ------------------------------------------------------------------------
   const edgeOf = (p, side) => (isAlong(side) ? { at: p.y + (side === "S" ? p.d : 0), from: p.x, to: p.x + p.w } : { at: p.x + (side === "E" ? p.w : 0), from: p.y, to: p.y + p.d });
   const holds = (p, x, y) => x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.d;
@@ -80,7 +94,8 @@ const buildingShapes = (() => {
 
   /**
    * The walls of one floor: {along: it goes along x, at, from, to, side: where the outside is or "", a, b: the rooms on its two sides, openings}.
-   * a is the room above it or on its left. Between two corridors there is no wall.
+   * a is the room above it or on its left. Between two corridors there is no wall, nor where the plan says that a side is `open`.
+   * Around a verandah or a balcony (`air`) a railing stands between posts, and nothing is in the openings above it.
    */
   function wallsOf(parts, high) {
     if (!parts.length) return [];
@@ -116,8 +131,17 @@ const buildingShapes = (() => {
         }
       }
     });
+    for (const p of parts) for (const door of p.doors) if (door.open) {
+      const { at, from } = edgeOf(p, door.side);
+      const [a, b] = [from + door.at, from + door.at + door.w];
+      for (const wall of walls.filter((w) => w.along === isAlong(door.side) && Math.abs(w.at - at) <= NEAR && !w.side)) {
+        const left = [[wall.from, Math.min(wall.to, a)], [Math.max(wall.from, b), wall.to]].filter(([start, end]) => end - start > 0.1);
+        walls.splice(walls.indexOf(wall), 1, ...left.map(([start, end]) => ({ ...wall, from: start, to: end, openings: [] })));
+      }
+    }
     for (const p of parts) {
       for (const door of p.doors) {
+        if (door.open && !door.out) continue;
         const { at, from } = edgeOf(p, door.side);
         const [a, b] = [from + door.at, from + door.at + door.w];
         for (const wall of walls) {
@@ -125,7 +149,7 @@ const buildingShapes = (() => {
           const [start, end] = [Math.max(a, wall.from + 0.04), Math.min(b, wall.to - 0.04)];
           if (end - start < Math.min(0.5, door.w / 2) || wall.openings.some((o) => o.from < end && o.to > start)) continue;
           const style = door.out ? "entrance" : p.kind === "lift" ? "lift" : p.kind === "stairs" ? "stairs" : "room";
-          wall.openings.push({ kind: "door", style, from: round(start), to: round(end), low: 0, high: door.out ? 2.4 : DOOR_HIGH, room: p.id, into: wall.b === p ? 1 : -1 });
+          wall.openings.push({ kind: "door", style, from: round(start), to: round(end), low: 0, high: door.out ? 2.4 : DOOR_HIGH, room: p.id, into: wall.b === p ? 1 : -1, ...(p.air && door.out ? { open: true, high: high - BEAM } : {}) });
         }
       }
     }
@@ -139,7 +163,8 @@ const buildingShapes = (() => {
         const step = OUT[side] * 0.15;
         const free = (t, away) => !parts.some((q) => (wall.along ? holds(q, t, wall.at + away) : holds(q, wall.at + away, t)));
         wall.corner = [free(wall.from - 0.15, step) && free(wall.from - 0.15, -step), free(wall.to + 0.15, step) && free(wall.to + 0.15, -step)]; // it goes around the corner there
-        if (wall.air && !(BOARD.includes(p.kind) && frontOf(p) === side)) wall.openings.push(...windowsOf(p.kind, wall.from, wall.to, wall.openings, high));
+        if (p.air) wall.openings.push(...railing(wall, high));
+        else if (wall.air && !(BOARD.includes(p.kind) && frontOf(p) === side)) wall.openings.push(...windowsOf(p.kind, wall.from, wall.to, wall.openings, high));
       }
       wall.openings.sort((a, b) => a.from - b.from);
       delete wall.other;

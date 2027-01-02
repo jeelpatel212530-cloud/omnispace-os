@@ -666,7 +666,7 @@ class TestNames(DrawingCase):
         with patch.dict("os.environ", {"GEMINI_API_KEY": "test-only"}), patch.object(OutsideModel, "chat", return_value={"content": '{"rooms": {"1": {"text": "LH 101", "kind": "lecture_hall"}}}'}) as outside:
             plan = self.read("photo.png", data)
             self.assertEqual(self.call("GET", self.BASE, self.admin).json()["sees"]["own"], "")
-            self.refused(self.names(plan), 400, "no language model that sees pictures")
+            self.refused(self.names(plan), 400, "no AI model that can look at pictures")
             outside.assert_not_called()
             now = self.names(plan, outside=True)
             self.assertEqual(now.status_code, 200, now.text)
