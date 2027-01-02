@@ -27,7 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
-from backend.second_look import is_worth_it, says_the_same, showed_its_day, to_work_out
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, taken_from, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -360,6 +360,7 @@ def ask_model(
     reckons_well = bool(getattr(model, "reckons_well", False))
     thought_about: List[str] = []  # the answer after thinking, when there is one
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
+    told: List[str] = []  # what the campus data said
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     # "and for other people?" says nothing without the question before it
@@ -413,7 +414,8 @@ def ask_model(
             asked += f" in {building}" if building and building.lower() not in ("any", "none") else ""
             return look_up(asked + (" with projector" if said.get("with_projector", "").lower() in ("yes", "true") else "") + "?")
         if tool == "ask_campus":
-            return look_up(said.get("question") or question)
+            told.append(look_up(said.get("question") or question))
+            return told[-1]
         if tool == "coming_problems":
             return problems()
         if tool == "propose_instruction":
@@ -434,6 +436,7 @@ def ask_model(
             {"role": "tool", "tool_call_id": call, "content": result}])
 
     if one_part:
+        told.append(one_part[:TOOL_TEXT])
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
     for part in dict.fromkeys([look_for, question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
@@ -680,7 +683,7 @@ def ask_model(
 
     def will_think(text: str) -> bool:
         """Something has to be worked out, and the model can think before it answers that. Then it need not be asked again first."""
-        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else ""))
+        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else "", told))
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
@@ -757,7 +760,8 @@ def ask_model(
             sources = seen_first  # what it said before stays, and it had not seen the documents then
     if will_think(done.text) and not (_NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)):
         try:
-            thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", sources, name, now), None, give_up_at, think=True)
+            campus = {"The rooms and the timetable, just now": " ".join(used)} if (used := taken_from(told, done.text, sources)) else {}
+            thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", {**sources, **campus}, name, now), None, give_up_at, think=True)
         except LocalModelError:
             thought = {}
         worked = _THOUSANDS.sub("\u202f", thought.get("content") or "").strip()

@@ -15,7 +15,8 @@ _FITS = re.compile(r"\b(?:fits?|sits?|holds?|accommodate|seat|takes?|enough|too\
 _WHETHER = re.compile(r"^(?:(?:so|and|ok(?:ay)?|but|hey|hi)\b[\s,]*)*(?:is|are|can|could|would|will|does|do|did|may|has|have)\b|[,.;]\s*(?:so\s+|and\s+)?(?:is|are|can|could|would|will|does|do)\b|\bwhether\b|\bor\s+(?:is\s+(?:it|that)|not)\b")
 _LARGER, _SMALLER = re.compile(r"\b(?:bigger|larger|roomier|more\s+(?:seats|chairs|places|space|room|people))\b"), re.compile(r"\b(?:smaller|fewer\s+(?:seats|chairs|places|people)|less\s+(?:space|room))\b")
 _BETTER = re.compile(r"\b(?:which|what)\b.*\b(?:better|best|right|suits?|suitable|take|use|choose|pick|recommend)\b|\bshould\s+(?:i|we)\s+(?:take|use|choose|pick)\b")
-_WHO = re.compile(r"\bwho(?:\s+(?:has|have))?\s+(?:booked|reserved|teaches|is\s+teaching|gives|holds|organi[sz]es)\b|\b(?:which|what)\s+(?:students|people|teacher|lecturer|professor|group)\b(?!\s+(?:size|of\s+\d))")
+_WHO = re.compile(r"\bwho(?:\s+(?:has|have))?\s+(?:booked|reserved|teaches|gives|holds|is\s+(?:teaching|giving|holding)|organi[sz]es)\b|\b(?:which|what)\s+(?:students|people|teacher|lecturer|professor|group)\b(?!\s+(?:size|of\s+\d))")
+_COUNTED = ("two", "three", "four", "five", "six")
 _SAME_HOUSE = re.compile(r"\b(?:same|one)\s+(?:building|house|block)\b")
 _BIGGER_THAN = re.compile(r"\b(bigger|larger|roomier|more\s+space|smaller)\b[^?]*\bthan\b")
 _SAME_FLOOR = re.compile(r"\b(?:same|one)\s+floor\b")
@@ -40,6 +41,26 @@ def a_class_of(text: str) -> Optional[int]:
     """ "Could a class of 110 sit in A101?" """
     found = re.search(r"\b(?:class|group|team|party|bunch|crowd|course|batch)(?:es|s)?\s+of\s+(\d{1,4})\b", text)
     return int(found[1]) if found else None
+
+
+def in_groups(text: str) -> Optional[int]:
+    """ "Will 2 groups of 15 fit into K03?": 30 people."""
+    found = re.search(rf"\b(\d{{1,2}}|{'|'.join(_COUNTED)})\s+(?:\w+\s+)?(?:groups|classes|teams|parties)\s+(?:of|with)\s+(\d{{1,3}})\b", text)
+    return (int(found[1]) if found[1].isdigit() else _COUNTED.index(found[1]) + 2) * int(found[2]) if found else None
+
+
+def seats_left(text: str, rooms: Sequence[Room]) -> str:
+    """ "If 40 people are in B20, how many seats are left?", "Is there room for 20 more in B20 if 40 are there already?" """
+    if len(rooms) != 1:
+        return ""
+    seats, code = rooms[0]["capacity"], rooms[0]["code"]
+    numbers = [int(n) for n in re.findall(r"(?<![\w:.-])\d{1,4}(?![\w:.-]|\s*(?:am|pm)\b)", text)]
+    if len(numbers) == 1 and re.search(r"\bhow\s+many\b[^?]*\b(?:left|empty|spare|remain\w*|over|unused)\b", text):
+        return f"{code} has {seats} seats, so {seats - numbers[0]} are left with {numbers[0]} people." if numbers[0] <= seats else f"None: {code} has {seats} seats, {numbers[0] - seats} too few for {numbers[0]} people."
+    if len(numbers) == 2 and _WHETHER.search(text) and re.search(r"\b(?:more|another|further|extra|additional)\b", text) and re.search(r"\b(?:already|there|inside|if|when)\b", text):
+        n = sum(numbers)
+        return f"{'Yes' if n <= seats else 'No'}, {code} has {seats} seats, {'enough' if n <= seats else f'{n - seats} too few'} for {n} people."
+    return ""
 
 
 def does_it_fit(text: str, rooms: Sequence[Room], people: Optional[int]) -> str:
@@ -162,10 +183,20 @@ def without_projector(text: str, rooms: Sequence[Room], listed: Callable[[List[R
     return f"{_count(len(fit), 'room')} without a projector: {listed(fit)}." if fit else "Every room has a projector."
 
 
+def with_projector(text: str, rooms: Sequence[Room], listed: Callable[[List[Room]], str]) -> str:
+    """ "How many rooms have a projector?" """
+    if not re.search(r"\b(?:how\s+many|do\s+all|does\s+every|have\s+all)\b[^?]*\brooms?\b[^?]*\bprojectors?\b", text) or re.search(r"\b(?:no|not|without|lacks?|free|available|empty|need|broken|work\w*|\d+)\b", text):
+        return ""
+    fit = sorted((r for r in rooms if r.get("has_projector")), key=lambda r: r["code"])
+    if not re.search(r"\bhow\s+many\b", text):
+        return "Yes, every room has a projector." if len(fit) == len(rooms) else f"No, {len(fit)} of {len(rooms)} rooms have a projector."
+    return f"{len(fit)} of {_count(len(rooms), 'room')} have a projector: {listed(fit)}." if fit else "No room has a projector."
+
+
 def on_a_floor(text: str, rooms: Sequence[Room], floor_name: Callable[[Room], str], listed: Callable[[List[Room]], str]) -> str:
     """ "Which rooms are on the first floor?" """
     found = _IS_ON.search(text)
-    if not found or not re.search(r"\b(?:which|what|how\s+many|list|show)\b[^?]*\brooms?\b", text):
+    if not found or not re.search(r"\b(?:which|what|how\s+many|list|show|is\s+there|are\s+there)\b[^?]*\brooms?\b", text):
         return ""
     level = floor_of(found[1] or found[2])
     fit = [r for r in rooms if floor_of(floor_name(r)) == level]

@@ -199,6 +199,9 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
     The time named in a sentence, and the sentence without it. `now` is campus time; `day` is the day
     to use when the sentence names none (from an earlier message).
     """
+    if re.search(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", text) and now.hour < 22:  # "Which rooms are empty for the rest of the day?"
+        end = now.replace(hour=18 if now.hour < 17 else 22, minute=0, second=0, microsecond=0)
+        return When(now, end, notes=[f"I took the rest of the day as until {end:%H:%M}."]), re.sub(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", " ", text)
     named_day, rest = _read_day(_clock_words(text), now.date())
     week = _WEEK.search(rest)
     if week:

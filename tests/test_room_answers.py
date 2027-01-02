@@ -69,6 +69,35 @@ class TestRoomAnswers(ModelCase):
         for question in ("Is A101 always free?", "Are all rooms free now?"):
             self.assertFalse(self.ask(question)["response"].startswith("Yes, A101"), question)
 
+    def test_if_not_which_other_one(self) -> None:
+        self.says(("We are 90. Do we fit into A101, and if not, which room is big enough?", "is large enough: "), ("Is A101 free now, and if not, which other room can I use?", "A101"))
+        self.assertTrue(self.ask("Can A101 take 70 people? And A101?")["response"].startswith("No, A101 has 60 seats"))
+        self.ask("How many seats does A101 have?")
+        another = next(r["code"] for r in self.store.spaces.values() if r["tenant_id"] == "north-college" and r["capacity"] > 60)
+        self.assertRegex(self.ask(f"Is it smaller than {another}?")["response"], rf"Yes, A101 has 60 seats and {another} \d+")
+        self.assertRegex(self.ask(f"Is {another} larger than A101, and is it free now?")["response"], rf"Yes, {another} has \d+ seats and A101 60\. {another} ")
+
+    def test_yes_or_no_about_a_number_or_the_largest(self) -> None:
+        self.says(("Does A101 have more than 50 seats?", "Yes, A101 has 60 seats"), ("Does A101 have fewer than 50 seats?", "No, A101 has 60 seats"), ("Is A101 the largest room?", "No, the largest one"), ("Is there a room with 60 seats?", "with at least 60 seats"),
+                  ("Is there a room with 5000 seats?", "No, there is no room with 5000 seats"), ("How many rooms have a projector?", "have a projector"), ("Is A101 smaller than the other rooms?", "the smallest"))
+        self.assertNotIn("name a room code", self.ask("How do I get a parking space at the college?")["response"])
+
+    def test_groups_and_seats_that_are_left(self) -> None:
+        self.says(("Will 2 groups of 25 fit into A101?", "Yes, A101 has 60 seats, enough for 50 people"), ("Will three groups of 25 fit into A101?", "No, A101 has 60 seats, 15 too few for 75 people"),
+                  ("If 40 people are in A101, how many seats are left?", "so 20 are left"), ("Is there room for 30 more people in A101 if 40 are already there?", "No, A101 has 60 seats, 10 too few for 70 people"),
+                  ("Which rooms have more than 20 and fewer than 70 seats?", "with more than 20 and fewer than 70 seats"), ("Are there any rooms on the ninth floor?", "room"))
+
+    def test_the_way_from_one_room_to_another(self) -> None:
+        another = next(r["code"] for r in self.store.spaces.values() if r["tenant_id"] == "north-college" and r["capacity"] > 60)
+        self.assertTrue(self.ask(f"How do I get from A101 to {another}?")["response"].startswith(f"Directions to {another}"))
+        self.assertTrue(self.ask(f"How do I get to A101 from {another}?")["response"].startswith("Directions to A101"))
+
+    def test_my_lunch_is_no_booking(self) -> None:
+        self.answers = ["I do not know whether lunch is allowed in A101."] * 3
+        said = self.ask("Can I take my lunch into A101, or is there another room for that?")["response"]
+        self.assertNotIn("bookings", said)
+        self.assertNotIn("A101 is", said)
+
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
         self.assertEqual(room_in_words("The largest free room now is K15 (48 seats), free until Sun 3 Jan, 10:00.", "Welcher freie Raum ist der größte?"), "K15 (48 Plätze) ist jetzt frei.")

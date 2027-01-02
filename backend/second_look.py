@@ -7,7 +7,7 @@ Measured on open sums without any help of the program, 1 January 2027, `gemma4:1
 
 import re
 from datetime import date, timedelta
-from typing import Any, Dict, Iterable, List, Set
+from typing import Any, Dict, Iterable, List, Sequence, Set
 
 from backend.knowledge import words
 from backend.other_languages import weekdays_in
@@ -26,17 +26,27 @@ _RELATES = re.compile(r"%|\b(?:percent|per\s+cent|half|third|quarter|fifth|tenth
                       r"|(?:minutes?|hours?|days?|weeks?|months?|years?)'?\s+(?:before|after|earlier|later|ahead|in\s+advance|rent|from)|(?:before|after)\s+(?:the|it|that|this|closing|opening))\b", re.I)
 
 
+_A_ROOM = re.compile(r"\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b")
+
+
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:[.:]\d+)?", in_digits(digits(text))))
 
 
-def is_worth_it(question: str, answer: str, sources: Dict[str, str], before: str = "") -> bool:
-    """Whether something has to be worked out. `question` in English, `before`: the one it goes on from. What only has to be looked up is answered at once, and stays."""
+def taken_from(told: List[str], answer: str, sources: Dict[str, str]) -> List[str]:
+    """What the campus data said and the answer uses: a number, a time or a room that is in none of the documents."""
+    given = " ".join(sources.values())
+    said = (_numbers(answer) | set(_A_ROOM.findall(answer))) - _numbers(given) - set(_A_ROOM.findall(given))
+    return [text for text in dict.fromkeys(told) if said & (_numbers(text) | set(_A_ROOM.findall(text)))]
+
+
+def is_worth_it(question: str, answer: str, sources: Dict[str, str], before: str = "", told: Sequence[str] = ()) -> bool:
+    """Whether something has to be worked out. `question` in English, `before`: the one it goes on from, `told`: what the campus data said. What only has to be looked up is answered at once, and stays."""
     known = " ".join(sources.values())
     if not re.search(r"\d", known):
         return False
     asked, wanted = _numbers(question), bool(_NUMBER_WANTED.search(f"{before} {question}"))
-    if _numbers(answer) - _numbers(known) - asked:  # it has reckoned itself
+    if _numbers(answer) - _numbers(known) - _numbers(" ".join(told)) - asked:  # it has reckoned itself
         return True
     if wanted and not re.search(r"\d", answer):
         return True
