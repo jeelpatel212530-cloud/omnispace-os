@@ -326,8 +326,9 @@ class TestWithAModel(ModelCase):
         self.assertEqual(self.answers, [])
 
     def test_whether_people_fit_into_a_room(self) -> None:
-        for question in ("Could a class of 110 sit in A101?", "Would 50 chairs fit A101?", "Is S102 bigger than A101?"):
-            self.assertIn("60 people", self.ask(question)["response"])
+        for question, said in (("Could a class of 110 sit in A101?", "No, A101 has 60 seats, 50 too few for 110 people."), ("Would 50 chairs fit A101?", "60 people"),
+                               ("Is S102 bigger than A101?", "Yes, S102 has 120 seats and A101 60.")):
+            self.assertIn(said, self.ask(question)["response"])
         self.assertEqual(self.asked, [])
 
     def test_what_do_i_have_to_do_is_not_about_bookings(self) -> None:

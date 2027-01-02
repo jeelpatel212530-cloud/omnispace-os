@@ -171,6 +171,9 @@ def what_is_unclear(text: str) -> Optional[str]:
     return None
 
 
+_BY_SIZE = re.compile(r"(?:sabse|सबसे|सर्वात|સૌથી)\s+(?:(bad[aie]|बड़|बड|मोठ|મોટ)|chh?ot[aie]|छोट|लहान|નાન)")
+
+
 def in_english(text: str) -> Optional[str]:
     try:
         return _read(text)
@@ -201,6 +204,8 @@ def _read(text: str) -> Optional[str]:
         day, when = _when(low, code)
         if code:
             return f"when is {code} free{f' {day}' if day and day != 'now' else ''}?" if _WHEN.search(low) else f"is {code} free{when}?"
+        if not people and _ROOM.search(low) and (size := _BY_SIZE.search(low)):
+            return f"which is the {'largest' if size[1] else 'smallest'} room that is free{when or ' now'}?"
         return f"which rooms are free{when or ' now'}{people}?"
     if code and _WHERE.search(low) and not past:
         return f"where is {code}?"
