@@ -216,6 +216,16 @@ def a_model_as_it_came(browser: Browser) -> None:
         return
     bring_file(page, "house.ifc")
     assert [f["name"] for f in page.evaluate("() => architectPage.space.floors()")] == ["Ground Floor", "First Floor"]
+    counts = lambda: page.evaluate("() => Object.fromEntries([...document.querySelectorAll('#archLayers li')].map((li) => [li.querySelector('[data-layer]').dataset.layer, parseInt(li.querySelector('.small').textContent) || 0]))")
+    shown = lambda: page.evaluate("() => architectPage.space.shown.meshes.filter((m) => m.mesh.visible).reduce((n, m) => ({ ...n, [m.key]: (n[m.key] || 0) + 1 }), {})")
+    whole = counts()
+    assert whole == shown(), (whole, shown())
+    for floor in ("Ground Floor", "First Floor"):  # the list says how much there is of what one sees, not of the whole building
+        page.locator("#archFloors").get_by_role("button", name=floor, exact=True).click()
+        assert {k: n for k, n in counts().items() if n} == shown(), (floor, counts(), shown())
+        assert counts().keys() == whole.keys() and sum(counts().values()) < sum(whole.values()), (floor, counts(), whole)
+    page.locator("#archFloors").get_by_role("button", name="All floors").click()
+    assert counts() == whole, (counts(), whole)
     page.get_by_role("button", name="Only water and drains").click()
     picture(page, "ifc_water")
     page.click("[data-act=closeArch]")

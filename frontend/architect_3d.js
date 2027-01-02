@@ -147,9 +147,7 @@ const architectView = (() => {
           mesh.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0x1f2a3a, transparent: true, opacity: 0.45 })));
         }
         shown.meshes.push({ mesh, key, level: part.level, owners: part.owners, part, clear: part.how === "floor" ? "floor" : part.kind, run: RUNS.has(part.how) || part.how === "symbol", solid: !RUNS.has(part.how) && part.how !== "flat" });
-        if (!groups.has(key)) groups.set(key, { key, title: part.how === "floor" ? "Floors" : part.kind, color: part.color, length: 0, things: 0 });
-        groups.get(key).length += part.length;
-        groups.get(key).things += part.owners.length;
+        if (!groups.has(key)) groups.set(key, { key, title: part.how === "floor" ? "Floors" : part.kind, color: part.color });
       }
       world.add(root);
       for (const name of made.names) signs.add(label(name));
@@ -259,8 +257,7 @@ const architectView = (() => {
           if (isIfc) m.flatShading = true;
         }
         shown.meshes.push({ mesh, key, level: about.userData.storey ?? null, owners: null, name: about.name || named.name || mesh.parent?.name || "", about: about.userData, clear: about.userData.system || "", solid: !["cold_water", "hot_water", "drainage", "power", "lighting", "data"].includes(about.userData.system) });
-        if (!groups.has(key)) groups.set(key, { key, title: key, color: `#${([mesh.material].flat()[0].color || new T.Color(0xaaaaaa)).getHexString()}`, things: 0, length: 0 });
-        groups.get(key).things += 1;
+        if (!groups.has(key)) groups.set(key, { key, title: key, color: `#${([mesh.material].flat()[0].color || new T.Color(0xaaaaaa)).getHexString()}` });
       });
       world.add(root);
       keepView("home");
@@ -281,10 +278,11 @@ const architectView = (() => {
     }
 
     // ---- layers, floors, cutting ------------------------------------------------------------------------------------------------------------------------
+    const onFloor = (one) => level === null || one.level === null || one.level === level;
     function applyAll() {
       if (!shown) return;
       for (const one of shown.meshes) {
-        one.mesh.visible = !off.has(one.key) && (level === null || one.level === null || one.level === level);
+        one.mesh.visible = !off.has(one.key) && onFloor(one);
         const weak = through && SEEN_THROUGH.has(one.clear);
         for (const m of [one.mesh.material].flat()) {
           m.userData.was ||= { opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite };
@@ -642,7 +640,16 @@ const architectView = (() => {
       get mode() { return mode; },
       get feet() { return { ...feet }; },
       get shown() { return shown; },
-      groups: () => (shown ? [...shown.groups.values()].map((g) => ({ ...g, on: !off.has(g.key) })) : []),
+      groups() { // with how much of each there is on the floor one looks at
+        if (!shown) return [];
+        const much = new Map([...shown.groups].map(([key, g]) => [key, { ...g, on: !off.has(key), things: 0, length: 0 }]));
+        for (const one of shown.meshes) {
+          if (!onFloor(one)) continue;
+          much.get(one.key).things += one.part ? one.part.owners.length : 1;
+          much.get(one.key).length += one.part?.length || 0;
+        }
+        return [...much.values()];
+      },
       floors: () => shown?.floors || [],
       setOn(key, on_) { if (on_) off.delete(key); else off.add(key); applyAll(); },
       only(keys) { off = new Set([...shown.groups.keys()].filter((k) => !keys.includes(k))); applyAll(); },

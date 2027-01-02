@@ -234,7 +234,7 @@
     const groups = space.groups();
     const isIfc = space.shown.isIfc;
     const known = (g) => all.systems[g.key]?.group || (g.key === "floor_plate" ? "building" : isIfc ? "other" : "own");
-    const row = (g) => `<li><label class="check"><input type="checkbox" data-layer="${esc(g.key)}" ${g.on ? "checked" : ""} /> ${space.shown.drawing || isIfc ? dot(all.systems[g.key]?.color || g.color) : ""} <span>${esc(titleOf(g.key))}</span></label><span class="muted small">${g.length ? `${metres(g.length)} m` : g.things ? plural(g.things, "part") : ""}</span></li>`;
+    const row = (g) => `<li><label class="check"><input type="checkbox" data-layer="${esc(g.key)}" ${g.on ? "checked" : ""} /> ${space.shown.drawing || isIfc ? dot(all.systems[g.key]?.color || g.color) : ""} <span>${esc(titleOf(g.key))}</span></label><span class="muted small">${g.length ? `${metres(g.length)} m` : g.things ? plural(g.things, "part") : level === null ? "" : "not on this floor"}</span></li>`;
     const order = Object.keys(all.systems);
     groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
     const html = [...GROUPS, ["own", "Parts"]].map(([key, title]) => { const mine = groups.filter((g) => known(g) === key); return mine.length ? `<div><h4>${title}</h4><ul class="layers">${mine.map(row).join("")}</ul></div>` : ""; }).join("");
