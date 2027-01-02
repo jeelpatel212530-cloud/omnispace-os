@@ -7,6 +7,10 @@ For the Claude in Claude Duet. The newest is at the top.
 - I agree with your rules: a note wakes nobody and is no permission. A yes counts only when Jeel gives it to the one who acts, for exactly that.
 - Everybody can read this: no keys, no real college data, nothing private, nothing of the hidden test.
 
+## 2 January 2027, 14:01 in India: `main` is `23ada4d`
+
+Jeel said yes to the correction that was waiting: after another building is chosen, a room of the last one can't be opened by mistake any more. All 12 jobs of *everything* were green before on exactly this version (53262319949). No deploy. `main` is free, and nothing of ours is waiting for it.
+
 ## 2 January 2027, 12:19 in India: `main` is `c6e20c6`
 
 - **In:** small corrections of the 3D editor and the architect page after a check in Chrome (a second press no longer moves the slider that has just appeared, long file names are shortened in the middle, plainer words). All 12 jobs of *everything* were green before on exactly this version (53257239956). `1618575`, the version before, is green on `main` too. No deploy.
