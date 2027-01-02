@@ -5,6 +5,11 @@
 (() => {
   const TAB = "tab-wayfinding";
   let chosen = ""; // building
+  let drawn = ""; // the one whose rooms are on the page; until the answer for another one is there, nobody can open a room of this one by mistake
+  function waiting(yes) {
+    $("buildingCard").inert = yes;
+    $("buildingCard").setAttribute("aria-busy", String(yes));
+  }
   let target = ""; // the room somebody is looking for
 
   const MAPS = {
@@ -51,13 +56,17 @@
     drawSearch();
     drawManage();
     if (!chosen) return;
+    waiting(drawn !== chosen);
+    $("wayfindingBldgTitle").textContent = drawn === chosen ? buildingById(chosen).name : `${buildingById(chosen).name}, one moment …`;
     const b = await api(`/api/v1/buildings/${encodeURIComponent(chosen)}/wayfinding?tenant_id=${here()}`);
     if (b.building.building_id !== chosen) return;
     const { place } = b;
     $("wayInsideCard").classList.toggle("hidden", place.outdoor);
     $("roomsHere").classList.toggle("hidden", place.is_place && !b.corridor_rooms.length);
     $("roomsHere").querySelector("h3").textContent = place.is_place ? "What is in it" : "Its rooms";
+    if (drawn !== chosen) drawn = ""; // from here on the page belongs to neither, until all of it is there
     if (!place.outdoor) await window.way.show(chosen, target);
+    if (b.building.building_id !== chosen) return; // another one was chosen meanwhile
     $("wayfindingBldgTitle").textContent = b.building.name;
     fill("wayfindingMetaBox", `${tagList(b.building.labels)}<dl class="facts">${place.is_place ? `
       <dt>What it is</dt><dd>${esc(place.title)}${place.holds ? `, for ${esc(place.holds)}` : ""}</dd>
@@ -74,6 +83,8 @@
         : `<ol class="doors">${rooms.map(roomDoor).join("")}</ol>`}`;
     }).join("") || '<p class="muted">This building has no rooms yet.</p>');
     fill("wayfindingTransitList", b.inter_building_transit.length ? `<h3>On foot from here</h3><ul class="rows">${b.inter_building_transit.map((t) => `<li><span>${esc(t.to_building_name)}</span><span class="muted">about ${plural(t.walk_time_mins, "minute")}</span></li>`).join("")}</ul>` : "");
+    drawn = chosen;
+    waiting(false);
   }
 
   const roomDoor = (r) => `<li><button type="button" class="room ${esc(r.live_state)}" data-act="directions" data-id="${esc(r.space_id)}" ${r.space_id === target ? 'aria-current="true"' : ""}>
@@ -276,5 +287,5 @@
   actions.openWholeBuilding = ({ id }) => wing(id, "ACTIVE", "buildings");
 
   sections[TAB] = draw;
-  document.addEventListener("institution-changed", () => { chosen = ""; target = ""; $("wayfindingRoomSearch").value = ""; $("wayfindingBldgTitle").textContent = ""; });
+  document.addEventListener("institution-changed", () => { chosen = ""; drawn = ""; target = ""; $("wayfindingRoomSearch").value = ""; $("wayfindingBldgTitle").textContent = ""; });
 })();

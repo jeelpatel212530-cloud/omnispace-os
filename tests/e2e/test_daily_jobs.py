@@ -1776,6 +1776,51 @@ def buildings_and_rooms_are_changed_and_deleted(browser: Browser) -> None:
     expect(page.locator("#wayfindingBuildingStrip")).not_to_contain_text("Sports Hall")
 
 
+def another_building_is_never_mixed_with_the_last(browser: Browser) -> None:
+    """On a slow connection the last building must not look like the chosen one, or the wrong room is opened. What is late for the last one changes nothing."""
+    w = Window(browser, "teacher")
+    page = w.open("tab-wayfinding")
+    cards, rooms, card = page.locator("#wayfindingBuildingStrip .bldg-card"), page.locator("#corridorMap .room"), page.locator("#buildingCard")
+    expect(rooms.first).to_be_visible()
+    expect(card).to_have_attribute("aria-busy", "false")
+    first, second = (cards.nth(n).locator("strong").inner_text() for n in (0, 1))
+    here, there = page.evaluate("() => state.data.buildings.filter((b) => state.data.spaces.some((s) => s.building_id === b.building_id)).slice(0, 2).map((b) => b.building_id)")
+    title = page.locator("#wayfindingBldgTitle")
+    expect(title).to_have_text(first)
+    for part in ("wayfinding", "model"):  # either of the two answers is late
+        held: list = []
+        address = re.compile(rf"/buildings/{there}/{part}\?")
+        page.route(address, held.append)
+        cards.nth(1).click()
+        expect(title).to_have_text(f"{second}, one moment …")
+        expect(card).to_have_attribute("aria-busy", "true")
+        assert card.evaluate("(e) => e.inert"), "a room of the last building can still be tapped"
+        for _ in range(50):
+            if held:
+                break
+            page.wait_for_timeout(100)
+        cards.nth(0).click()  # back again, before the answer
+        expect(title).to_have_text(first)
+        expect(card).to_have_attribute("aria-busy", "false")
+        before = rooms.first.inner_text()
+        with page.expect_response(address):
+            held[0].continue_()
+        page.wait_for_timeout(400)
+        expect(title).to_have_text(first)
+        assert rooms.first.inner_text() == before
+        assert page.evaluate("() => $('wayTo').options.length") > 0
+        page.unroute(address)
+        cards.nth(1).click()
+        expect(title).to_have_text(second)
+        rooms.first.click()
+        room = page.locator('dialog.window [data-act="openRoom"]').get_attribute("data-id")
+        assert page.evaluate("(id) => roomById(id).building_id", room) == there
+        page.locator("dialog.window").get_by_role("button", name="Close").click()
+        cards.nth(0).click()
+        expect(title).to_have_text(first)
+    assert here != there and not w.errors, w.errors
+
+
 def places_are_added_found_and_booked(browser: Browser) -> None:
     """The admin adds a sports complex with courts and a parking place in one form each; a student finds them, and a teacher books a court."""
     owner = Window(browser, "institution-owner")
@@ -3164,7 +3209,7 @@ CHECKS = [
     signing_out_leaves_nothing, nothing_is_too_wide_on_a_phone, first_room_is_on_the_first_phone_screen, the_counters_add_up, works_with_the_keyboard,
     teacher_uses_and_frees_a_room, a_room_in_use_is_asked_for, door_code_opens_the_room_on_a_phone, qr_codes_occupy_and_free_a_room, classes_at_the_same_time_lie_side_by_side, teachers_with_the_same_name, a_cleared_short_name_is_not_done, a_changed_import_is_looked_at_again, a_larger_room_takes_the_warning_away, a_list_of_free_rooms_is_about_the_form, old_answers_go_when_the_form_changes, shifts_and_breaks, every_subject_has_its_colour, a_late_answer_does_not_hide_a_new_role, extra_roles_wait_for_their_list, booking_clash_and_cancel, timetable_by_day_and_week, a_holiday_makes_a_pause, rooms_for_many_classes_and_the_admin_approves, a_building_from_words_to_the_campus, a_drawing_becomes_a_building, a_new_plan_waits_for_its_list, an_open_list_stays_open, a_late_list_does_not_hide_a_new_plan, exams_from_the_list_to_the_timetable, students_have_a_seat_and_more_time, the_assistant_answers_from_a_document_and_asks_before_it_cancels, the_admin_sees_who_changed_what, the_agent_moves_a_class_and_takes_it_back, signing_in_with_a_password_on_an_own_server, timetable_files_are_looked_at_first, a_late_list_of_sources_leaves_the_form, own_data_is_found_and_brought_in, every_building_has_the_same_numbers,
     settings_that_arrive_late_undo_nothing, attendance_from_the_list_to_the_report, parts_plan_and_look, tasks_of_several_steps, looking_ahead_and_what_if, a_code_in_class_a_correction_and_a_forecast, empty_rooms_are_freed_and_given_back, own_storage_with_a_key_that_does_not_work,
-    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
+    student_reports_a_fault_and_staff_repair_it, buildings_and_rooms_are_changed_and_deleted, another_building_is_never_mixed_with_the_last, places_are_added_found_and_booked, shifts_equipment_and_walking_times, visitor_from_request_to_leaving, advanced_tools_answer_in_words, admin_runs_the_institution, extra_rights_count_at_once, a_head_makes_roles_for_their_people, no_right_opens_a_page_that_is_refused, the_admin_chooses_who_answers_questions, voice_is_loaded_when_it_is_used,
     everything_has_a_name_for_a_screen_reader, platform_asks_and_the_admin_sees_it_first, new_institution_gets_one_first_step, door_tablet, nothing_from_the_data_runs_as_a_script,
     a_branch_in_another_country, the_page_to_try_branches,
 ]
