@@ -415,6 +415,10 @@ class TestIn3D(ArchitectCase):
                 longest = {kind: round(max(t.get("long", 0) for t in self.things(made, kind)), 1) for kind in ("cold_water", "drainage", "power")}
                 self.assertEqual(longest, {"cold_water": 4.9, "drainage": 10.3 if name.endswith("pdf") else 10.2, "power": 12.2})
                 self.assertEqual((len(self.things(made, "windows")), len(self.things(made, "doors"))), (12, 6))
+                # A symbol has no name there. A basin is a box and a circle, but one thing that stands on the floor, and the pipes go to it.
+                self.assertEqual([(t["what"], t["high"]["from"], t["low"][1], t["high3"][1]) for t in self.things(made, "fixtures")], [("Basin, toilet or the like", "assumed", 0, 0.4)] * 3)
+                to_it = {kind: sum(t["what"].endswith(" to: basin, toilet or the like") for t in self.things(made, kind)) for kind in ("cold_water", "hot_water", "drainage")}
+                self.assertEqual(to_it, {"cold_water": 3, "hot_water": 2, "drainage": 3})
 
     def test_where_only_colours_are_known_a_person_says_the_rest(self) -> None:
         made = self.raised("kingfisher_ground_floor_colours_only.pdf")

@@ -15,7 +15,7 @@ const architectShapes = (() => {
   const THICKEST = 0.65; // of a wall
   const SMALL = 0.7; // a closed shape that is smaller is a symbol and no pipe
   const DRAIN_SLOPE = 100; // one metre down on so many, if nobody says it
-  const PROBABLY = { power: ["Socket", 0.3], lighting: ["Lamp", null], data: ["Data socket", 0.3], alarm: ["Detector", null], air: ["Air outlet", null], drainage: ["Floor drain", 0], fire: ["Sprinkler", null], heating: ["Radiator", 0.3] };
+  const PROBABLY = { power: ["Socket", 0.3], lighting: ["Lamp", null], data: ["Data socket", 0.3], alarm: ["Detector", null], air: ["Air outlet", null], drainage: ["Floor drain", 0], fire: ["Sprinkler", null], heating: ["Radiator", 0.3], fixtures: ["Basin, toilet or the like", 0.5] };
   const TALL = { Lamp: 0.06, Detector: 0.06, Sprinkler: 0.06, "Air outlet": 0.06, Fan: 0.1, Socket: 0.1, "Data socket": 0.1, Switch: 0.12, Valve: 0.12, Camera: 0.14, "Distribution board": 0.8, "Water heater": 0.7, "Air conditioner": 0.3, Radiator: 0.5, "Floor drain": 0.02 };
   const STANDS = { Toilet: [0, 0.42], Urinal: [0.4, 1.0], "Wash basin": [0.68, 0.85], Sink: [0.72, 0.9], Shower: [0, 0.08], Bath: [0, 0.55], "Washing machine": [0, 0.85], Tank: [0, 1.2], Pump: [0, 0.5] };
   const near = (a, b, d) => Math.abs(a - b) <= d;
@@ -427,7 +427,7 @@ const architectShapes = (() => {
     for (const floor of floors) {
       const sheets = project.sheets.filter((s) => s.level === floor.level && lines[s.sheet_id]);
       const drawn = sheets.flatMap((sheet) => lines[sheet.sheet_id].layers.map((raw, n) => ({ sheet, n, about: sheet.layers[n], raw, system: systems[sheet.layers[n].kind], ways: waysUp(sheet, lines[sheet.sheet_id].words) })))
-        .filter((one) => one.system && one.about.shown !== false && (!one.about.again || one.about.shown === true)).map(placed);
+        .filter((one) => one.system && one.about.shown !== false && (!one.about.again || one.about.shown === true)).map(placed).map(withFixtures);
       const top = floor.at + floor.high - SLAB;
       const make = (one, how = one.system.how, more = {}) => {
         const part = newPart({ sheet: one.sheet.sheet_id, layer: one.n, kind: one.about.kind, group: one.system.group, level: floor.level, how, color: one.system.color, title: one.about.name || one.system.title, length: 0, ...more });
@@ -448,6 +448,19 @@ const architectShapes = (() => {
   }
   /** Words such as UP and DN beside stairs. */
   const waysUp = (sheet, words) => words.filter(([text]) => /^(up|dn|down|auf|ab|haut|bas|sube|baja)$/i.test(text.trim())).map(([text, x, y]) => ({ up: /^(up|auf|haut|sube)$/i.test(text.trim()), x: x * sheet.scale + sheet.dx, y: y * sheet.scale + sheet.dy }));
+  /** In a PDF or an SVG nobody says what a symbol is: there a basin is a box and a circle. What touches is one thing, and the pipes that end at it go down to it. */
+  function withFixtures(one) {
+    if (one.about.kind !== "fixtures") return one;
+    const [lines, things] = [[], [...one.things]];
+    for (const unit of together(one.lines, 0.1)) { // the points of a PDF can lie some centimetres beside their place
+      const box = boxOf(unit.flat());
+      const wide = Math.max(box[2] - box[0], box[3] - box[1]);
+      const [x, y] = middleOf(box);
+      if (wide < 0.15 || wide > 2.5 || !unit.some(isClosed)) lines.push(...unit);
+      else things.push({ name: "", title: PROBABLY.fixtures[0], height: PROBABLY.fixtures[1], x, y, lines: unit });
+    }
+    return { ...one, lines, things };
+  }
   /** One layer with its lines and things where they are in the building. */
   function placed(one) {
     const { scale: s, dx, dy } = one.sheet;
