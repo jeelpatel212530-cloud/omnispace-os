@@ -34,6 +34,44 @@ class TestNames(unittest.TestCase):
     def test_neighbours_are_not_one_name(self) -> None:
         self.assertEqual(self.names(Seen("Office", 70, 60, 60, 16, 0.97), Seen("Store", 134, 60, 60, 16, 0.97)), [(0, "Office"), (1, "Store")])
 
+    def test_a_number_above_its_name(self) -> None:
+        """Clean drawings lost it: the tail of the y made "Library" higher than "108", and a piece of a desk made "203" higher than "Classroom"."""
+        for number, name in ((Seen("108", 51, 60, 28, 15.5, 1.0), Seen("Library", 51, 76, 46, 19.5, 1.0)), (Seen("203", 54, 60, 76, 24.4, 1.0), Seen("Classroom", 51, 78, 77, 19, 1.0)), (Seen("204コ", 54, 60, 76, 22.9, 0.88), Seen("Classroom", 51, 78, 77, 19, 1.0))):
+            with self.subTest(number.text):
+                self.assertEqual(self.names(number, name), [(0, f"{number.text[:3]}\n{name.text}")])
+
+    def test_what_is_not_the_number_of_a_room(self) -> None:
+        """A measure in mm, two numbers of which nobody knows which one it is, and the number of the neighbour."""
+        name = Seen("Library", 51, 76, 46, 19.5, 1.0)
+        for more in ((Seen("3000", 51, 60, 30, 14, 1.0),), (Seen("108", 40, 60, 28, 14, 1.0), Seen("110", 62, 94, 28, 14, 1.0)), (Seen("108", 117, 76, 28, 14, 1.0),)):
+            with self.subTest([s.text for s in more]):
+                self.assertEqual(self.names(name, *more), [(0, "Library")])
+
+    def test_rooms_with_a_number_only(self) -> None:
+        """As in many hostels. The number was thrown away, and the app gave these rooms others."""
+        def said(*texts: str, **more: float) -> dict:
+            seen = [Seen(text, 102.0 * n + 51, 60, 30, 16, more.get("sure", 1.0)) for n, text in enumerate(texts) if text]
+            return {n: words for n, (words, _) in read_and_used(np.full((400, 500), 255, np.uint8), None, ROW, WALL, seen)[1].items()}
+
+        self.assertEqual(said("101", "102", "103", "104"), {0: "101", 1: "102", 2: "103", 3: "104"})
+        self.assertEqual(said("A-101", "", "A-103", "A-104"), {0: "A-101", 2: "A-103", 3: "A-104"})
+        for measures in (("230", "900", "750", "115"), ("2300", "2400", "2500", "2600"), ("900", "900", "900", "900"), ("101", "", "", "")):
+            with self.subTest(measures):
+                self.assertEqual(said(*measures), {})
+        self.assertEqual(said("101", "102", "103", sure=0.6), {})
+
+    def test_two_words_without_their_gap(self) -> None:
+        """"Seminarroom" was no kind of room, so a seminar room had no name at all."""
+        for text, right in (("Seminarroom", "Seminar room"), ("STAFFROOM", "STAFF ROOM"), ("Computerlab 2", "Computer lab 2"), ("Classroom", "Classroom"), ("Bathroom", "Bathroom"), ("Mushroom", "Mushroom"), ("Washrooms", "Washrooms"), ("Seminar room", "Seminar room")):
+            with self.subTest(text):
+                self.assertEqual(spelled(text), right)
+        self.assertEqual(self.names(Seen("Seminarroom", 51, 76, 86, 15, 1.0)), [(0, "Seminar room")])
+
+    def test_a_piece_of_a_line_read_as_a_letter(self) -> None:
+        for text, right in (("204コ", "204"), ("口 Store", "Store"), ("Store 一", "Store"), ("教室", "教室"), ("教室 204", "教室 204"), ("[108]", "108"), ("□」102", "102"), ("□101", "101"),
+                            ("Canteen]", "Canteen"), ("-Stairs 1", "Stairs 1"), ("| Seminar room -", "Seminar room"), ("Lab (wet)", "Lab (wet)"), ("-3.50", "-3.50"), ("M.C.A. Lab", "M.C.A. Lab"), ("B-12", "B-12"), ("Dept.", "Dept.")):
+            with self.subTest(text):
+                self.assertEqual(spelled(text), right)
 
     def test_a_number_that_looks_like_letters(self) -> None:
         for text, right in (("BEDROOM CI", "BEDROOM 01"), ("Lab Ol", "Lab 01"), ("Toilet 0I", "Toilet 01"), ("Lab C1", "Lab C1"), ("Classroom D1", "Classroom D1"), ("STORE", "STORE"), ("Room oil", "Room oil"), ("Hall 01", "Hall 01")):

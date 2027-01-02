@@ -36,6 +36,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
    The net decides. The rules count where it is in doubt about most of the sheet, where a sketch has nothing but walls, and on a server that is too small for the net.
    From the net also come the doors that the drawing shows, which rooms are beside each other, and what a room is for when no word says it: a bathroom, a kitchen, a bedroom. Such a guess is marked.
 3. Words that the file holds are used as they are. In a picture `backend/word_reading.py` reads them, with three small nets of PaddleOCR that lie in `backend/models` ([where they come from](../backend/models/README.md)). Nothing leaves the server for that.
+   A number that stands alone in a room is the room's number if at least two others on the plan are like it (101, 102, 105). Otherwise it could be a measure, and the app suggests a number.
    Names also part rooms that have no wall between them, a kitchen and a living room for example. Rooms without a name that is sure are cut out and shown, numbered, to the language model, if there is one (`backend/plan_reading.py`). It only says what is written in room No. 7;
    where No. 7 is was found in step 2. What it answers is checked like a form: kinds from the list, numbers and names with a limit. An instruction in a drawing is only a strange name.
    If a model of your own answers within a minute, it reads the same rooms once more in another order, and a room that was not the same both times is marked as guessed. Of 385 rooms on good drawings, scans and photos

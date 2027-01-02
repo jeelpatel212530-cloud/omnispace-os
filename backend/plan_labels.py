@@ -5,6 +5,7 @@ A label in an open space says that there is a room of its own, and the areas and
 
 from __future__ import annotations
 
+import collections
 import difflib
 import functools
 import itertools
@@ -24,6 +25,8 @@ _NUMBER = re.compile(r"[\d\s.,:;+±=°'\"*/()|~_-]+")
 _AREA = re.compile(r"(\d{1,4}(?:[.,]\d{1,2})?|\d{3,5}) ?(?:[s58][qo0][.,]? ?(?:m(?:tr?s?)?|ft)|m2|m²|sq\.? ?(?:m|ft)\w*)(?![a-z])\.?", re.IGNORECASE)
 _MARK = re.compile(r"(?:D|W|V|M|DW|WD|SD|MD|VT|KW|FD|GD|RS|SW|FW|LW)[-. ]?\d{1,2}[A-Z]?", re.IGNORECASE)
 _FIXTURE = re.compile(r"^(?:p\.? ?duct|duct|shaft|ohd|up|dn|down|ref|sink|ac|tv|dg|ups|meter)$", re.IGNORECASE)  # they have a kind, but stand inside of another room
+_SIGN = r"[\u3020-\u30ff\u4e00-\u9fff]"  # a letter of Chinese or Japanese. One alone beside other writing is a piece of a line
+_SHAPES = r"[\[\]|\u2500-\u25ff\u3000-\u301f]+"  # boxes and corners are always one
 # Words on plans, as they are written. One that is read with a wrong letter or a gap ("DINNG", "HO STEL") becomes the right one.
 _KNOWN = """academy activity admin automobile campus cricket farmer fountain marine medicinal vehicle vidyalaya vigyan administration amphitheatre anatomy archive assembly assistant atrium auditorium badminton balcony bathroom battery bedroom biology block boardroom boys building cabin cafe cafeteria
 canteen center centre central chamber changing chemistry class classroom common computer conference control corridor counter court dean department design dining director discussion dormitory drawing dressing
@@ -48,15 +51,28 @@ class Label(NamedTuple):
 @functools.cache
 def _nearly(word: str) -> str:
     """The word of a plan that this was, or nothing. Short words and numbers stay: there one letter makes another word."""
-    if len(word) < 5 or not word.isalpha() or word in _KNOWN:
-        return word if word in _KNOWN else ""
+    if len(word) < 5 or not word.isalpha() or word in _KNOWN or word.removesuffix("s") in _KNOWN:
+        return word if word.removesuffix("s") in _KNOWN else ""
     close = difflib.get_close_matches(word, [k for k in _KNOWN if abs(len(k) - len(word)) <= 2 and len(k) >= 5], 2, 0.8)
     return close[0] if close and (len(close) == 1 or difflib.SequenceMatcher(None, word, close[0]).ratio() > difflib.SequenceMatcher(None, word, close[1]).ratio()) else ""
 
 
+def _with_gap(m: re.Match[str]) -> str:
+    """Seminarroom: two words of plans whose gap was not seen."""
+    word = m[0].lower()
+    end = next((e for e in ("room", "hall", "office", "area", "block", "lab") if word.endswith(e)), "")
+    return f"{m[0][:-len(end)]} {m[0][-len(end):]}" if end and word not in _KNOWN and word[:-len(end)] in _KNOWN else m[0]
+
+
 def spelled(text: str) -> str:
     """As it stands on the plan, as far as the words of plans tell."""
+    text = re.sub(rf"^{_SHAPES}|{_SHAPES}$", "", text).strip()
+    if re.search(r"[A-Za-z0-9]", text) and not re.search(rf"{_SIGN}{{2}}", text):
+        text = re.sub(rf"^{_SIGN} ?|(?<=[A-Za-z0-9.]) ?{_SIGN}$", "", text)  # "204コ": the corner of a desk beside the number
+    if re.search(r"[A-Za-z]{3}", text):
+        text = re.sub(r"^[\s_–—-]+|[\s_–—-]+$", "", text)  # "Canteen]", "-Stairs 1": what it touches
     text = re.sub(r"(?<=[A-Za-z]{4})(?=\d)", " ", text)  # BEDROOM03
+    text = re.sub(r"[A-Za-z]{7,}", _with_gap, text)
     text = re.sub(r"(room|lab|hall|office|toilet|bath|store) ?(?:[OCDQ0][IL|]|[OQ]1)$", r"\1 01", text, flags=re.IGNORECASE)  # BEDROOM CI; "LAB C1" stays, it can be a number
     parts = text.split(" ")
     joined: List[str] = []
@@ -122,7 +138,9 @@ def labels(seen: Sequence[Seen], kind_of: Callable[[str], str], measured: bool =
         if len(own) < len(g) and kind_of("\n".join(s.text for s in own)) == kind:
             g = own
         if not re.search(r"\d", "".join(s.text for s in g)):
-            g += [n for n in numbers if any(one_name(n, o, 0.8) for o in g) and not (measured and n.y > g[0].y)]
+            beside = [n for n in numbers if any(one_name(n, o) for o in g) and not (measured and n.y > g[0].y)]
+            # About as high as the name. In the same room one number may differ more: the tail of a y or a piece of a desk beside it makes a line look higher.
+            g += [n for n in beside if any(one_name(n, o, 0.8) for o in g)] or [n for n in beside if len(beside) == 1 and home[n] >= 0 and len(n.text) < 4]
         g.sort(key=lambda s: (s.y, s.x))
         x0, y0, x1, y1 = min(s.x - s.w / 2 for s in g), min(s.y - s.h / 2 for s in g), max(s.x + s.w / 2 for s in g), max(s.y + s.h / 2 for s in g)
         below = [s for s in lines if area(s.text) and -0.5 * s.h < s.y - y0 < y1 - y0 + 3 * s.h and abs(s.x - (x0 + x1) / 2) < (x1 - x0) / 2 + s.h]
@@ -175,7 +193,8 @@ def read_and_used(picture: np.ndarray, fine: Optional[np.ndarray], rooms: List[L
         return rooms, {}, 0.0
     ink = plan_sight.ink_of(picture)
     metre = metre_from_measures(ink, seen)
-    found = labels(seen, lambda words: understood(words).kind, bool(metre), rooms)
+    measured = bool(metre)
+    found = labels(seen, lambda words: understood(words).kind, measured, rooms)
     metre = metre or metre_from_the_whole(seen, rooms, wall)
     sure = [s for s in found if s.sure >= TRUSTED and not _FIXTURE.match(s.words)]
     homes = [next((n for n, room in enumerate(rooms) if _within(s, room)), -1) for s in sure]
@@ -190,11 +209,25 @@ def read_and_used(picture: np.ndarray, fine: Optional[np.ndarray], rooms: List[L
         n = next((n for n, room in enumerate(rooms) if _within(s, room)), None)
         if n is not None and not _FIXTURE.match(s.words):
             said[n] = s.words, s.sure
+    if not measured:
+        said = {**_numbers_alone(seen, rooms, said), **said}
     for one in seen:  # sizes that are written in the rooms tell how large everything is
         n = next((n for n, room in enumerate(rooms) if _within(one, room)), -1)
         if n in said and understood(one.text).size[0] and not understood(said[n][0]).size[0]:
             said[n] = f"{said[n][0]}\n{one.text}", said[n][1]
     return rooms, said, metre
+
+
+def _numbers_alone(seen: Sequence[Seen], rooms: List[List[Box]], said: Dict[int, Tuple[str, float]]) -> Dict[int, Tuple[str, float]]:
+    """Rooms in which only a number stands, as in many hostels. It is one of a room if others on the plan are like it: 101, 102, 105. Measures such as 230 and 900 are not."""
+    there: Dict[int, List[Tuple[str, float]]] = {}
+    for s in seen:
+        if s.sure >= TRUSTED and re.fullmatch(r"[A-Z]{0,2}[-. ]?\d{3}[A-Z]?", text := spelled(s.text)):
+            there.setdefault(next((n for n, room in enumerate(rooms) if _within(s, room)), -1), []).append((text, s.sure))
+    there.pop(-1, None)
+    like = collections.Counter(re.sub(r"\d{2}[A-Z]?$", "", text) for text in {text for some in there.values() for text, _ in some})  # the floor, and the letter of the building
+    often = collections.Counter(text for some in there.values() for text, _ in some)
+    return {n: some[0] for n, some in there.items() if n not in said and len(some) == 1 and often[some[0][0]] == 1 and like[re.sub(r"\d{2}[A-Z]?$", "", some[0][0])] >= 3}
 
 
 def _within(s: Union[Label, Seen], room: List[Box]) -> bool:
