@@ -487,6 +487,12 @@ def serve_pwa_manifest() -> FileResponse:
     return FileResponse(str(FRONTEND_DIR / "manifest.json"), media_type="application/manifest+json")
 
 
+@router.get("/favicon.ico", include_in_schema=False)
+def serve_icon() -> FileResponse:
+    """Browsers ask for it themselves, for a picture or a file in its own tab for example, where no page names one."""
+    return FileResponse(str(FRONTEND_DIR / "badges" / "shadow-wolf.svg"), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=604800"})
+
+
 @router.get("/sw.js")
 def serve_service_worker() -> FileResponse:
     return FileResponse(

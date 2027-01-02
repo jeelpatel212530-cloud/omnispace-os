@@ -201,6 +201,29 @@ class TestOneBuilding(ArchitectCase):
         self.assertEqual(mine.status_code, 404, mine.text)
         self.assertNotIn("architect_projects", json.dumps(self.state(self.student)))
 
+    def test_every_way_in_is_closed_for_everybody_else(self) -> None:
+        """All of them, as the server itself lists them: a new one cannot be forgotten here. Nothing may be seen, changed or left behind."""
+        from backend.routers import architect as pages
+
+        self.draw(GROUND[1])
+        file_id, _ = self.bring("hall.png", small_picture())
+        before = (self.now(), self.pieces_there())
+        ids = {"{target_tenant_id}": COLLEGE, "{project_id}": self.id, "{sheet_id}": before[0]["sheets"][0]["sheet_id"], "{file_id}": file_id, "{number}": "0"}
+        bodies = {"/drawings": {"filename": "a.dxf", "file_base64": "AAAA"}, "/change": {"version": before[0]["version"], "does": [{"do": "name", "name": "x"}]}, "/files": {"filename": "a.png", "bytes": 9, "sha256": "0" * 64}}
+        tried = 0
+        for route in pages.router.routes:
+            path = route.path
+            for name, value in ids.items():
+                path = path.replace(name, value)
+            body = next((b for end, b in bodies.items() if path.endswith(end)), {"name": "House"})
+            for method in route.methods - {"HEAD"}:
+                for who in (self.manager, self.teacher, self.student, self.login("CENTRAL_ADMIN", "apex-tech"), {}):
+                    got = self.client.request(method, path, content=b"xx", headers={**who, "Content-Type": "application/octet-stream"}) if "/pieces/" in path else self.call(method, path, who, None if method in ("GET", "DELETE") else body)
+                    self.assertIn(got.status_code, (403,) if who else (401, 403), (method, route.path, got.text[:200]))
+                    tried += 1
+        self.assertGreaterEqual(tried, 55)
+        self.assertEqual((self.now(), self.pieces_there()), before)
+
     def test_what_is_deleted_is_gone(self) -> None:
         before = self.pieces_there()
         self.draw(GROUND[0])
@@ -298,6 +321,39 @@ class TestModelsAndPictures(ArchitectCase):
             res = self.ask("POST", f"/{self.id}/files", {"filename": name, "bytes": 1000, "sha256": "0" * 64})
             self.assertEqual((res.status_code, said in res.json()["detail"]), (400, True), res.text)
 
+    def piece(self, file_id: str, number: int, data: bytes):
+        return self.client.request("PUT", f"{BASE}/{self.id}/files/{file_id}/pieces/{number}", content=data[number * PIECE:(number + 1) * PIECE], headers={**self.admin, "Content-Type": "application/octet-stream"})
+
+    def test_a_second_try_goes_on_where_the_first_one_stopped(self) -> None:
+        data = architect_sample_3d.as_glb(64)
+        data += b" " * (PIECE * 2 + 1000 - len(data))  # three pieces
+        said = {"filename": "hall.glb", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        begun = self.ok("POST", f"/{self.id}/files", said)
+        self.assertEqual((begun["pieces"], begun["there"]), (3, []))
+        for n in (0, 1):
+            self.assertEqual(self.piece(begun["file_id"], n, data).status_code, 200)
+        before = self.pieces_there()
+        again = self.ok("POST", f"/{self.id}/files", {**said, "filename": "hall, new.glb"})
+        self.assertEqual((again["file_id"], again["there"]), (begun["file_id"], [0, 1]))  # only the last piece has to be sent
+        self.assertEqual(([(f["file_id"], f["name"]) for f in self.now()["files"]], self.pieces_there()), ([(begun["file_id"], "hall, new")], before))
+        other = self.ok("POST", f"/{self.id}/files", {**said, "filename": "roof.glb", "sha256": "a" * 64})  # something else that is on its way stays
+        self.assertEqual([f["file_id"] for f in self.now()["files"]], [begun["file_id"], other["file_id"]])
+        as_picture = self.ok("POST", f"/{self.id}/files", {**said, "filename": "hall.png"})  # the same bytes as something else: then the first try was a mistake
+        self.assertEqual((as_picture["there"], [f["file_id"] for f in self.now()["files"]]), ([], [other["file_id"], as_picture["file_id"]]))
+
+    def test_two_windows_send_the_same_file(self) -> None:
+        data = small_picture(1600, 1100)
+        said = {"filename": "hall.png", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        first, second = (self.ok("POST", f"/{self.id}/files", said) for _ in range(2))
+        self.assertEqual(first["file_id"], second["file_id"])
+        for n in range(first["pieces"]):
+            self.assertEqual(self.piece(first["file_id"], n, data).status_code, 200)
+        self.assertEqual(self.piece(second["file_id"], 0, data).status_code, 200)
+        self.assertTrue(self.ok("POST", f"/{self.id}/files/{first['file_id']}/done", {})["files"][0]["ready"])
+        self.assertEqual(self.piece(second["file_id"], 1, b"x" * (PIECE * 2)).status_code, 200)  # it is here already: nothing of it changes any more
+        self.assertTrue(self.ok("POST", f"/{self.id}/files/{second['file_id']}/done", {})["files"][0]["ready"])
+        self.assertEqual(self.ask("GET", f"/{self.id}/files/{first['file_id']}").content, data)
+
     def test_a_very_long_name_is_shortened_in_its_middle(self) -> None:
         drawing = base64.b64encode(architect_sample.files()["kingfisher_first_floor_electrical.dxf"]).decode()
         for many in (4, 7):  # 141 letters and 243: a Mac allows 255
@@ -380,7 +436,13 @@ class TestIn3D(ArchitectCase):
         self.assertTrue(all(t["sill"]["from"] == "assumed" for t in self.things(made, "windows")))  # a plan does not say it
         self.assertIn(["G01", "Studio"], [n["text"] for n in made["names"]])
         self.change(do="floor", level=0, storey=4)
-        self.assertEqual([(f["at"], f["from"]) for f in self.again()["floors"]], [(0, "you"), (4, "assumed")])
+        made = self.again()
+        self.assertEqual([(f["at"], f["from"]) for f in made["floors"]], [(0, "you"), (4, "assumed")])
+        # Nobody has said 3.8: that is worked out from the 4 m, and from a slab that is assumed.
+        high = [{repr(t["high"]) for t in self.things(made, "walls", level) if t["what"] == "Wall"} for level in (0, 1)]
+        self.assertEqual(high, [{repr({"value": 3.8, "from": "floor", "storey": 4, "said": True, "less": 0.2})}, {repr({"value": 3, "from": "assumed", "storey": 3.2, "said": False, "less": 0.2})}])
+        self.change(do="floor", level=0, storey=0)  # an empty field: as it was
+        self.assertEqual([(f["at"], f["from"]) for f in self.again()["floors"]], [(0, "assumed"), (3.2, "assumed")])
 
     def test_pipes_say_what_is_written_and_what_is_assumed(self) -> None:
         made = self.raised(*GROUND)
@@ -415,6 +477,10 @@ class TestIn3D(ArchitectCase):
                 longest = {kind: round(max(t.get("long", 0) for t in self.things(made, kind)), 1) for kind in ("cold_water", "drainage", "power")}
                 self.assertEqual(longest, {"cold_water": 4.9, "drainage": 10.3 if name.endswith("pdf") else 10.2, "power": 12.2})
                 self.assertEqual((len(self.things(made, "windows")), len(self.things(made, "doors"))), (12, 6))
+                # A symbol has no name there. A basin is a box and a circle, but one thing that stands on the floor, and the pipes go to it.
+                self.assertEqual([(t["what"], t["high"]["from"], t["low"][1], t["high3"][1]) for t in self.things(made, "fixtures")], [("Basin, toilet or the like", "assumed", 0, 0.4)] * 3)
+                to_it = {kind: sum(t["what"].endswith(" to: basin, toilet or the like") for t in self.things(made, kind)) for kind in ("cold_water", "hot_water", "drainage")}
+                self.assertEqual(to_it, {"cold_water": 3, "hot_water": 2, "drainage": 3})
 
     def test_where_only_colours_are_known_a_person_says_the_rest(self) -> None:
         made = self.raised("kingfisher_ground_floor_colours_only.pdf")

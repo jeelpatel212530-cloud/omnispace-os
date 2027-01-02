@@ -27,20 +27,28 @@ drawing has no layers; for the rooms in it there is [Plan a building](plans_from
 | from the drawing | It is written beside this pipe, like `Ø25 CW AT +2700 AFFL`, or the file has it in 3D |
 | from the pipe it joins | It is written beside a pipe that this one is connected to |
 | you said it | Somebody has typed it here |
+| worked out | It follows from other numbers, and the card says from which: a wall is as high as its floor, less the floor above it |
 | assumed | Nobody has said it. The usual value is shown: 3.2 m from floor to floor, windows from 0.9 to 2.1 m, doors 2.1 m high, cables and water under the ceiling, drains under the floor with a fall of 1 in 100 |
+
+**A DXF tells the most**, because it keeps the names of the symbols in it: a basin, a socket, a drain. A PDF or SVG has only their lines. Walls and pipes come out the same, but a basin is then only "Basin, toilet or the like", and a pipe that goes up through the floor cannot be known.
 
 It is a picture of the drawings and no survey. Nobody should drill, build or order by an assumed height.
 
 ## Models and pictures
 
 The file is kept byte for byte: nothing is made smaller, packed or saved anew, and a fingerprint (SHA-256) is compared when it arrives. *Save the original* gives the same file back. That includes what a camera has
-written into a picture, such as the place where it was taken, so only people with the right above can open it. The content of drawings, models and pictures is
+written into a picture, such as the place where it was taken, so only people with the right above can open it. If the connection breaks while a large file is sent, choose the same file again: only what is missing is sent. The content of drawings, models and pictures is
 encrypted in the database. The names of files, floors and layers are not.
 
 - A GLB must carry its pictures and shapes inside, without Draco, Meshopt or KTX2. The page says so if it does not.
 - From an IFC the server builds the shapes once. Walls, pipes and wires become layers, and each part keeps its name and its properties. This needs the package `ifcopenshell` on the server (below).
 - *Only look at a 3D file* opens a GLB without sending it. That also works for one that is larger than the limit.
 - *Show where it was taken* puts a picture on a floor of the building. A blue sign there opens it.
+
+## With the keyboard
+
+In the 3D building the arrow keys turn it (or walk), W A S D move, Page up and Page down look up and down while walking, and Enter says what the cross in the middle is on. In a picture, *Add a point* shows a cross: the arrow keys move it, with Shift in small steps,
+Enter puts the point there, and Escape ends it.
 
 ## How it works
 

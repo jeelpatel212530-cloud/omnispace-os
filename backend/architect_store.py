@@ -76,6 +76,11 @@ class ArchitectStore:
             db.execute("DELETE FROM omnispace_files WHERE tenant_id = ? AND file_id = ?", (tenant_id, f"{file_id}.{number}"))
             db.execute("INSERT INTO omnispace_files (tenant_id, file_id, data) VALUES (?, ?, ?)", (tenant_id, f"{file_id}.{number}", saved))
 
+    def there(self, tenant_id: str, file_id: str, size: int) -> List[int]:
+        """Which pieces have arrived already."""
+        with self.persistence.transaction_of(tenant_id) as db:
+            return [n for n in range(self.pieces_of(size)) if db.execute("SELECT 1 FROM omnispace_files WHERE tenant_id = ? AND file_id = ?", (tenant_id, f"{file_id}.{n}")).fetchone()]
+
     def put_all(self, tenant_id: str, file_id: str, data: bytes) -> None:
         for number in range(self.pieces_of(len(data))):
             self.put(tenant_id, file_id, number, data[number * PIECE:(number + 1) * PIECE])

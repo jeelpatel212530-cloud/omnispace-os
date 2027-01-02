@@ -177,7 +177,11 @@ def a_person_says_what_a_drawing_does_not(browser: Browser) -> None:
     page.locator("#archSheets [data-act=archFloor]").click()
     page.fill("dialog:modal [name=storey]", "4")
     page.locator("dialog:modal").get_by_role("button", name="Keep it").click()
-    expect(page.locator("#archSheets")).to_contain_text("4 m from floor to floor")
+    expect(page.locator("#archSheets")).to_contain_text("4 m from floor to floor, you said it")
+    page.locator("#archSheets [data-act=archFloor]").click()
+    page.fill("dialog:modal [name=storey]", "")
+    page.locator("dialog:modal").get_by_role("button", name="Keep it").click()
+    expect(page.locator("#archSheets")).to_contain_text("3.2 m from floor to floor, assumed")
     page.locator("#archSheets [data-act=archSheet]").click()
     page.fill("dialog:modal [name=level]", "2")
     page.locator("dialog:modal").get_by_role("button", name="Keep it").click()
@@ -216,6 +220,16 @@ def a_model_as_it_came(browser: Browser) -> None:
         return
     bring_file(page, "house.ifc")
     assert [f["name"] for f in page.evaluate("() => architectPage.space.floors()")] == ["Ground Floor", "First Floor"]
+    counts = lambda: page.evaluate("() => Object.fromEntries([...document.querySelectorAll('#archLayers li')].map((li) => [li.querySelector('[data-layer]').dataset.layer, parseInt(li.querySelector('.small').textContent) || 0]))")
+    shown = lambda: page.evaluate("() => architectPage.space.shown.meshes.filter((m) => m.mesh.visible).reduce((n, m) => ({ ...n, [m.key]: (n[m.key] || 0) + 1 }), {})")
+    whole = counts()
+    assert whole == shown(), (whole, shown())
+    for floor in ("Ground Floor", "First Floor"):  # the list says how much there is of what one sees, not of the whole building
+        page.locator("#archFloors").get_by_role("button", name=floor, exact=True).click()
+        assert {k: n for k, n in counts().items() if n} == shown(), (floor, counts(), shown())
+        assert counts().keys() == whole.keys() and sum(counts().values()) < sum(whole.values()), (floor, counts(), whole)
+    page.locator("#archFloors").get_by_role("button", name="All floors").click()
+    assert counts() == whole, (counts(), whole)
     page.get_by_role("button", name="Only water and drains").click()
     picture(page, "ifc_water")
     page.click("[data-act=closeArch]")
@@ -225,6 +239,70 @@ def a_model_as_it_came(browser: Browser) -> None:
     expect(page.locator("#archNote")).to_contain_text("stays on your device")
     assert not [u for u in w.asked if "/architect/" in u], w.asked
     assert not w.errors, w.errors
+
+
+def what_is_sent_stays_with_its_building(browser: Browser) -> None:
+    """Somebody adds files, closes the building while they are on their way, and opens another one."""
+    w, page = begun(browser, "Stork House")
+    held: list[Any] = []
+    waits = True
+    def hold(route: Any) -> None:
+        held.append(route) if waits else route.continue_()
+    def on_its_way(where: str) -> None:
+        for _ in range(100):
+            if held:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(f"nothing was sent to {where}")
+    def go_on(field: str) -> None:
+        nonlocal waits
+        waits = False
+        while held:
+            held.pop().continue_()
+        expect(page.locator(field)).to_be_enabled(timeout=60000)
+        waits = True
+
+    page.route("**/drawings", hold)
+    page.set_input_files("#archDrawings", [files / n for n in GROUND[:2]])
+    on_its_way("drawings")
+    page.click("[data-act=closeArch]")
+    page.fill("#archNew [name=name]", "Ibis House")
+    page.click("#archNew button")
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")
+    expect(page.locator("#archDrawingsSay")).to_contain_text("on their way to Stork House")
+    go_on("#archDrawings")
+    expect(page.locator("#toast")).to_contain_text("Stork House")
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")  # nobody is taken back to the other building
+    assert page.evaluate("() => architectPage.project.sheets.length") == 0, "a drawing of Stork House is in Ibis House"
+    expect(page.locator("#archDrawingsSay")).to_have_text("")
+
+    page.unroute("**/drawings")
+    page.route("**/pieces/0", hold)
+    page.set_input_files("#archFiles", files / "pavilion.glb")
+    on_its_way("pieces")
+    page.click("[data-act=closeArch]")
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if "/files/" in r.url else None)
+    mine = page.evaluate("() => { const was = state.tenantId; state.tenantId = 'another-branch'; return was; }")  # and somebody looks at another branch meanwhile
+    with page.expect_response("**/done"):
+        waits = False
+        held.pop().continue_()
+    assert sent and all(f"/architect/{mine}/" in url for url in sent), sent
+    page.evaluate("(was) => { state.tenantId = was; }", mine)
+    page.wait_for_function("() => !document.getElementById('archFiles').disabled")
+    page.evaluate("() => sections['tab-architect']()")
+    go_on("#archFiles")
+    expect(page.locator("#archProjects li", has_text="Ibis House")).to_contain_text("1 3D model")  # it has arrived, although the building was closed
+    page.locator("#archProjects li", has_text="Stork House").get_by_role("button", name="Open").click()
+    page.wait_for_function("() => architectPage.project?.name === 'Stork House' && architectPage.project.sheets.length === 2 && architectPage.project.files.length === 0")
+
+    page.set_input_files("#archDrawings", {"name": "broken.dxf", "mimeType": "application/octet-stream", "buffer": b"hello"})
+    expect(page.locator("#archDrawingsSay")).to_contain_text("broken.dxf")
+    page.click("[data-act=closeArch]")
+    page.locator("#archProjects li", has_text="Ibis House").get_by_role("button", name="Open").click()
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")
+    expect(page.locator("#archDrawingsSay")).to_have_text("")  # that was about the other building
+    assert [e for e in w.errors if not e.startswith("400 POST") and "another-branch" not in e] == [], w.errors
 
 
 def pictures_to_stand_in(browser: Browser, size: dict | None = None) -> None:
@@ -272,6 +350,74 @@ def pictures_on_a_phone(browser: Browser) -> None:
     pictures_to_stand_in(browser, jobs.PHONE)
 
 
+def with_the_keyboard_alone(browser: Browser) -> None:
+    """Points in a picture, where a picture was taken and what a part is: everything that a press in the picture does also goes without a mouse."""
+    w, page = begun(browser, "Keyboard")
+    bring_drawings(page, GROUND[:1])
+    keys = page.keyboard
+    cross = page.locator("#archAround .arch-cross")
+
+    def point(says: str, *way: tuple[str, int]) -> dict[str, Any]:
+        page.get_by_role("button", name="Add a point").focus()
+        keys.press("Enter")
+        expect(cross).to_be_visible()
+        expect(page.locator("#archAround")).to_be_focused()
+        expect(page.locator("#archSays")).to_contain_text("Enter")
+        for key, times in way:
+            for _ in range(times):
+                keys.press(key)
+        if says == "right":
+            picture(page, "keyboard_cross")
+        keys.press("Enter")
+        page.locator("dialog:modal [name=text]").fill(says)
+        keys.press("Enter")
+        expect(page.locator("dialog:modal")).to_have_count(0)
+        expect(page.get_by_role("button", name=says, exact=True).first).to_be_attached()
+        expect(cross).to_be_hidden()
+        return dict(page.evaluate("(says) => architectPage.project.points.find((p) => p.text === says)", says))
+
+    def drawn_at(says: str) -> list[float]:
+        page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        return list(page.evaluate("""(says) => { const at = document.getElementById("archAround").getBoundingClientRect(); const s = [...document.querySelectorAll("#archAround .spot")].find((b) => b.getAttribute("aria-label") === says).getBoundingClientRect();
+          return [(s.left + s.width / 2 - at.left) / at.width, (s.top + s.height / 2 - at.top) / at.height]; }""", says))
+
+    bring_file(page, "studio_360.jpg")
+    middle = point("middle")
+    assert abs(middle["x"] - 0.5) < 0.02 and abs(middle["y"] - 0.5) < 0.02, middle
+    right = point("right", ("ArrowRight", 10), ("ArrowUp", 4))
+    assert 0.5 < right["x"] < 0.75 and 0.3 < right["y"] < 0.5, right
+    assert drawn_at("right")[0] > 0.6 and drawn_at("right")[1] < 0.5, drawn_at("right")  # the sign is where the cross was
+    behind = point("behind", ("ArrowRight", 110))  # the picture comes along when the cross has reached the edge
+    assert behind["x"] > 0.8 or behind["x"] < 0.4, behind
+    page.get_by_role("button", name="Add a point").focus()
+    keys.press("Enter")
+    keys.press("Escape")
+    expect(cross).to_be_hidden()
+    assert not page.evaluate("() => architectPage.pictures.choosing")
+
+    bring_file(page, "outside.jpg")
+    corner = point("corner", ("ArrowLeft", 90), ("ArrowDown", 90))
+    assert 0 <= corner["x"] < 0.03 and 0.97 < corner["y"] <= 1, corner  # every place of it can be reached, and none beside it
+
+    page.locator("#archPlaceIt").focus()
+    keys.press("Enter")
+    page.wait_for_function("() => document.getElementById('archLook').dataset.shown.startsWith('drawings')")
+    page.evaluate("() => architectPage.space.only(['floor_plate'])")
+    page.locator("#archCanvas").focus()
+    expect(page.locator("#archCanvas + .arch-cross")).to_be_visible()
+    eye = page.evaluate("() => architectPage.space.looksAt()")
+    keys.down("d")  # the letters move, the arrows turn
+    page.wait_for_function("(was) => { const at = architectPage.space.looksAt(); return Math.hypot(at.x - was.x, at.z - was.z) > 1; }", arg=eye, timeout=10000)
+    keys.up("d")
+    keys.press("Enter")
+    page.wait_for_function("() => architectPage.project.files.find((f) => f.filename === 'outside.jpg').place", timeout=10000)
+    page.wait_for_function("() => document.getElementById('archLook').dataset.shown === `drawings ${architectPage.project.version}`")
+    page.locator("#archCanvas").focus()
+    keys.press("Enter")
+    expect(page.locator("#archInfo")).to_be_visible()  # what is in the middle
+    assert not w.errors, w.errors
+
+
 def nobody_else_has_the_page(browser: Browser) -> None:
     for who in ("student", "teacher", "manager"):
         w = jobs.Window(browser, who)
@@ -280,7 +426,7 @@ def nobody_else_has_the_page(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [drawings_become_a_building, drawings_on_a_phone, a_person_says_what_a_drawing_does_not, a_model_as_it_came, pictures_to_stand_in, pictures_on_a_phone, nobody_else_has_the_page]
+CHECKS = [drawings_become_a_building, drawings_on_a_phone, a_person_says_what_a_drawing_does_not, a_model_as_it_came, what_is_sent_stays_with_its_building, pictures_to_stand_in, pictures_on_a_phone, with_the_keyboard_alone, nobody_else_has_the_page]
 
 
 def main() -> int:
@@ -292,7 +438,7 @@ def main() -> int:
         files.mkdir()
         for name, data in architect_sample.files().items():
             (files / name).write_bytes(data)
-        if any(w.__name__.startswith(("pictures", "a_model")) for w in wanted):
+        if any(w.__name__.startswith(("pictures", "a_model", "what_is_sent", "with_the_keyboard")) for w in wanted):
             for name, data in {"pavilion.glb": architect_sample_3d.as_glb(1024), "house.ifc": architect_sample_3d.as_ifc(), **{n: d for n, d in architect_sample_3d.files().items() if n.endswith(".jpg")}}.items():
                 (files / name).write_bytes(data)
         server = jobs._start(folder, port := jobs._free_port())

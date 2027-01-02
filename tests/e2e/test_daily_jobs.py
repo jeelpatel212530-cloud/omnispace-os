@@ -1751,6 +1751,11 @@ def buildings_and_rooms_are_changed_and_deleted(browser: Browser) -> None:
     expect(page.locator("#wayfindingBldgTitle")).to_have_text("Sports Hall")
     expect(box).to_contain_text("Blue doors")
     expect(box.locator("a").first).to_have_attribute("href", re.compile("23.03"))
+    expect(page.locator("#noBuildingPlan")).to_contain_text("walk in it in 3D")  # and where that begins
+    page.locator("#noBuildingPlan").get_by_role("button", name="Plan a building").click()
+    expect(page.locator("#tab-building-plans")).to_be_visible()
+    page = w.open("tab-wayfinding")
+    expect(page.locator("#wayfindingBldgTitle")).to_have_text("Sports Hall")
     page.click('#tab-wayfinding [data-act="addRoom"]')
     page.fill('dialog [name="code"]', "SH1")
     page.fill('dialog [name="name"]', "Main court")

@@ -50,6 +50,7 @@ const buildingLooks = (() => {
   }
   /** All changes of a building: of(what, part, one, side) gives them for one part as one object, the most exact one last. */
   function make(list = []) {
+    const added = (look, set) => ({ ...look, ...set, ...(look.colors && set.colors ? { colors: { ...look.colors, ...set.colors } } : {}), ...(look.skins && set.skins ? { skins: { ...look.skins, ...set.skins } } : {}) });
     const by = new Map();
     for (const l of list || []) { if (!by.has(l.what)) by.set(l.what, []); by.get(l.what).push(l); }
     for (const some of by.values()) some.sort((a, b) => RANK[split(a.where)[0]] - RANK[split(b.where)[0]]);
@@ -60,12 +61,14 @@ const buildingLooks = (() => {
       const key = `${what} ${part?.id} ${one} ${side}`;
       if (!known.has(key)) {
         let look = NONE;
-        for (const { where, set } of some) if (meets(where, part, one, side)) look = { ...look, ...set, ...(look.colors && set.colors ? { colors: { ...look.colors, ...set.colors } } : {}), ...(look.skins && set.skins ? { skins: { ...look.skins, ...set.skins } } : {}) };
+        for (const { where, set } of some) if (meets(where, part, one, side)) look = added(look, set);
         known.set(key, MAIN[what] ? filled(what, "", look) : look);
       }
       return known.get(key);
     }
-    return { of, list: list || [], has: (what) => by.has(what) };
+    /** What counts for everything at `where`, a whole floor for example. What only some of them have is not in it. */
+    const at = (what, where, parts) => { const look = (by.get(what) || []).filter((l) => within(l.where, where, parts)).reduce((got, l) => added(got, l.set), NONE); return MAIN[what] ? filled(what, "", look) : look; };
+    return { of, at, list: list || [], has: (what) => by.has(what) };
   }
   /** Which floors and whether the outside have to be drawn again between two sets of changes: {floors: Set or null for all, ground}. null: nothing. */
   function apart(before = [], after = [], parts = []) {
@@ -250,22 +253,30 @@ const buildingLooks = (() => {
     return Boolean(part) && meets(outer, part, kind === "one" ? name : "", side);
   }
   /**
-   * Another draft in which `what` at `where` has this value. A wish for many also counts for those of them that had one of their own: whoever makes all doors
-   * blue wants all of them blue. `value` undefined: as before. For colours and materials `sub` is which one.
+   * Another draft in which `what` at `where` has this value. What was chosen for less, for one door or one room, stays and counts more: nobody loses a single
+   * setting without a word. same() is for those who want them all alike. `value` undefined: as before. For colours and materials `sub` is which one.
    */
-  function change(list, { what, where, key, sub, value }, parts) {
+  function change(list, { what, where, key, sub, value }) {
     const next = (list || []).map((l) => ({ ...l, set: { ...l.set, ...(l.set.colors ? { colors: { ...l.set.colors } } : {}), ...(l.set.skins ? { skins: { ...l.set.skins } } : {}) } }));
-    const drop = (set) => { if (sub === undefined) delete set[key]; else if (set[key]) { delete set[key][sub]; if (!Object.keys(set[key]).length) delete set[key]; } };
-    for (const l of next) if (l.what === what && within(where, l.where, parts)) drop(l.set);
+    let mine = next.find((l) => l.what === what && l.where === where);
     if (value !== undefined && value !== null && value !== "") {
-      let mine = next.find((l) => l.what === what && l.where === where);
       if (!mine) { mine = { what, where, set: {} }; next.push(mine); }
       if (sub === undefined) mine.set[key] = value; else mine.set[key] = { ...mine.set[key], [sub]: value };
-    }
+    } else if (mine && sub === undefined) delete mine.set[key];
+    else if (mine?.set[key]) { delete mine.set[key][sub]; if (!Object.keys(mine.set[key]).length) delete mine.set[key]; }
     return next.filter((l) => Object.keys(l.set).length);
   }
+  /** Like change(), for a value that is as if nobody had said anything: not moved, not taken away. It is only kept where something wider says otherwise. */
+  function plain(list, which, parts) {
+    const next = change(list, { ...which, value: undefined });
+    return (make(next).at(which.what, which.where, parts)[which.key] || 0) === (which.value || 0) ? next : change(next, which);
+  }
+  /** What was chosen only for some of these parts. */
+  const some = (list, { what, where }, parts) => (list || []).filter((l) => l.what === what && l.where !== where && within(where, l.where, parts));
+  /** These parts all alike: without what was chosen only for some of them. */
+  const same = (list, which, parts) => { const own = some(list, which, parts); return (list || []).filter((l) => !own.includes(l)); };
   /** Everything about these parts as it was made at first. */
   const reset = (list, { what, where }, parts) => (list || []).filter((l) => !(l.what === what && within(where, l.where, parts)));
 
-  return { NONE, OUT, make, meets, apart, tag, dress, boxes, openings, paletteOf, simpler, mainOf, filled, MAIN, hitOf, within, change, reset, family, number, hexOf, split };
+  return { NONE, OUT, make, meets, apart, tag, dress, boxes, openings, paletteOf, simpler, mainOf, filled, MAIN, hitOf, within, change, plain, some, same, reset, family, number, hexOf, split };
 })();

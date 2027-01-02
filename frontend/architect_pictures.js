@@ -8,11 +8,13 @@ const architectPictures = (() => {
   const MOST = matchMedia("(pointer: coarse)").matches ? 16 : 36; // pieces at once
   const WIDE = 82; // degrees from top to bottom at the start
 
-  function make(box, { onPoint = () => {}, onPlace = () => {} } = {}) {
+  function make(box, { onPoint = () => {}, onPlace = () => {}, onStop = () => {} } = {}) {
     const T = () => window.THREE_MODELS;
     const canvas = box.querySelector("canvas");
     const flat = box.querySelector("img");
     const over = box.querySelector(".spots");
+    const cross = box.appendChild(Object.assign(document.createElement("span"), { className: "arch-cross" })); // where Enter puts a point
+    const goal = { x: 0, y: 0 };
     let now = null; // {about, img, points, dots}
     let round = null; // what belongs to the picture around
     const look = { yaw: 0, pitch: 0, wide: WIDE };
@@ -191,6 +193,27 @@ const architectPictures = (() => {
       const v = new (T().Vector3)((x / box.clientWidth) * 2 - 1, 1 - (y / box.clientHeight) * 2, 0.5).unproject(round.camera).normalize();
       return { x: (((Math.atan2(v.x, -v.z) / (2 * Math.PI) + 0.5) % 1) + 1) % 1, y: 0.5 - Math.asin(Math.max(-1, Math.min(1, v.y))) / Math.PI };
     }
+    /** The cross goes where the arrow keys say. At the edge the picture comes to meet it, and it never leaves the picture. */
+    function aim(dx, dy) {
+      const [w, h, edge] = [box.clientWidth, box.clientHeight, 36];
+      const wanted = { x: goal.x + dx, y: goal.y + dy };
+      const over = { x: wanted.x - Math.max(edge, Math.min(w - edge, wanted.x)), y: wanted.y - Math.max(edge, Math.min(h - edge, wanted.y)) };
+      let [left, top, right, bottom] = [edge, edge, w - edge, h - edge];
+      if (!now.about.around) {
+        const was = { ...place };
+        place.x -= over.x;
+        place.y -= over.y;
+        keepInside();
+        wanted.x += place.x - was.x;
+        wanted.y += place.y - was.y;
+        [left, top] = [Math.max(0, place.x), Math.max(0, place.y)];
+        [right, bottom] = [Math.min(w, place.x + now.img.naturalWidth * place.by), Math.min(h, place.y + now.img.naturalHeight * place.by)];
+        again();
+      } else if (over.x || over.y) turn(-over.x, -over.y);
+      goal.x = Math.max(left, Math.min(right, wanted.x));
+      goal.y = Math.max(top, Math.min(bottom, wanted.y));
+      cross.style.transform = `translate(${goal.x}px, ${goal.y}px)`;
+    }
     const on = {
       pointerdown(e) {
         if (!now || e.target.closest("button")) return;
@@ -235,14 +258,37 @@ const architectPictures = (() => {
       keydown(e) {
         const go = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
         if (!now || e.target.closest("button")) return;
-        if (go) { e.preventDefault(); turn(...go); } else if (e.key === "+" || e.key === "=") zoom(1.2); else if (e.key === "-") zoom(0.83);
+        if (choosing && e.key === "Escape") { e.stopPropagation(); choose(false); onStop(); return; } // and the large picture stays large
+        if (choosing && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          const box_ = box.getBoundingClientRect();
+          const at = under(box_.left + goal.x, box_.top + goal.y);
+          choose(false);
+          onPlace(Math.max(0, Math.min(1, at.x)), Math.max(0, Math.min(1, at.y)));
+          return;
+        }
+        if (go) {
+          e.preventDefault();
+          if (choosing) { box.classList.add("is-aiming"); aim(...go.map((n) => -Math.sign(n) * (e.shiftKey ? 2 : 16))); } else turn(...go);
+        } else if (e.key === "+" || e.key === "=") zoom(1.2); else if (e.key === "-") zoom(0.83);
       },
     };
     for (const [name, does] of Object.entries(on)) box.addEventListener(name, does, name === "wheel" ? { passive: false } : undefined);
     const watch = new ResizeObserver(again);
     watch.observe(box);
 
-    function choose(yes) { choosing = yes; box.classList.toggle("is-choosing", yes); }
+    /** Waits for the place of a point. Who has asked for it with the keyboard sees a cross for it. */
+    function choose(yes) {
+      const keys = yes && Boolean(document.activeElement?.matches(":focus-visible"));
+      choosing = yes;
+      box.classList.toggle("is-choosing", yes);
+      box.classList.toggle("is-aiming", keys);
+      if (!yes || !now) return;
+      [goal.x, goal.y] = [box.clientWidth / 2, box.clientHeight / 2];
+      aim(0, 0);
+      box.focus({ preventScroll: true });
+      if (keys) box.scrollIntoView({ block: "nearest" });
+    }
     function setPoints(points, nameOf) {
       over.replaceChildren();
       now.dots = points.map((point) => {
@@ -280,7 +326,7 @@ const architectPictures = (() => {
       lookAt(x, y, wide) { look.yaw = (x - 0.5) * 2 * Math.PI; look.pitch = (0.5 - y) * Math.PI; if (wide) look.wide = wide; again(); },
       numbers: () => (now ? { w: now.img.naturalWidth, h: now.img.naturalHeight, pieces: round?.pieces.filter((p) => p.mesh).length || 0, of: round?.pieces.length || 0, wide: look.wide, by: place.by } : null),
       hide() { asked += 1; endRound(); now = null; over.replaceChildren(); flat.removeAttribute("src"); choose(false); },
-      stop() { this.hide(); watch.disconnect(); cancelAnimationFrame(waiting); for (const [name, does] of Object.entries(on)) box.removeEventListener(name, does); round?.renderer.dispose(); round = null; },
+      stop() { this.hide(); cross.remove(); watch.disconnect(); cancelAnimationFrame(waiting); for (const [name, does] of Object.entries(on)) box.removeEventListener(name, does); round?.renderer.dispose(); round = null; },
     };
   }
   return { make };

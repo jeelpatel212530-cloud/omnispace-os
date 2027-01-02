@@ -147,9 +147,7 @@ const architectView = (() => {
           mesh.add(new T.LineSegments(edges, new T.LineBasicMaterial({ color: 0x1f2a3a, transparent: true, opacity: 0.45 })));
         }
         shown.meshes.push({ mesh, key, level: part.level, owners: part.owners, part, clear: part.how === "floor" ? "floor" : part.kind, run: RUNS.has(part.how) || part.how === "symbol", solid: !RUNS.has(part.how) && part.how !== "flat" });
-        if (!groups.has(key)) groups.set(key, { key, title: part.how === "floor" ? "Floors" : part.kind, color: part.color, length: 0, things: 0 });
-        groups.get(key).length += part.length;
-        groups.get(key).things += part.owners.length;
+        if (!groups.has(key)) groups.set(key, { key, title: part.how === "floor" ? "Floors" : part.kind, color: part.color });
       }
       world.add(root);
       for (const name of made.names) signs.add(label(name));
@@ -259,8 +257,7 @@ const architectView = (() => {
           if (isIfc) m.flatShading = true;
         }
         shown.meshes.push({ mesh, key, level: about.userData.storey ?? null, owners: null, name: about.name || named.name || mesh.parent?.name || "", about: about.userData, clear: about.userData.system || "", solid: !["cold_water", "hot_water", "drainage", "power", "lighting", "data"].includes(about.userData.system) });
-        if (!groups.has(key)) groups.set(key, { key, title: key, color: `#${([mesh.material].flat()[0].color || new T.Color(0xaaaaaa)).getHexString()}`, things: 0, length: 0 });
-        groups.get(key).things += 1;
+        if (!groups.has(key)) groups.set(key, { key, title: key, color: `#${([mesh.material].flat()[0].color || new T.Color(0xaaaaaa)).getHexString()}` });
       });
       world.add(root);
       keepView("home");
@@ -281,10 +278,11 @@ const architectView = (() => {
     }
 
     // ---- layers, floors, cutting ------------------------------------------------------------------------------------------------------------------------
+    const onFloor = (one) => level === null || one.level === null || one.level === level;
     function applyAll() {
       if (!shown) return;
       for (const one of shown.meshes) {
-        one.mesh.visible = !off.has(one.key) && (level === null || one.level === null || one.level === level);
+        one.mesh.visible = !off.has(one.key) && onFloor(one);
         const weak = through && SEEN_THROUGH.has(one.clear);
         for (const m of [one.mesh.material].flat()) {
           m.userData.was ||= { opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite };
@@ -502,16 +500,23 @@ const architectView = (() => {
     }
     const ground = (x, y, z, deep = 4) => { const d = hitOf(x, y + STEP_UP, z, 0, -1, 0, deep + STEP_UP); return Number.isFinite(d) ? y + STEP_UP - d : null; };
     const isFree = (x, y, z, dx, dz, long) => ![STEP_UP + 0.05, 1.1, EYE].some((h) => hitOf(x, y + h, z, dx, 0, dz, long) < long);
+    const steps = () => [(held.has("ahead") ? 1 : 0) - (held.has("behind") ? 1 : 0), (held.has("stepRight") ? 1 : 0) - (held.has("stepLeft") ? 1 : 0)];
     function move(dt) {
       if (mode !== "walk") {
         const by = dt * 1.6;
         if (held.has("left")) eye.yaw += by; if (held.has("right")) eye.yaw -= by;
         if (held.has("forward")) eye.pitch = Math.min(1.55, eye.pitch + by); if (held.has("back")) eye.pitch = Math.max(-1.2, eye.pitch - by);
+        const [f, s] = steps();
+        eye.at.x += (-Math.sin(eye.yaw) * f + Math.cos(eye.yaw) * s) * eye.far * dt * 0.5;
+        eye.at.z += (-Math.cos(eye.yaw) * f - Math.sin(eye.yaw) * s) * eye.far * dt * 0.5;
         return;
       }
       if (held.has("left")) feet.yaw -= dt * 1.7;
       if (held.has("right")) feet.yaw += dt * 1.7;
-      const [f, s] = [(held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0), (held.has("stepRight") ? 1 : 0) - (held.has("stepLeft") ? 1 : 0)];
+      if (held.has("up")) feet.pitch = Math.min(1.3, feet.pitch + dt);
+      if (held.has("down")) feet.pitch = Math.max(-1.3, feet.pitch - dt);
+      let [f, s] = steps();
+      f += (held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0);
       if (!f && !s) return;
       const pace = dt * (held.has("fast") ? 5 : 2.3) / Math.hypot(f, s);
       walk((Math.sin(feet.yaw) * f + Math.cos(feet.yaw) * s) * pace, (-Math.cos(feet.yaw) * f + Math.sin(feet.yaw) * s) * pace);
@@ -568,7 +573,7 @@ const architectView = (() => {
     let moved = 0;
     let spread = 0;
     let started = 0;
-    const KEYS = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "left", ArrowRight: "right", w: "forward", s: "back", a: "stepLeft", d: "stepRight", q: "left", e: "right", Shift: "fast" };
+    const KEYS = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "left", ArrowRight: "right", w: "ahead", s: "behind", a: "stepLeft", d: "stepRight", q: "left", e: "right", PageUp: "up", PageDown: "down", Shift: "fast" };
     const pan = (dx, dy) => {
       const by = (eye.far * 2 * Math.tan((45 * Math.PI) / 360)) / (canvas.clientHeight || 1);
       const side = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
@@ -621,6 +626,7 @@ const architectView = (() => {
       keydown(e) {
         if (e.key === "+" || e.key === "=") { zoom(0.85); return; }
         if (e.key === "-") { zoom(1.18); return; }
+        if (e.key === "Enter") { const box = canvas.getBoundingClientRect(); press(box.left + box.width / 2, box.top + box.height / 2); return; } // what the cross in the middle is on
         const does = KEYS[e.key] || KEYS[e.key.toLowerCase()];
         if (!does || e.metaKey || e.ctrlKey || e.altKey) return;
         e.preventDefault();
@@ -641,8 +647,18 @@ const architectView = (() => {
       showDrawing, showModel, setPictures, press, home, setMode, unmark,
       get mode() { return mode; },
       get feet() { return { ...feet }; },
+      looksAt: () => ({ x: eye.at.x, y: eye.at.y, z: eye.at.z }),
       get shown() { return shown; },
-      groups: () => (shown ? [...shown.groups.values()].map((g) => ({ ...g, on: !off.has(g.key) })) : []),
+      groups() { // with how much of each there is on the floor one looks at
+        if (!shown) return [];
+        const much = new Map([...shown.groups].map(([key, g]) => [key, { ...g, on: !off.has(key), things: 0, length: 0 }]));
+        for (const one of shown.meshes) {
+          if (!onFloor(one)) continue;
+          much.get(one.key).things += one.part ? one.part.owners.length : 1;
+          much.get(one.key).length += one.part?.length || 0;
+        }
+        return [...much.values()];
+      },
       floors: () => shown?.floors || [],
       setOn(key, on_) { if (on_) off.delete(key); else off.add(key); applyAll(); },
       only(keys) { off = new Set([...shown.groups.keys()].filter((k) => !keys.includes(k))); applyAll(); },
