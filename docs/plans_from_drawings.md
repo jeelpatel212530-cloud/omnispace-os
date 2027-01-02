@@ -68,11 +68,14 @@ and the names in photos are typed. No graphics card is needed.
 | --- | --- |
 | 224 new drawings of eight kinds of college buildings, made for the test (seeds 42004 to 42009 and 42003, each counted once) | 2,586 of 2,590 (99.8 %) on clean pictures, scans and photos, 839 of 843 (99.5 %) on poor photos |
 | 400 real plans of homes from Finland, which neither the net nor the people who built it had seen before | 3,117 of 4,046 (77 %) |
+| The same 400, with the rules alone | 2,265 of 4,046 (56 %) |
 
 On the real plans 76 % of the found rooms have the right area to within 10 %. Of the doors 75 % are found, and of the doors that are found 78 % are there. Of the windows 65 % are found. Which rooms have a door between them is right for 45 %. 65 of the 400 plans are right in every room.
 Found too much are mostly pieces of large rooms, and spaces that the answers do not name. Without any written size, the doors give the size of the building to within 20 % on 85 % of the plans, and to within 10 % on half of them.
 Most often missed are a kitchen that is open to the living room, entries, and terraces. So a real plan is a good start and needs somebody who compares it, room by room, and the page asks for that.
-The real plans are those of [CubiCasa5K](https://zenodo.org/records/2613548), which has a non-commercial licence. They were only measured with: nothing was learned from them, and none of them is in this repository.
+The real plans are those of [CubiCasa5K](https://zenodo.org/records/2613548), which has a non-commercial licence. They were only measured with: the net has learned from none of them, and none of them is in this repository.
+140 others of the same collection were looked at while the reader was built: to choose its settings, to compare saved points of the training, and to see which kinds of invented drawings were missing. Whoever wants to sell OmniSpace should have that looked at.
+Through the whole app the rules report 14,212 spaces on the 400 plans that are no room in the answers, and the net 2,143. Rooms with walls all around are right in 90 %, places that are open to others in 60 %.
 
 **Before the net**, with the rules alone, which still read on a small server. Measured on 29 December 2026 where no other day is named.
 
