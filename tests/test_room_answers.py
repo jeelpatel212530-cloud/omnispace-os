@@ -108,6 +108,22 @@ class TestRoomAnswers(ModelCase):
             self.ask("Which rooms are free now?")
             self.assertIn("free room now is", self.ask(question)["response"], question)
 
+    def test_a_thing_of_a_document_is_no_room(self) -> None:
+        self.add("Bottles. We sell bottles of 30 ml and of 100 ml. On Saturday 5 June 2027 there is a flea market from 9:00 to 13:00.", "Bottles.txt")
+        self.answers = ["The largest bottle holds 100 ml."] * 3
+        self.assertIn("100 ml", self.ask("What is the largest bottle you sell?")["response"])
+        self.answers = ["There is a flea market from 9:00 to 13:00."] * 3
+        self.assertIn("flea market", self.ask("What's on on 5 June 2027?")["response"])
+        self.assertIn("largest rooms are", self.ask("What is the largest room?")["response"])
+
+    def test_a_fault_and_a_question(self) -> None:
+        another = next(r["code"] for r in self.store.spaces.values() if r["tenant_id"] == "north-college" and r["capacity"] > 60)
+        for question, said in ((f"The lamp over the board in A101 is broken, and is {another} free now?", f"{another} is"), ("The projector in A101 is broken. Which other room can I use now?", "ree now")):
+            answer = self.ask(question)
+            self.assertIn(said, answer["response"], question)
+            self.assertRegex(answer["suggestion"], r"^Report a fault: The (?:lamp over the board|projector) in A101 is broken$")
+            self.assertNotIn("A101 (", answer["response"])
+
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
         self.assertEqual(room_in_words("The largest free room now is K15 (48 seats), free until Sun 3 Jan, 10:00.", "Welcher freie Raum ist der größte?"), "K15 (48 Plätze) ist jetzt frei.")
