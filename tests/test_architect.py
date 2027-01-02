@@ -201,6 +201,29 @@ class TestOneBuilding(ArchitectCase):
         self.assertEqual(mine.status_code, 404, mine.text)
         self.assertNotIn("architect_projects", json.dumps(self.state(self.student)))
 
+    def test_every_way_in_is_closed_for_everybody_else(self) -> None:
+        """All of them, as the server itself lists them: a new one cannot be forgotten here. Nothing may be seen, changed or left behind."""
+        from backend.routers import architect as pages
+
+        self.draw(GROUND[1])
+        file_id, _ = self.bring("hall.png", small_picture())
+        before = (self.now(), self.pieces_there())
+        ids = {"{target_tenant_id}": COLLEGE, "{project_id}": self.id, "{sheet_id}": before[0]["sheets"][0]["sheet_id"], "{file_id}": file_id, "{number}": "0"}
+        bodies = {"/drawings": {"filename": "a.dxf", "file_base64": "AAAA"}, "/change": {"version": before[0]["version"], "does": [{"do": "name", "name": "x"}]}, "/files": {"filename": "a.png", "bytes": 9, "sha256": "0" * 64}}
+        tried = 0
+        for route in pages.router.routes:
+            path = route.path
+            for name, value in ids.items():
+                path = path.replace(name, value)
+            body = next((b for end, b in bodies.items() if path.endswith(end)), {"name": "House"})
+            for method in route.methods - {"HEAD"}:
+                for who in (self.manager, self.teacher, self.student, self.login("CENTRAL_ADMIN", "apex-tech"), {}):
+                    got = self.client.request(method, path, content=b"xx", headers={**who, "Content-Type": "application/octet-stream"}) if "/pieces/" in path else self.call(method, path, who, None if method in ("GET", "DELETE") else body)
+                    self.assertIn(got.status_code, (403,) if who else (401, 403), (method, route.path, got.text[:200]))
+                    tried += 1
+        self.assertGreaterEqual(tried, 55)
+        self.assertEqual((self.now(), self.pieces_there()), before)
+
     def test_what_is_deleted_is_gone(self) -> None:
         before = self.pieces_there()
         self.draw(GROUND[0])
