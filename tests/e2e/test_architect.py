@@ -237,6 +237,60 @@ def a_model_as_it_came(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def what_is_sent_stays_with_its_building(browser: Browser) -> None:
+    """Somebody adds files, closes the building while they are on their way, and opens another one."""
+    w, page = begun(browser, "Stork House")
+    held: list[Any] = []
+    waits = True
+    def hold(route: Any) -> None:
+        held.append(route) if waits else route.continue_()
+    def on_its_way(where: str) -> None:
+        for _ in range(100):
+            if held:
+                return
+            page.wait_for_timeout(50)
+        raise AssertionError(f"nothing was sent to {where}")
+    def go_on(field: str) -> None:
+        nonlocal waits
+        waits = False
+        while held:
+            held.pop().continue_()
+        expect(page.locator(field)).to_be_enabled(timeout=60000)
+        waits = True
+
+    page.route("**/drawings", hold)
+    page.set_input_files("#archDrawings", [files / n for n in GROUND[:2]])
+    on_its_way("drawings")
+    page.click("[data-act=closeArch]")
+    page.fill("#archNew [name=name]", "Ibis House")
+    page.click("#archNew button")
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")
+    expect(page.locator("#archDrawingsSay")).to_contain_text("on their way to Stork House")
+    go_on("#archDrawings")
+    expect(page.locator("#toast")).to_contain_text("Stork House")
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")  # nobody is taken back to the other building
+    assert page.evaluate("() => architectPage.project.sheets.length") == 0, "a drawing of Stork House is in Ibis House"
+    expect(page.locator("#archDrawingsSay")).to_have_text("")
+
+    page.unroute("**/drawings")
+    page.route("**/pieces/0", hold)
+    page.set_input_files("#archFiles", files / "pavilion.glb")
+    on_its_way("pieces")
+    page.click("[data-act=closeArch]")
+    go_on("#archFiles")
+    expect(page.locator("#archProjects li", has_text="Ibis House")).to_contain_text("1 3D model")  # it has arrived, although the building was closed
+    page.locator("#archProjects li", has_text="Stork House").get_by_role("button", name="Open").click()
+    page.wait_for_function("() => architectPage.project?.name === 'Stork House' && architectPage.project.sheets.length === 2 && architectPage.project.files.length === 0")
+
+    page.set_input_files("#archDrawings", {"name": "broken.dxf", "mimeType": "application/octet-stream", "buffer": b"hello"})
+    expect(page.locator("#archDrawingsSay")).to_contain_text("broken.dxf")
+    page.click("[data-act=closeArch]")
+    page.locator("#archProjects li", has_text="Ibis House").get_by_role("button", name="Open").click()
+    expect(page.locator("#archTitle")).to_have_text("Ibis House")
+    expect(page.locator("#archDrawingsSay")).to_have_text("")  # that was about the other building
+    assert [e for e in w.errors if not e.startswith("400 POST")] == [], w.errors
+
+
 def pictures_to_stand_in(browser: Browser, size: dict | None = None) -> None:
     w, page = begun(browser, "Pictures", size)
     bring_drawings(page, GROUND[:1])
@@ -290,7 +344,7 @@ def nobody_else_has_the_page(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [drawings_become_a_building, drawings_on_a_phone, a_person_says_what_a_drawing_does_not, a_model_as_it_came, pictures_to_stand_in, pictures_on_a_phone, nobody_else_has_the_page]
+CHECKS = [drawings_become_a_building, drawings_on_a_phone, a_person_says_what_a_drawing_does_not, a_model_as_it_came, what_is_sent_stays_with_its_building, pictures_to_stand_in, pictures_on_a_phone, nobody_else_has_the_page]
 
 
 def main() -> int:
@@ -302,7 +356,7 @@ def main() -> int:
         files.mkdir()
         for name, data in architect_sample.files().items():
             (files / name).write_bytes(data)
-        if any(w.__name__.startswith(("pictures", "a_model")) for w in wanted):
+        if any(w.__name__.startswith(("pictures", "a_model", "what_is_sent")) for w in wanted):
             for name, data in {"pavilion.glb": architect_sample_3d.as_glb(1024), "house.ifc": architect_sample_3d.as_ifc(), **{n: d for n, d in architect_sample_3d.files().items() if n.endswith(".jpg")}}.items():
                 (files / name).write_bytes(data)
         server = jobs._start(folder, port := jobs._free_port())

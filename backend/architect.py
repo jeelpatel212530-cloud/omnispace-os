@@ -235,7 +235,7 @@ class Architect:
         filename = short_name(filename)
         kind = kind_of(filename)
         long_ago = (utc_now() - timedelta(hours=6)).isoformat()
-        for old in [f for f in project["files"] if not f["ready"] and f["added_at"] < long_ago]:  # the connection broke, and nobody came back
+        for old in [f for f in project["files"] if not f["ready"] and (f["added_at"] < long_ago or (sha256 and f["sha256"] == sha256))]:  # the connection broke, and nobody came back, or they try again now
             self._throw_away(tenant_id, old)
             project["files"].remove(old)
         if sha256 and any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):

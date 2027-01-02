@@ -61,6 +61,7 @@
   }
   function close() {
     large(false);
+    for (const id of Object.keys(news)) if (!news[id]?.busy) news[id] = null; // somebody has read it
     project = null;
     local = null;
     what = "";
@@ -91,6 +92,7 @@
   function drawOne() {
     const isLocal = Boolean(local);
     $("archTitle").textContent = isLocal ? local.name : project.name;
+    drawNews();
     document.querySelectorAll("#archOne [data-kept]").forEach((el) => el.classList.toggle("hidden", isLocal));
     if (isLocal) { what = "local"; fill("archWhat", ""); openWhat(); return; }
     const choices = [...(project.sheets.length ? [["drawings", "From the drawings"]] : []), ...ready().map((f) => [f.file_id, f.name, f.kind === "model" ? "3D" : f.around ? "360°" : ""])];
@@ -418,47 +420,66 @@
   };
 
   // ---- bringing something -------------------------------------------------------------------------------------------------------------------------------
-  function progress(id, text, wrong = false) { $(id).textContent = text; $(id).classList.toggle("is-wrong", wrong); }
-  async function bringDrawings(files) {
+  // What is sent belongs to the building that was open when somebody chose the files. It goes on when that building is closed or another one is opened.
+  const news = { archDrawings: null, archFiles: null }; // {to, text, wrong, busy}
+  const isOpen = (to) => project?.project_id === to.project_id;
+  const into = (to, rest) => address(`/${encodeURIComponent(to.project_id)}${rest}`);
+  function drawNews() {
+    for (const [id, one] of Object.entries(news)) {
+      const mine = Boolean(one && project && isOpen(one.to));
+      $(`${id}Say`).textContent = mine ? one.text : one?.busy ? `Files are still on their way to ${one.to.name}. After that you can add some here.` : "";
+      $(`${id}Say`).classList.toggle("is-wrong", mine && one.wrong);
+    }
+  }
+  function progress(id, to, text) { news[id] = { to, text, busy: true }; drawNews(); }
+  function arrived(id, to, many, wrong) {
+    news[id] = wrong.length ? { to, text: wrong.join(" "), wrong: true } : null;
+    drawNews();
+    if (project && isOpen(to)) return;
+    toast(wrong.length ? `${to.name}: ${wrong.join(" ")}` : `${plural(many, "file")} arrived in ${to.name}.`, Boolean(wrong.length));
+    if (!project && !local) draw().catch(() => {}); // the list says how many there are
+  }
+  window.addEventListener("beforeunload", (e) => { if (Object.values(news).some((one) => one?.busy)) e.preventDefault(); }); // the browser asks: what is on its way would be lost
+  async function bringDrawings(files, to) {
     const wrong = [];
     for (const [i, file] of files.entries()) {
-      progress("archDrawingsSay", `Reading ${file.name}${files.length > 1 ? `, ${i + 1} of ${files.length}` : ""} …`);
+      progress("archDrawings", to, `Reading ${file.name}${files.length > 1 ? `, ${i + 1} of ${files.length}` : ""} …`);
       try {
         if (file.size > 11e6) throw new Error("It is larger than 11 MB. Save the layers as single drawings.");
         const text = await readFile(file, "readAsDataURL");
-        what = "drawings";
-        take(await post(ofThis("/drawings"), { filename: file.name, file_base64: text.slice(text.indexOf(",") + 1) }));
+        const next = await post(into(to, "/drawings"), { filename: file.name, file_base64: text.slice(text.indexOf(",") + 1) });
+        if (isOpen(to)) { what = "drawings"; take(next); }
       } catch (err) { wrong.push(`${file.name}: ${err.message}`); }
     }
-    progress("archDrawingsSay", wrong.join(" "), Boolean(wrong.length));
+    arrived("archDrawings", to, files.length, wrong);
   }
   async function sha256(bytes) {
     if (!window.crypto?.subtle) return ""; // a server in the house without https: then only the size is compared
     return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
   }
-  async function bringFile(file) {
-    progress("archFilesSay", `Looking at ${file.name} …`);
+  async function bringFile(file, to) {
+    const says = (text) => progress("archFiles", to, text);
+    says(`Looking at ${file.name} …`);
     const bytes = await file.arrayBuffer();
-    const begun = await post(ofThis("/files"), { filename: file.name, bytes: bytes.byteLength, sha256: await sha256(bytes) });
+    const begun = await post(into(to, "/files"), { filename: file.name, bytes: bytes.byteLength, sha256: await sha256(bytes) });
     for (let n = 0; n < begun.pieces; n += 1) {
-      progress("archFilesSay", `Sending ${file.name}: ${megabytes(Math.min(bytes.byteLength, n * begun.piece))} of ${megabytes(bytes.byteLength)} …`);
+      says(`Sending ${file.name}: ${megabytes(Math.min(bytes.byteLength, n * begun.piece))} of ${megabytes(bytes.byteLength)} …`);
       for (let tried = 1; ; tried += 1) {
         try {
-          await api(ofThis(`/files/${begun.file_id}/pieces/${n}`), { method: "PUT", body: bytes.slice(n * begun.piece, (n + 1) * begun.piece), headers: { "Content-Type": "application/octet-stream", ...whichBranch() } });
+          await api(into(to, `/files/${begun.file_id}/pieces/${n}`), { method: "PUT", body: bytes.slice(n * begun.piece, (n + 1) * begun.piece), headers: { "Content-Type": "application/octet-stream", ...whichBranch() } });
           break;
         } catch (err) { if (tried === 4 || (err.status && err.status < 500)) throw err; await new Promise((done) => { setTimeout(done, 1000 * tried); }); }
       }
     }
-    progress("archFilesSay", /\.ifc$/i.test(file.name) ? `Building the shapes of ${file.name}. A large one takes a minute or two …` : `Looking at ${file.name} …`);
-    const next = await post(ofThis(`/files/${begun.file_id}/done`), {});
-    if (next.refused) { take(next); throw new Error(next.refused); }
-    what = begun.file_id;
-    take(next);
+    says(/\.ifc$/i.test(file.name) ? `Building the shapes of ${file.name}. A large one takes a minute or two …` : `Looking at ${file.name} …`);
+    const next = await post(into(to, `/files/${begun.file_id}/done`), {});
+    if (isOpen(to)) { if (!next.refused) what = begun.file_id; take(next); }
+    if (next.refused) throw new Error(next.refused);
   }
-  async function bringFiles(files) {
+  async function bringFiles(files, to) {
     const wrong = [];
-    for (const file of files) { try { await bringFile(file); } catch (err) { wrong.push(`${file.name}: ${err.message}`); } }
-    progress("archFilesSay", wrong.join(" "), Boolean(wrong.length));
+    for (const file of files) { try { await bringFile(file, to); } catch (err) { wrong.push(`${file.name}: ${err.message}`); } }
+    arrived("archFiles", to, files.length, wrong);
   }
   /** One after the other, and nobody begins twice. */
   function onFiles(id, work) {
@@ -468,7 +489,7 @@
       if (!files.length) return;
       input.disabled = true;
       input.closest("label").setAttribute("aria-busy", "true");
-      try { await work(files); } catch (err) { toast(err.message, true); } finally { input.disabled = false; input.value = ""; input.closest("label").removeAttribute("aria-busy"); }
+      try { await work(files, project); } catch (err) { toast(err.message, true); } finally { input.disabled = false; input.value = ""; input.closest("label").removeAttribute("aria-busy"); }
     });
   }
   onFiles("archDrawings", bringDrawings);

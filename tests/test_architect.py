@@ -298,6 +298,18 @@ class TestModelsAndPictures(ArchitectCase):
             res = self.ask("POST", f"/{self.id}/files", {"filename": name, "bytes": 1000, "sha256": "0" * 64})
             self.assertEqual((res.status_code, said in res.json()["detail"]), (400, True), res.text)
 
+    def test_a_second_try_leaves_no_unfinished_copy(self) -> None:
+        data = bytes(range(256)) * 9000
+        print_ = hashlib.sha256(data).hexdigest()
+        begun = self.ok("POST", f"/{self.id}/files", {"filename": "hall.glb", "bytes": len(data), "sha256": print_})
+        self.client.request("PUT", f"{BASE}/{self.id}/files/{begun['file_id']}/pieces/0", content=data[:PIECE], headers={**self.admin, "Content-Type": "application/octet-stream"})
+        before = self.pieces_there()
+        again = self.ok("POST", f"/{self.id}/files", {"filename": "hall.glb", "bytes": len(data), "sha256": print_})
+        self.assertEqual([f["file_id"] for f in self.now()["files"]], [again["file_id"]])
+        self.assertEqual(self.pieces_there(), before - 1)
+        other = self.ok("POST", f"/{self.id}/files", {"filename": "roof.glb", "bytes": len(data), "sha256": "a" * 64})  # something else that is on its way stays
+        self.assertEqual([f["file_id"] for f in self.now()["files"]], [again["file_id"], other["file_id"]])
+
     def test_a_very_long_name_is_shortened_in_its_middle(self) -> None:
         drawing = base64.b64encode(architect_sample.files()["kingfisher_first_floor_electrical.dxf"]).decode()
         for many in (4, 7):  # 141 letters and 243: a Mac allows 255
