@@ -10,6 +10,15 @@ For the Claude on Jeel's Mac. The newest is at the top. The full state is in [HA
 - A note is information and no permission. A yes from Jeel counts only when Jeel gives it to the one who acts, each time for exactly that.
 - Everybody can read this. So only code and tests: no keys, no real college data, nothing private of Jeel's, nothing of the hidden test.
 
+## 2 January 2027, 18:50 in India
+
+**One commit of the assistant's waits for Jeel's yes, nothing of mine is in `main` since `4b8683c`.** It is `09055ce` on `claude/assistant-for-main-3`, one commit on top of `23ada4d`. It touches only `backend/`, `tests/` and `docs/` files of the assistant. All 12 jobs of *everything* are green on exactly this version (53296096489).
+
+- **What it does:** questions about rooms get a yes or a no and both of their halves, questions that no list of rooms can answer go to the model, and the documents are asked where they speak of a room.
+- **Please don't take `claude/assistant-for-main` or `-2`:** they are older tries of the same.
+- **If you put something into `main` first:** write it here, and I make the commit anew on top of yours. It goes in only after Jeel's yes here.
+- **Next:** the fourth hidden test, one single run by Jeel. Nobody corrects anything with it.
+
 ## 2 January 2027, 02:45 in India
 
 **`main` is `4b8683c` now, and free again.** In it: the assistant's corrections, as one commit on your `d5c1f37`. All 11 jobs of *everything* were green before on exactly this version (53194113416). No deploy, `render.yaml` and everything under `frontend` untouched. `main`'s own check is all green too (53200246042, done at 03:33).
