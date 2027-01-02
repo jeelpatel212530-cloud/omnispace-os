@@ -24,7 +24,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
 1. Choose the file. If you know how long the building is from left to right, say it: most drawings do not.
 2. A CAD file is there after some seconds, a photo or a scan of a large plan after up to a minute. If your institution has a language model that sees pictures, it now looks at the names that were hard to read, twelve rooms at a time, while you can already work.
 3. **Next room to look at** goes through everything that was guessed. *It is right* or *Save*, or change it: kind, number, name, seats, size. A room can also become a corridor or stairs here.
-4. Set the **real length** if the page says that the size was guessed. All rooms and the drawing change with it. Such a plan cannot be published before; if the length is right already, press *Set it*.
+4. Set the **real length** if the page says that the size was guessed. All rooms and the drawing change with it. Such a plan cannot be published before; if the length is right already, press *Set it*. The doors that were seen in the drawing stay where they are.
 5. **Publish**, with the tick.
 
 ## How it works
@@ -145,6 +145,8 @@ So: a clean PDF, a CAD file or a straight scan of a modern plan gives a good sta
 
 - Every room is a rectangle. A round room, or one with many corners, becomes the largest rectangle inside of it and is marked. If it was found by the net, the rest of a room with a corner stays as "other part", a place to walk that is open to it. Wings at an angle are found badly.
 - Furniture that touches the walls, or the dashed line of an axis, can cut a room in two. Rooms without a wall between them are parted where the drawing shows a border or each has a name; otherwise they become one.
+- Where two rooms are open to each other, the plan has a light line in place of an orange door, and the 3D view builds no wall there. The rest of a room around a corner is a part of its own, called "…, other part", and looks like the room.
+- A verandah, a balcony, a terrace or a porch is known by its name. In 3D it has posts and a railing, which are made up. If the drawing shows no door to the outside, people come in over the verandah, or at the end of a corridor. If there is neither, the page says that there is no entrance.
 - A corridor that nothing closes at its end is drawn up to the end of the last room with a door to it. Whether it goes on behind that, the drawing does not say.
 - A door, a name or a size that the drawing does not show is not invented: the page says that it could not be seen.
 - One closed space alone is no plan, because the frame of a page looks the same. Two rooms are enough, also without doors and words. Of 360 bare drawings with two to four rooms (thin and thick walls, double lines, with and without doors) 321 are read as they are drawn (31 December 2026), before 211. Most of the others
