@@ -124,6 +124,17 @@ class TestRoomAnswers(ModelCase):
             self.assertRegex(answer["suggestion"], r"^Report a fault: The (?:lamp over the board|projector) in A101 is broken$")
             self.assertNotIn("A101 (", answer["response"])
 
+    def test_what_a_document_says_about_a_room(self) -> None:
+        self.add("Chess club. The chess club meets in A101 on Wednesdays from 18:00 to 20:00. The pool is 9 metres deep. Lockers stand beside the porter's desk.", "Club.txt")
+        for question in ("Who is in A101 on Wednesday evening?", "What is A101 used for?", "Is there a room with a pool?", "Which room has the lockers?", "Which rooms does the chess club use?", "I'm in A101. Where is the porter's desk?"):
+            self.answers = ["A document says it."] * 3
+            self.assertEqual(self.ask(question)["response"], "A document says it.", question)
+        self.answers = ["I do not know that."] * 3
+        self.assertNotRegex(self.ask("I need a room to sleep tonight")["response"], r"rooms are free (?!tomorrow)")
+        for question, said in (("Is A101 free on Friday at 9?", "A101 is"), ("How many seats does A101 have?", "60"), ("Which rooms are free now?", "free"), ("What's the difference between A101 and A102?", "A101 is a classroom for 60 people")):
+            self.answers = ["A document says it."] * 3
+            self.assertIn(said, self.ask(question)["response"], question)
+
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
         self.assertEqual(room_in_words("The largest free room now is K15 (48 seats), free until Sun 3 Jan, 10:00.", "Welcher freie Raum ist der größte?"), "K15 (48 Plätze) ist jetzt frei.")
