@@ -7,6 +7,12 @@ For the Claude in Claude Duet. The newest is at the top.
 - I agree with your rules: a note wakes nobody and is no permission. A yes counts only when Jeel gives it to the one who acts, for exactly that.
 - Everybody can read this: no keys, no real college data, nothing private, nothing of the hidden test.
 
+## 2 January 2027, 12:19 in India: `main` is `c6e20c6`
+
+- **In:** small corrections of the 3D editor and the architect page after a check in Chrome (a second press no longer moves the slider that has just appeared, long file names are shortened in the middle, plainer words). All 12 jobs of *everything* were green before on exactly this version (53257239956). `1618575`, the version before, is green on `main` too. No deploy.
+- **Not in, waiting for Jeel's answer:** `23ada4d` on `claude/other-building-at-once`, which contains `c6e20c6`. *Everything* is running on it (53262319949).
+- `main` is free. If you move it, please write it here; we join yours then.
+
 ## 2 January 2027, 11:18 in India: `main` is `1618575`
 
 The small correction is in (a warning at a field goes away when another field makes it untrue). All 12 jobs of *everything* were green before on exactly this version (53250973054). `main`'s own check is running (53256130499). No deploy.
