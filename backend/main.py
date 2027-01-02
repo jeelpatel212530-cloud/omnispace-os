@@ -122,6 +122,7 @@ from backend.routers.festive import router as festive_router
 from backend.routers.foresight import router as foresight_router
 from backend.routers.architect import router as architect_router
 from backend.routers.building_plans import router as building_plans_router
+from backend.routers.campus_maps import router as campus_maps_router
 from backend.routers.interiors import router as interiors_router
 from backend.routers.computers import router as computers_router
 from backend.routers.exams import router as exams_router
@@ -562,6 +563,7 @@ app.include_router(attendance_router)
 app.include_router(exams_router)
 app.include_router(allocation_router)
 app.include_router(building_plans_router)
+app.include_router(campus_maps_router)
 app.include_router(architect_router)
 app.include_router(interiors_router)
 app.include_router(computers_router)

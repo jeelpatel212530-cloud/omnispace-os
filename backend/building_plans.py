@@ -25,7 +25,7 @@ from backend.core import ConflictError, OmniSpaceStore, iso_now
 from backend.local_llm import LocalModelError
 from backend.plan_files import read_plan, too_many
 from backend.plan_geometry import KINDS, NOT_CERTIFIED, Layout
-from backend.plan_reading import ON_ONE_SHEET, ask_rooms, ask_twice, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, understood, words_in
+from backend.plan_reading import ON_ONE_SHEET, ask_rooms, ask_twice, describe, finished, floor_of_sheet, floor_parts, hard_to_read, how_large, json_in, too_blurred, understood, words_in
 from backend.plan_words import check_spec, complete, only_said, read_words
 from backend.prompts import DESIGN
 from backend.spatial_ai import _scrub_training_pii
@@ -37,6 +37,7 @@ LARGEST_NICHE = 6.0  # square metres; smaller spaces without a word are no rooms
 READ_AGAIN = 60.0  # seconds; a model of the institution that reads twelve rooms faster reads them twice, and what differs is marked
 _LARGE_FROM = {  # what how_large() says -> for people, and whether somebody has to check it first of all
     "length": ("How large everything is comes from the length that you gave.", False), "units": ("How large everything is comes from the drawing program.", False),
+    "measures": ("How large everything is comes from the measures that are written on the plan.", False),
     "scale": ("How large everything is comes from the scale that is written on the sheet.", False), "sizes": ("How large everything is comes from the sizes that are written in the rooms.", False),
     "unit": ("How large everything is was guessed: the drawing has numbers, but does not say whether they are metres, millimetres or feet. Set the real length of the building under the plan.", True),
     "door": ("How large everything is was guessed from the width of the doors. Set the real length of the building under the plan.", True),
@@ -224,6 +225,8 @@ class BuildingPlans:
             some, (left, top) = floor_parts(sheet, known, floor, metre, codes)
             if len(some) < min(3, len(sheet["rooms"])) or hard_to_read(sheet, metre):
                 notes.insert(0, {"kind": "unread", "text": f"The walls{f' of floor {floor}' if len(sheets) > 1 else ''} were hard to read, so many rooms are probably wrong. Compare every room, or describe the building in words: that can be quicker."})
+            if too_blurred(sheet):
+                notes.append({"kind": "unread", "text": f"The writing on this photo{f' of floor {floor}' if len(sheets) > 1 else ''} is blurred, so many names will be read wrongly. Take it again from closer and with more light, or check every name."})
             parts += some
             pictures[floor] = sheet["picture"]
             places[str(floor)] = {"x": round(-left / metre, 3), "y": round(-top / metre, 3), "w": round(sheet["size"][0] / metre, 3), "h": round(sheet["size"][1] / metre, 3), "metre": round(metre, 4)}
@@ -256,7 +259,8 @@ class BuildingPlans:
         if not sees["own"] and not (outside and sees["outside"]):
             raise ValueError("Your institution has no language model that sees pictures. Name the rooms by hand: press a room, then type.")
         key = (tenant_id, plan_id, version, floor, outside)
-        sheet = {"picture": kept["picture"], "rooms": [[p["seen"]] for p in some]}
+        place = layout["pictures"][str(floor)]
+        sheet = {"picture": kept["picture"], "size": [place["w"] * place["metre"], place["h"] * place["metre"]], "rooms": [[p["seen"]] for p in some]}
         found, by, doubtful = self._once(key, lambda: ask_twice(sheet, list(range(len(some))), self._asker(tenant_id, outside), READ_AGAIN if sees["own"] and not outside else 0.0))  # a service outside costs money each time
         if not by:
             self._answers.pop(key, None)  # so that trying again asks again

@@ -7,8 +7,8 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#111a2e" />
   <link rel="icon" href="/static/badges/shadow-wolf.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="/static/building_play.css?v=843b2fd4a21e" />
-  <link rel="stylesheet" href="/static/styles.css?v=843b2fd4a21e" />
+  <link rel="stylesheet" href="/static/building_play.css?v=e568d2238b34" />
+  <link rel="stylesheet" href="/static/styles.css?v=e568d2238b34" />
 </head>
 <body class="signed-out">
   <a class="skip-link" href="#main">Go to the content</a>
@@ -736,6 +736,18 @@
           <div id="s5BlueprintOutput" class="result hidden"></div>
         </section>
       </div>
+      <section class="card" data-may="editCampus" data-large><h3>From the map of your campus</h3>
+        <p class="muted">Send a picture of the campus map, as it hangs at the gate or stands on the website. OmniSpace finds the buildings, grounds and parking places and reads their names. You correct the list, and then everything stands in the 3D campus where it really is. The picture stays on this server and is not kept.</p>
+        <form id="campusMapForm" class="form-grid"><label class="full">The map <input id="campusMapFile" type="file" required accept="image/png,image/jpeg,image/webp,image/tiff,image/bmp,image/gif" /></label>
+          <label>Width of the land on the picture, in metres <input name="long" type="number" min="50" max="20000" placeholder="if you know it" /></label>
+          <div class="full"><button type="submit" class="btn">Look at the map first</button></div></form>
+        <div id="campusMapFound" class="hidden">
+          <ul id="campusMapNotes" class="notes"></ul>
+          <div class="grid-2"><svg id="campusMapPicture" class="campus-map" role="img" aria-label="The map with the places that were found. All of them are in the list beside it."></svg>
+            <div id="campusMapPlaces" class="table-wrap scroll"></div></div>
+          <label class="campus-map-north">On this map north is <select id="campusMapNorth"><option value="0">at the top</option><option value="45">at the top right</option><option value="90">on the right</option><option value="135">at the bottom right</option><option value="180">at the bottom</option><option value="225">at the bottom left</option><option value="270">on the left</option><option value="315">at the top left</option></select><small>The compass on the map shows it. In the 3D campus north is always at the top.</small></label>
+          <div class="inline-actions"><button type="button" id="campusMapAdd" class="btn primary" data-act="campusMapAdd"></button><button type="button" class="btn" data-act="campusMapForget">Throw it away</button></div></div>
+      </section>
       <div class="grid-3" data-may="campusLists">
         <section class="card"><h3>Departments</h3><ul id="s5DisciplinesList" class="rows"></ul>
           <form id="s5AddDisciplineForm" class="form-grid" data-may="editCampus"><label>Name <input name="name" required maxlength="120" /></label><label>Short name <input name="code" required maxlength="20" /></label><div class="full"><button type="submit" class="btn">Add</button></div></form></section>
@@ -1179,65 +1191,66 @@
     </div>
   </div>
 
-  <script src="/static/roles.js?v=843b2fd4a21e"></script>
-  <script src="/static/ui.js?v=843b2fd4a21e"></script>
-  <script src="/static/app.js?v=843b2fd4a21e"></script>
-  <script src="/static/rooms.js?v=843b2fd4a21e"></script>
-  <script src="/static/qr.js?v=843b2fd4a21e"></script>
-  <script src="/static/bookings.js?v=843b2fd4a21e"></script>
-  <script src="/static/agent.js?v=843b2fd4a21e"></script>
-  <script src="/static/allocation.js?v=843b2fd4a21e"></script>
-  <script src="/static/exams.js?v=843b2fd4a21e"></script>
-  <script src="/static/sources.js?v=843b2fd4a21e"></script>
+  <script src="/static/roles.js?v=e568d2238b34"></script>
+  <script src="/static/ui.js?v=e568d2238b34"></script>
+  <script src="/static/app.js?v=e568d2238b34"></script>
+  <script src="/static/rooms.js?v=e568d2238b34"></script>
+  <script src="/static/qr.js?v=e568d2238b34"></script>
+  <script src="/static/bookings.js?v=e568d2238b34"></script>
+  <script src="/static/agent.js?v=e568d2238b34"></script>
+  <script src="/static/allocation.js?v=e568d2238b34"></script>
+  <script src="/static/exams.js?v=e568d2238b34"></script>
+  <script src="/static/sources.js?v=e568d2238b34"></script>
   <script type="text/plain" class="for-3d" data-src="/static/vendor/three-0.188.0.min.js"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=843b2fd4a21e"></script>
-  <script src="/static/plan_view.js?v=843b2fd4a21e"></script>
-  <script src="/static/places.js?v=843b2fd4a21e"></script>
-  <script src="/static/buildings.js?v=843b2fd4a21e"></script>
-  <script src="/static/building_plans.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=843b2fd4a21e"></script>
-  <script src="/static/architect.js?v=843b2fd4a21e"></script>
-  <script src="/static/way.js?v=843b2fd4a21e"></script>
-  <script src="/static/foresight.js?v=843b2fd4a21e"></script>
-  <script src="/static/tasks.js?v=843b2fd4a21e"></script>
-  <script src="/static/parts.js?v=843b2fd4a21e"></script>
-  <script src="/static/festive.js?v=843b2fd4a21e"></script>
-  <script src="/static/festive_edit.js?v=843b2fd4a21e"></script>
-  <script src="/static/year.js?v=843b2fd4a21e"></script>
-  <script src="/static/attendance.js?v=843b2fd4a21e"></script>
-  <script src="/static/repairs.js?v=843b2fd4a21e"></script>
-  <script src="/static/visitors.js?v=843b2fd4a21e"></script>
-  <script src="/static/assistant.js?v=843b2fd4a21e"></script>
-  <script src="/static/computers.js?v=843b2fd4a21e"></script>
-  <script src="/static/branches.js?v=843b2fd4a21e"></script>
-  <script src="/static/institution.js?v=843b2fd4a21e"></script>
-  <script src="/static/people.js?v=843b2fd4a21e"></script>
-  <script src="/static/platform.js?v=843b2fd4a21e"></script>
-  <script src="/static/platform_access.js?v=843b2fd4a21e"></script>
-  <script src="/static/advanced.js?v=843b2fd4a21e"></script>
-  <script src="/static/workspace_spatial.js?v=843b2fd4a21e"></script>
-  <script src="/static/vertical_and_upgrades.js?v=843b2fd4a21e"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_shapes.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_furniture.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_light.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_fine.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_looks.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_surfaces.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_pictures.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_sharp.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_walk.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_live.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_inside.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_own.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_3d.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_rules.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_play.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_parts.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-3d" data-src="/static/building_editor.js?v=e568d2238b34"></script>
+  <script src="/static/plan_view.js?v=e568d2238b34"></script>
+  <script src="/static/places.js?v=e568d2238b34"></script>
+  <script src="/static/buildings.js?v=e568d2238b34"></script>
+  <script src="/static/building_plans.js?v=e568d2238b34"></script>
+  <script src="/static/campus_map.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/vendor/architect-three-0.188.0.min.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_shapes.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_3d.js?v=e568d2238b34"></script>
+  <script type="text/plain" class="for-architect" data-src="/static/architect_pictures.js?v=e568d2238b34"></script>
+  <script src="/static/architect.js?v=e568d2238b34"></script>
+  <script src="/static/way.js?v=e568d2238b34"></script>
+  <script src="/static/foresight.js?v=e568d2238b34"></script>
+  <script src="/static/tasks.js?v=e568d2238b34"></script>
+  <script src="/static/parts.js?v=e568d2238b34"></script>
+  <script src="/static/festive.js?v=e568d2238b34"></script>
+  <script src="/static/festive_edit.js?v=e568d2238b34"></script>
+  <script src="/static/year.js?v=e568d2238b34"></script>
+  <script src="/static/attendance.js?v=e568d2238b34"></script>
+  <script src="/static/repairs.js?v=e568d2238b34"></script>
+  <script src="/static/visitors.js?v=e568d2238b34"></script>
+  <script src="/static/assistant.js?v=e568d2238b34"></script>
+  <script src="/static/computers.js?v=e568d2238b34"></script>
+  <script src="/static/branches.js?v=e568d2238b34"></script>
+  <script src="/static/institution.js?v=e568d2238b34"></script>
+  <script src="/static/people.js?v=e568d2238b34"></script>
+  <script src="/static/platform.js?v=e568d2238b34"></script>
+  <script src="/static/platform_access.js?v=e568d2238b34"></script>
+  <script src="/static/advanced.js?v=e568d2238b34"></script>
+  <script src="/static/workspace_spatial.js?v=e568d2238b34"></script>
+  <script src="/static/vertical_and_upgrades.js?v=e568d2238b34"></script>
   <!-- Loaded by app.js the first time somebody uses the voice assistant. -->
-  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=843b2fd4a21e"></script>
-  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=843b2fd4a21e"></script>
+  <script type="text/plain" id="festiveScript" data-src="/static/festive_draw.js?v=e568d2238b34"></script>
+  <script type="text/plain" id="voiceScript" data-src="/static/voice_assistant.js?v=e568d2238b34"></script>
 </body>
 </html>

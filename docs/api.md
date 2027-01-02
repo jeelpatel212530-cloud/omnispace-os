@@ -2,7 +2,7 @@
 
 Made by `scripts/make_reference.py` from the running app. The full description, with every field, is at `/openapi.json` of a server.
 
-392 operations in 61 parts.
+394 operations in 62 parts.
 
 - **Signing in:** the browser gets a cookie after the sign-in. A program sends `Authorization: Bearer <token>`. Sensors send `X-Connector-Key`.
 - **Institution:** `{target_tenant_id}` is the id of the institution. Somebody else's gives `403`.
@@ -217,6 +217,13 @@ Made by `scripts/make_reference.py` from the running app. The full description, 
 | `POST` | `/api/v1/campus/{target_tenant_id}/disciplines` | Create Campus Discipline |
 | `GET` | `/api/v1/campus/{target_tenant_id}/overview` | Get Campus Overview |
 | `GET` | `/api/v1/campus/{target_tenant_id}/place-kinds` | What a campus can have besides buildings: a playground, parking, a cafe ... For the form that adds one. |
+
+## Campus map
+
+| | Address | What it does |
+|---|---|---|
+| `POST` | `/api/v1/campus/{target_tenant_id}/map/add` | The places that were left in the list, each where it stands on the map. |
+| `POST` | `/api/v1/campus/{target_tenant_id}/map/read` | What is on a picture of the campus map. Nothing is stored. |
 
 ## Computers of the institution
 

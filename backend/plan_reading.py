@@ -24,21 +24,32 @@ Box = Tuple[float, float, float, float]
 UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
+DOOR_AT_HOME, DOOR_OF_A_CLASS = 0.8, 1.0  # on 40 real plans of homes the middle one is 0.78; for schools there were no real plans to measure, so that is an estimate
+SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
+A_DOOR, A_BORDER = 3, 6  # the numbers of a door, and of two rooms that are open to each other, in backend/wall_model.py
+SURE_BORDER = 0.3
+SURE_DOOR = 0.6  # of the doors that were seen less surely, many are none
+AT_THE_WALL = 0.7  # metres between a door that was seen and the wall it belongs to
 ON_ONE_SHEET = 12  # rooms that a model sees at once
 MOST_QUESTIONS = 12  # to a model for one file
 
 _WORDS = [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
+    # What another word in the same name would lead astray: a hall is no corridor when it is known what it is for.
+    ("sports_court", r"(?:badminton|squash|table tennis|basket ?ball|volley ?ball) (?:hall|courts?|room)|indoor (?:stadium|games?|sports)"),
+    ("auditorium", r"(?:assembly|multi ?-?purpose|convocation|exhibition|community|town|function) hall|(?:open air|amphi) ?theat(?:re|er)|oat"),
+    ("office", r"training +(?:and )?placements?"), ("computer_lab", r"(?:cad|cam|gis|simulation|ai|robotics software) lab(?:oratory)?"), ("wet_lab", r"(?:anatomy|dissection|histology|museum of anatomy) (?:hall|room)"),
+    ("electrical_room", r"(?:dg|generator|transformer|substation|sub station|battery|lt|ht) (?:set|room|yard|panel)s?|transformers?|sub ?-?stations?|switch ?(?:room|gear|board|yard)s?"),
     ("stairs", r"stairs?|stair ?(?:case|way|well|hall)s?|steps|st\.? ?case|up|dn|down"), ("lift", r"lifts?|elevators?"),
     ("washroom", r"toilets?|w\.?c\.?|wash ?rooms?|rest ?rooms?|bath(?: ?rooms?)?|lavator(?:y|ies)|gents|ladies|urinals?|men|women|boys toilet|girls toilet|powder room|shower(?: room)?s?"),
     ("lobby", r"lobby|foyer|entrance(?: hall)?|entry|vestibule|atrium|reception(?: hall)?|waiting(?: area| hall)?|portico|porch"),
-    ("corridor", r"corridors?|passage(?: ?way)?|hall ?way|verandah?|gallery|walkway|circulation"),
+    ("corridor", r"corridors?|passage(?: ?way)?|hall ?way|verandah?|gallery|walkway|circulation|balcon(?:y|ies)|terrace|deck"),
 )] + [(kind, re.compile(rf"\b(?:{k.words})\b")) for kind, k in KINDS.items() if kind != "wet_lab"] + [(kind, re.compile(rf"\b(?:{words})\b")) for kind, words in (
-    ("wet_lab", KINDS["wet_lab"].words + r"|workshop|lab\.?"), ("classroom", r"class|lecture|theory|tutorial|cr|studio|drawing hall"), ("lecture_hall", r"lh|theatre|theater"), ("seminar_room", r"seminar|conference"),
-    ("library", r"reading|books"), ("canteen", r"mess|dining(?: ?hall| ?room)?|kitchen|pantry|refectory|food"), ("hostel_room", r"bed|dorm(?:itory)?|warden"), ("sports_court", r"court|games?(?: room)?|sports?"),
-    ("electrical_room", r"electric(?:al)?|panel|ups|generator|dg|meter|plant|mechanical|boiler|pump|hvac|ahu|shaft|duct"), ("server_room", r"server|data|network|it room"),
-    ("storage_room", r"storage|store|closet|janitor|stock|archive|records?|godown|locker|cupboard"),
-    ("office", r"office|principal|director|dean|head|hod|registrar|admin(?:istration)?|accounts?|clerk|secretary|cabin|chamber|department|dept|professor|staff|faculty|security|guard|manager|exam(?:ination)? (?:cell|section)|section|nurse|medical|sick"),
-    ("study_room", r"common|lounge|living(?: room)?|study|activity|music|art|dance|yoga|prayer"), ("corridor", r"hall"),
+    ("wet_lab", KINDS["wet_lab"].words + r"|workshop|lab\.?|(?:machine|fitting|welding|carpentry|smithy|forging|turning|paint) shop|foundry|herbarium|green ?house|animal house|dark ?room"), ("classroom", r"class|lecture|theory|tutorial|cr|studio|drawing hall"), ("lecture_hall", r"lh|theatre|theater"), ("seminar_room", r"seminar|conference|discussion|training"),
+    ("library", r"reading|books?(?: stacks?)?|stacks?|periodicals?|journals|reference (?:section|room)"), ("canteen", r"mess|dining(?: ?hall| ?room)?|kitchen|pantry|refectory|food|snacks?(?: bar)?|tea|coffee|juice|tuck ?shop|nescafe"), ("hostel_room", r"bed|dorm(?:itory)?|warden"), ("sports_court", r"court|games?(?: room)?|sports?"),
+    ("electrical_room", r"electric(?:al)?|panel|ups|generators?|dg|meter|water cooler|drinking water|plant|mechanical|boiler|pump|hvac|ahu|shaft|duct"), ("server_room", r"servers?|data|network|it room|hub room|cctv|control room|(?:telephone )?exchange"),
+    ("storage_room", r"storage|store|closet|janitor|stock|archive|records?|godown|lockers?|cupboard|house ?keeping|cloak ?room|strong ?room|stationery|xerox|photo ?copy|reprography|print(?:ing)? room|parking|garage"),
+    ("office", r"office|principal|director|dean|head|hod|registrar|admin(?:istration)?|accounts?|clerk|secretary|cabin|chamber|department|dept|professor|staff|faculty|security|guard|manager|exam(?:ination)? (?:cell|section)|section|nurse|medical|sick|placement(?: cell)?|t ?(?:&|and)? ?p cell|counsell?(?:ing|or)|first aid|infirmary|dispensary|clinic|clerks|rector|affairs|cash(?:ier)?|bank|counter|iqac|cell|research scholars?|ph\.? ?d scholars?|scholars|dr\.? \w+|prof\.?|committee|incubation(?: cent(?:re|er))?"),
+    ("study_room", r"cr[eè]che|day ?care|museum|green room|changing(?: room)?|visitors?|maker ?space|common|lounge|living(?: room)?|study|activity|music|art|dance|yoga|prayer"), ("corridor", r"hall"),
 )]
 _SIZE = re.compile(r"(\d{1,2}(?:[.,]\d{1,3})?)\s*(?:m|mts?|metres?)?\s*[x×*X]\s*(\d{1,2}(?:[.,]\d{1,3})?)\s*(m|mts?|metres?)?(?![\w'\"])")
 _FEET = re.compile(r"(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?\s*[x×*X]\s*(\d{1,3})\s*['’′]\s*(?:-?\s*(\d{1,2})\s*(?:[\"”″]|''))?")
@@ -92,7 +103,9 @@ def understood(words: str) -> Said:
 
 # ---- which words are in which room --------------------------------------------------------------------------------------
 def words_in(sheet: Dict[str, Any]) -> Dict[int, str]:
-    """From the words that a PDF or a drawing holds itself, by their place."""
+    """From the words that a PDF or a drawing holds itself, by their place, or from what was read in a picture (backend/plan_labels.py)."""
+    if sheet.get("read"):
+        return {int(n): words for n, (words, _) in sheet["read"].items()}
     found: Dict[int, List[Tuple[float, float, str]]] = {}
     for text, x, y, _ in sheet["texts"]:
         inside = [n for n, boxes in enumerate(sheet["rooms"]) if any(b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3] for b in boxes)]
@@ -102,6 +115,138 @@ def words_in(sheet: Dict[str, Any]) -> Dict[int, str]:
     return {n: "\n".join(t for *_, t in sorted(lines))[:400] for n, lines in found.items()}
 
 
+def even_light(crop: Any) -> Tuple[Any, Any]:
+    """How bright each point is next to the paper around it, 1.0 for paper: a shadow on a photo is gone then. With less noise, and as it is."""
+    import numpy as np
+
+    from backend.plan_sight import _mean_around
+
+    a = _mean_around(crop.astype(np.float32), 1) * 0.35 + crop * 0.65  # a little less noise
+    paper = np.maximum(_mean_around(a, 12), a)
+    for _ in range(2):  # what is darker than its surroundings is ink and does not count
+        paper = _mean_around(np.maximum(a, paper), 15)
+    light, own = a / np.maximum(paper, 8.0), crop / np.maximum(paper, 8.0)
+    usual = max(0.2, float(np.percentile(light, 60)))
+    return light / usual, own / usual
+
+
+def where_words_are(light: Any) -> Optional[Tuple[int, int, int, int, float]]:
+    """The part of a room with everything that may be letters, left, top, right, bottom, and how dark they are. A name in the middle of a hall is tiny on a picture of the whole hall."""
+    import numpy as np
+
+    from backend import pictures
+
+    h, w = light.shape
+    ink = 1 - min(0.35, max(0.14, 3.5 * float(np.median(np.abs(np.diff(light, axis=1))))))  # darker than the grain of the paper
+    numbers, count = pictures.pieces(light < ink)
+    if not 0 < count < 3000:
+        return None
+    ys, xs = np.nonzero(numbers)
+    n = numbers[ys, xs] - 1
+    size = np.bincount(n, minlength=count)
+    left, top, right, bottom = np.full(count, w), np.full(count, h), np.zeros(count, int), np.zeros(count, int)
+    np.minimum.at(left, n, xs), np.minimum.at(top, n, ys), np.maximum.at(right, n, xs + 1), np.maximum.at(bottom, n, ys + 1)
+    wide, high = right - left, bottom - top
+    inside = (left > 1) & (top > 1) & (right < w - 1) & (bottom < h - 1)  # what touches the edge is a wall, a door or the steps of stairs
+    letters = np.nonzero(inside & (high >= 5) & (high <= 90) & (wide <= 16 * high) & ~((wide > 4 * high) & (size > 0.7 * wide * high)) & (size >= 0.2 * wide * high) & (size >= 8))[0]
+    at_edge = np.minimum(np.minimum(xs - left[n], right[n] - 1 - xs), np.minimum(ys - top[n], bottom[n] - 1 - ys)) < np.maximum(3, 0.2 * np.minimum(wide, high)[n])
+    frame = (np.bincount(n, weights=at_edge, minlength=count) > 0.95 * size) & (np.minimum(wide, high) >= 9)  # tables and chairs
+    usual = float(np.median(high[letters[~frame[letters]]])) if (~frame[letters]).any() else 0.0
+    letters = letters[~(frame[letters] & ((wide[letters] > 1.35 * high[letters]) | (high[letters] > 1.5 * usual)))]
+    if not len(letters):
+        return None
+    # Letters stand close together, desks and chairs do not: what is alone is no word
+    typical = max(6, int(np.median(high[letters])))
+    near = np.zeros((h, w), bool)
+    for k in letters:
+        near[max(0, top[k] - typical // 2):bottom[k] + typical // 2, max(0, left[k] - typical // 2):right[k] + typical // 2] = True
+    groups, _ = pictures.pieces(near)
+    of = groups[top[letters], left[letters]]
+    many = np.bincount(of)
+    words = np.unique(of[(many[of] >= 2) | (wide[letters] > 1.5 * high[letters]) & (size[letters] >= 0.3 * wide[letters] * high[letters])])
+    if not len(words):
+        return None
+    ys, xs = np.nonzero(np.isin(groups, words))
+    more, dark = typical, float(np.percentile(light[ys, xs][light[ys, xs] < ink], 4))
+    begin, end, top_, low = int(xs.min()), int(xs.max()), int(ys.min()) + more // 2, int(ys.max()) - more // 2 + 1
+    # A word that touches a desk below it is one piece with the desk, and was no letter: what goes on in the same line as dark as the letters belongs to the name
+    strong = (light[top_:low] < (dark + min(ink, 0.9)) / 2).sum(0)
+    wall = (light < (dark + ink) / 2).mean(0) > 0.6
+    strong = (strong >= 2) & ~wall & (low - top_ < 7 * typical)  # a higher part has desks in it, and would take in all that stand beside them
+    begin, end, reach = begin + typical // 2, end - typical // 2, max(5, round(1.1 * typical))  # the letters themselves, and as far as the next word
+    while (further := np.nonzero(strong[max(0, begin - reach):begin])[0]).size and begin > 2:
+        begin = max(0, begin - reach) + int(further[0])
+    while (further := np.nonzero(strong[end + 1:end + 1 + reach])[0]).size and end < w - 2:
+        end = end + 1 + int(further[-1])
+    x0, x1 = min(int(xs.min()), begin - typical // 2) - 2 * more, max(int(xs.max()), end + typical // 2) + 2 * more
+    x0, x1 = 0 if x0 < 2 * more else x0, w if x1 > w - 2 * more else x1  # the first letter of a long name may touch the wall
+    return x0, max(0, int(ys.min()) - more), x1, min(h, int(ys.max()) + more), dark
+
+
+def _clear(crop: Any) -> Tuple[float, float]:
+    """How clear the letters in a room are: how far it goes up and down along a line of words, and how often, next to its height. (0, 0) when there are no words. Blurred letters run together."""
+    import numpy as np
+
+    if min(crop.shape) < 8:
+        return 0.0, 0.0
+    smooth, _ = even_light(crop)
+    part = where_words_are(smooth)
+    if not part:
+        return 0.0, 0.0
+    words, deep, found = smooth[part[1]:part[3], part[0]:part[2]], 1 - part[4], []
+    ink = words < 1 - 0.45 * deep
+    wide = ink.sum(1)
+    edges = np.flatnonzero(np.diff(np.r_[0, (wide > max(3.0, 0.25 * float(np.percentile(wide, 90)))).astype(int), 0]))
+    for top, bottom in zip(edges[::2], edges[1::2], strict=True):  # line by line
+        high, across = bottom - top, np.flatnonzero(ink[top:bottom].any(0))
+        if not 4 <= high <= 40 or across[-1] - across[0] < 2 * high:
+            continue
+        for y in range(top + high // 3, bottom - high // 3):
+            row = words[y, across[0]:across[-1] + 1]
+            step = np.diff(row)
+            step = step[step != 0]
+            turns = np.flatnonzero(np.diff(np.sign(step)) != 0) + 1
+            far = np.abs(np.add.reduceat(step, np.r_[0, turns])) if len(step) else step
+            if (far > 0.12 * deep).sum() > 3:
+                found.append((float(np.median(far[far > 0.12 * deep])) / deep, float((far > 0.3 * deep).sum() * high / len(row))))
+    pale = min(1.0, deep / 0.42)  # blurred strokes are paler than the walls, too
+    return (pale * float(np.median([f for f, _ in found])), float(np.median([o for _, o in found]))) if found else (0.0, 0.0)
+
+
+def too_blurred(sheet: Dict[str, Any], enough: float = 0.62) -> bool:
+    """
+    Whether the names on a photo are too blurred to rely on what a model reads. Measured on 84 drawings: of the poor photos, on which a model reads a third of the names, it
+    finds 25 of 28, and none of the 56 clean drawings, scans and ordinary photos, on which it reads nearly all.
+    """
+    from backend import pictures
+
+    if sheet.get("texts"):  # the drawing holds its words itself
+        return False
+    picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
+    times = picture.shape[1] / sheet["size"][0]
+    clear = []
+    for room in sheet["rooms"][:30]:
+        x, y, w, d = (v * times for v in max(room, key=lambda b: b[2] * b[3]))
+        more = times * max(3.0, 0.8 * float(sheet.get("wall") or 0))
+        clear.append(_clear(picture[max(0, round(y - more)):max(1, round(y + d + more)), max(0, round(x - more)):max(1, round(x + w + more))]))
+    far, often = (sorted(c[k] for c in clear if c[0]) for k in (0, 1))
+    return len(far) >= 3 and far[len(far) // 2] * often[len(often) // 2] < enough
+
+
+def _to_show(crop: Any) -> Any:
+    """The words of a room if there are any, and otherwise the whole room, dark on white."""
+    import numpy as np
+
+    if min(crop.shape) < 8:
+        return crop
+    smooth, light = even_light(crop)
+    part = where_words_are(smooth)
+    if part:
+        light = light[part[1]:part[3], part[0]:part[2]]
+    ink = min(0.8, part[4] if part else float(np.percentile(light, 2)))
+    return np.clip((light - ink) / (0.96 - ink) * 255.0, 0, 255).astype(np.uint8)
+
+
 def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     """The rooms one by one in a table with large numbers, so that a model sees each of them large and cannot mix them up."""
     import numpy as np
@@ -109,13 +254,15 @@ def _cut_out(sheet: Dict[str, Any], numbers: List[int]) -> str:
     from backend import pictures
 
     picture = pictures.opened(base64.b64decode(sheet["picture"]))[0]
+    times = picture.shape[1] / sheet["size"][0]  # a large photo is kept larger than the rooms were looked for in, and a small picture smaller
     across, w, h, head = 3, 440, 330, 44
     rows = (len(numbers) + across - 1) // across
     table = np.full((rows * (h + head), across * w), 255, np.uint8)
     for k, n in enumerate(numbers):
-        x, y, bw, bd = max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
-        crop = pictures.more_contrast(picture[max(0, round(y)):max(1, round(y + bd)), max(0, round(x)):max(1, round(x + bw))])
-        zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 4.0)
+        x, y, bw, bd = (v * times for v in max(sheet["rooms"][n], key=lambda b: b[2] * b[3]))
+        more = times * max(3.0, 0.8 * float(sheet.get("wall") or 0))  # with a little of the walls: a long name reaches into them
+        crop = _to_show(picture[max(0, round(y - more)):max(1, round(y + bd + more)), max(0, round(x - more)):max(1, round(x + bw + more))])
+        zoom = min((w - 16) / crop.shape[1], (h - 12) / crop.shape[0], 5.0)
         crop = pictures.resized(crop, max(1, round(crop.shape[1] * zoom)), max(1, round(crop.shape[0] * zoom)))
         left, top = (k % across) * w, (k // across) * (h + head)
         pictures.box(table, left, top, left + w - 1, top + h + head - 1)
@@ -159,6 +306,8 @@ def ask_twice(sheet: Dict[str, Any], missing: List[int], ask: Ask, again_within:
     """
     began = monotonic()
     found, by = ask_names(sheet, missing, ask)
+    if found and too_blurred(sheet):  # a model reads such words the same twice and wrong: a person has to look at every one
+        return found, by, [n for n, (words, _) in found.items() if words]
     if not found or monotonic() - began >= again_within:
         return found, by, []
     again, _ = ask_names(sheet, missing[::-1], ask)
@@ -169,9 +318,18 @@ def ask_twice(sheet: Dict[str, Any], missing: List[int], ask: Ask, again_within:
     return found, by, [n for n in found if again and plain(n, found) != plain(n, again)]
 
 
+def _not_too_large(picture: str) -> str:
+    """The whole drawing for a model, as large as the rooms were looked for in: twice the size would take it four times as long."""
+    from backend import pictures
+    from backend.plan_sight import SIDE, fitted
+
+    drawing = pictures.opened(base64.b64decode(picture))[0]
+    return picture if max(drawing.shape) <= 1.1 * SIDE else base64.b64encode(pictures.jpeg(fitted(drawing), 80)).decode()
+
+
 def ask_rooms(sheet: Dict[str, Any], ask: Ask) -> Tuple[List[Box], Dict[int, Tuple[str, str]], str, str]:
     """When no walls were found, a sketch by hand for example: the model says itself where the rooms are, or what else the picture shows."""
-    said, who = ask(READ_DRAWING, [{"text": "This is the drawing."}, {"mime": "image/jpeg", "data": sheet["picture"]}])
+    said, who = ask(READ_DRAWING, [{"text": "This is the drawing."}, {"mime": "image/jpeg", "data": _not_too_large(sheet["picture"])}])
     width, height = sheet["size"]
     boxes: List[Box] = []
     names: Dict[int, Tuple[str, str]] = {}
@@ -197,19 +355,31 @@ def _part_of(a: Box, b: Box) -> float:
 
 
 # ---- metres --------------------------------------------------------------------------------------------------------------
+def _usual_door(sheet: Dict[str, Any], said: Dict[int, Said]) -> float:
+    """Metres. The names of the rooms tell a home from a school, and where none can be read, what stands in them."""
+    stands = [_kind_by_furniture(things) for things in sheet.get("things", {}).values()]
+    kinds = {s.kind for s in said.values()} | {kind for kind, _ in stands}
+    if kinds & {"classroom", "computer_lab", "wet_lab", "lecture_hall"}:
+        return DOOR_OF_A_CLASS
+    names = "\n".join([s.name for s in said.values()] + [name for _, name in stands])
+    return DOOR_AT_HOME if re.search(r"\b(?:bed ?rooms?|kitchen|living|dining)\b", names, re.IGNORECASE) else DOOR
+
+
 def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0) -> Tuple[float, str]:
-    """Pixels for a metre, and from what: "length", "units", "scale", "sizes", "unit", "door" or "guess"."""
+    """Pixels for a metre, and from what: "length", "units", "measures", "scale", "sizes", "unit", "door" or "guess"."""
     boxes = [b for room in sheet["rooms"] for b in room]
     wide = max(b[0] + b[2] for b in boxes) - min(b[0] for b in boxes)
     if length:
         return wide / length, "length"
     if sheet.get("metre_from") == "units":
         return sheet["metre"], "units"
+    if sheet.get("metre_from") == "measures" and (not sheet.get("door") or 0.5 < sheet["door"] / sheet["metre"] < 2.5):  # with a number that was read wrongly the doors are not possible
+        return sheet["metre"], "measures"
 
     def can_be(guess: float) -> bool:
         """A building between 5 m and the longest one possible, whose rooms have the size of rooms."""
         rooms = sorted(b[2] * b[3] / guess ** 2 for b in boxes)
-        return 5 < wide / guess < geometry.MOST_LENGTH and bool(rooms) and 4 < rooms[len(rooms) // 2] < 400
+        return 5 < wide / guess < geometry.MOST_LENGTH and bool(rooms) and 2 < rooms[len(rooms) // 2] < 400
 
     each = []
     for n, words in said.items():
@@ -226,12 +396,12 @@ def how_large(sheet: Dict[str, Any], said: Dict[int, Said], length: float = 0.0)
             return middle, "sizes"
     if sheet.get("metre_from") == "no unit":  # a drawing with numbers, but nobody says of what: the usual ones, and the doors tell which
         some = [guess for u in UNITS if can_be(guess := sheet["metre"] / u)] or [guess for u in UNITS if 6 < wide / (guess := sheet["metre"] / u) < 400]
-        usual = sheet["door"] / DOOR if sheet.get("door") else some[0] if some else 0
+        usual = sheet["door"] / _usual_door(sheet, said) if sheet.get("door") else some[0] if some else 0
         return (min(some, key=lambda guess: abs(math.log(guess / usual))), "unit") if some else (max(wide / 40.0, 1e-6), "guess")
-    if sheet.get("metre") and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
+    if sheet.get("metre") and sheet.get("metre_from") != "measures" and 5 < wide / sheet["metre"] < geometry.MOST_LENGTH:
         return sheet["metre"], "scale"
     if sheet.get("door"):
-        guess = sheet["door"] / DOOR
+        guess = sheet["door"] / _usual_door(sheet, said)
         if can_be(guess):
             return guess, "door"
     each, half = sorted((b[2] * b[3] for b in boxes), reverse=True), sum(b[2] * b[3] for b in boxes) / 2
@@ -293,6 +463,15 @@ def _guessed_kind(boxes: List[Box], everywhere: List[List[Box]]) -> str:
     return "storage_room" if area < 9 else "office" if area < 28 else "classroom"
 
 
+def _kind_by_furniture(things: Dict[str, float]) -> Tuple[str, str]:
+    """(kind, name) from what was seen standing in a room. `things`: what, and how much of the room it takes."""
+    for thing, least, kind, name in (("bath", 0.04, "washroom", "Bathroom"), ("desks", 0.1, "classroom", ""), ("bed", 0.08, "hostel_room", "Bedroom"), ("kitchen", 0.06, "canteen", "Kitchen"),
+                                     ("seats", 0.05, "study_room", "Living room"), ("table", 0.1, "boardroom", "Room with a table")):
+        if things.get(thing, 0.0) >= least:
+            return kind, name
+    return "", ""
+
+
 def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor: int, metre: float, codes: set[str]) -> Tuple[List[Dict[str, Any]], Tuple[float, float]]:
     """The parts of one floor of a plan. What was guessed is in "unsure", and "seen" is where the room is in the picture."""
     rooms, corner = in_metres(sheet, metre)
@@ -303,18 +482,79 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
             continue
         words, seen = names.get(n, ("", ""))
         said = understood(words)
+        steps = sum(_part_of((float(x), float(y), float(w), float(d)), b) * w * d for x, y, w, d in sheet.get("stairs") or () for b in sheet["rooms"][n])
+        named = ""
+        if steps > 0.5 * (size := sum(b[2] * b[3] for b in sheet["rooms"][n])) and size > 2.0 * metre ** 2 and said.kind in ("", "storage_room"):  # the store under the stairs is written where the stairs are
+            seen, said = "stairs", understood("")
+        elif not said.kind and not seen:
+            seen, named = _kind_by_furniture(sheet.get("things", {}).get(str(n), {}))
         kind = said.kind or seen or _guessed_kind(boxes, rooms)
-        more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here; the rest of its corners is lost
+        more = kind not in WALKS and len(boxes) > 1  # a room is one rectangle here
         for k, (x, y, w, d) in enumerate([max(boxes, key=lambda b: b[2] * b[3])] if kind not in WALKS else boxes):
             px, py, pw, pd = sheet["rooms"][n][min(k, len(sheet["rooms"][n]) - 1)] if kind in WALKS else max(sheet["rooms"][n], key=lambda b: b[2] * b[3])
             part: Dict[str, Any] = {"id": "", "floor": floor, "kind": kind, "name": TITLES[kind], "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d,
                                     "seen": [round(px), round(py), round(pw), round(pd)]}
             describe(part, said, seen, codes, written)
+            if named and not said.name:
+                part["name"] = named
+            if sheet.get("read", {}).get(str(n), ("", 1.0))[1] < SURELY_READ:  # a language model looks at it as well, or a person
+                part["unsure"] = [*part.get("unsure", []), *({"kind", "words"} - set(part.get("unsure", [])))]
             if more:
                 part["unsure"] = [*part.get("unsure", []), "shape"]
             parts.append(part)
+            if more and sheet.get("openings") is not None:
+                parts += _other_parts(part, boxes)
     # What lies inside of another room, a cupboard for example, would only overlap.
-    return [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)], corner
+    parts = [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)]
+    _doors_of_the_drawing(sheet, parts, corner, metre)
+    if sheet.get("openings"):  # doors can be seen here. A tiny space without one, without a name and with nothing in it is a cupboard or a shaft
+        parts = [p for p in parts if p["doors"] or p["w"] * p["d"] > 2.5 or min(p["w"], p["d"]) > 1.2 or not {"kind", "code"} <= set(p.get("unsure", ())) or p["kind"] != "storage_room"]
+    return parts, corner
+
+
+def _other_parts(room: Dict[str, Any], boxes: List[Box]) -> List[Dict[str, Any]]:
+    """The rest of a room with corners, as far as somebody can stand there: places to walk, open to the room. Without them there would be a hole in the building."""
+    found: List[Dict[str, Any]] = []
+    least = max(2.5, 0.1 * sum(b[2] * b[3] for b in boxes))
+    for x, y, w, d in sorted(boxes, key=lambda b: -b[2] * b[3])[1:]:
+        part = {"id": "", "floor": room["floor"], "kind": "corridor", "name": f"{room['name'][:80]}, other part", "code": "", "seats": 0, "doors": [], "x": x, "y": y, "w": w, "d": d, "unsure": ["kind"]}
+        if min(w, d) < 1.2 or w * d < least or any(geometry.overlap(part, other) for other in (room, *found)):
+            continue
+        if not (edge := geometry._shared(room, part)) and not any(geometry._shared(other, part) for other in found):
+            continue
+        if edge:
+            side, start, end = edge
+            room["doors"].append({"side": side, "at": geometry._r(start - room["x" if side in "NS" else "y"]), "w": geometry._r(end - start), "drawn": True})
+        # where it is in the picture: as it lies in the room there
+        px, py, pw, pd = room["seen"]
+        by = pw / room["w"], pd / room["d"]
+        part["seen"] = [round(px + (x - room["x"]) * by[0]), round(py + (y - room["y"]) * by[1]), round(w * by[0]), round(d * by[1])]
+        found.append(part)
+    return found
+
+
+def _doors_of_the_drawing(sheet: Dict[str, Any], parts: List[Dict[str, Any]], corner: Tuple[float, float], metre: float) -> None:
+    """Each door that was seen goes to the room beside it, or to one of two: the one that is no corridor, and of two rooms the smaller."""
+    for kind, x0, y0, x1, y1, sure in sheet.get("openings") or ():
+        if sure < {A_DOOR: SURE_DOOR, A_BORDER: SURE_BORDER}.get(kind, 2):
+            continue
+        x0, x1 = sorted(((x0 - corner[0]) / metre, (x1 - corner[0]) / metre))
+        y0, y1 = sorted(((y0 - corner[1]) / metre, (y1 - corner[1]) / metre))
+        level = x1 - x0 > y1 - y0
+        start, end, at = (x0, x1, (y0 + y1) / 2) if level else (y0, y1, (x0 + x1) / 2)
+        along, size, across, deep = ("x", "w", "y", "d") if level else ("y", "d", "x", "w")
+        beside = []
+        for before in (True, False):  # above or left of the door, and below or right of it
+            near = [(abs(p[across] + (p[deep] if before else 0) - at), n) for n, p in enumerate(parts) if p[along] - 0.2 < (start + end) / 2 < p[along] + p[size] + 0.2]
+            if near and min(near)[0] < AT_THE_WALL:
+                beside.append((parts[min(near)[1]], ("S" if before else "N") if level else ("E" if before else "W")))
+        if not beside:
+            continue
+        part, side = min(beside, key=lambda one: (one[0]["kind"] in WALKS, one[0]["w"] * one[0]["d"]))
+        wide = geometry._r(min(max(end - start, 0.6), part[size]))
+        first = geometry._r(max(0.0, min(start - part[along], part[size] - wide)))
+        if not any(d["side"] == side and d["at"] < first + wide and first < d["at"] + d["w"] for d in part["doors"]):
+            part["doors"].append({"side": side, "at": first, "w": wide, "drawn": True, **({"out": True} if len(beside) < 2 else {})})
 
 
 def describe(part: Dict[str, Any], said: Said, seen: str, codes: set[str], written: Iterable[str] = ()) -> None:
@@ -359,14 +599,18 @@ def finished(parts: List[Dict[str, Any]], floors: int) -> Layout:
     for n, p in enumerate(parts, 1):
         p["id"] = f"p{n}"
     same_shafts(parts)
+    for p in parts:  # a door that could not be held by two rooms after they were straightened
+        p["doors"] = [d for d in p["doors"] if geometry._on_wall(p, d)]
     layout: Layout = {"floors": floors, "storey": geometry.STOREY, "capacity": 0, "site": None, "lift_wanted": False, "as_built": True, "parts": parts}
     _entrance(layout)
     return geometry.with_doors(layout)
 
 
 def _entrance(layout: Layout) -> None:
-    """A corridor of the lowest floor that reaches the outside at its end is where people come in."""
+    """A corridor of the lowest floor that reaches the outside at its end is where people come in, unless the drawing shows the door."""
     here = [p for p in layout["parts"] if p["floor"] == 1]
+    if any(door.get("out") for p in here for door in p["doors"]):
+        return
     for way in sorted((p for p in here if p["kind"] in WALKS), key=lambda p: -max(p["w"], p["d"])):
         for side, size in (("W", "d"), ("E", "d"), ("S", "w"), ("N", "w")):
             if way[size] < geometry.ENTRANCE_W or (way["w"] > way["d"]) != (side in "WE") and max(way["w"], way["d"]) > 2 * min(way["w"], way["d"]):

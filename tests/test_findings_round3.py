@@ -183,7 +183,10 @@ class TestFiles(DrawingCase):
 
 class TestAfterwards(DrawingCase):
     def test_a_guessed_size_is_confirmed_before_it_counts(self) -> None:
-        plan = self.read("photo.png", as_file(drawings.draw(drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices"))))
+        drawing = drawings.draw(drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices"))
+        self.assertFalse(self.read("photo.png", as_file(drawing))["size_guessed"])  # its length is written above it
+        drawing[:46] = 255
+        plan = self.read("photo.png", as_file(drawing))
         self.assertTrue(plan["size_guessed"])
         address = f"{self.BASE}/{plan['plan_id']}"
         self.refused(self.call("POST", f"{address}/publish", self.admin, {"version": plan["version"], "compared": True}), 409, "size", "length")

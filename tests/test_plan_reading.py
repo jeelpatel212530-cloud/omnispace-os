@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import base64
 import json
+import itertools
+import random
+from typing import Any
 from unittest.mock import patch
 
 import cv2
 import numpy as np
 
-from backend import plan_geometry
-from backend.plan_files import read_plan
-from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
+from backend import pictures, plan_geometry, plan_reading, plan_sight
+from backend.plan_files import _dark_on_light, read_plan
+from backend.plan_reading import hard_to_read, how_large, json_in, understood
 from tests import drawings, pen
 from tests.campus_case import COLLEGE, CampusCase
-from tests.test_building_plans import wrong
 
 BLOCK = "A two-floor academic block with 8 classrooms and 2 laboratories and an office on each floor, stairs and a lift"
 
@@ -24,6 +26,18 @@ def as_file(picture, kind: str = "png") -> bytes:
 
 
 class TestWords(CampusCase):
+    def test_what_a_room_on_a_campus_is_for(self) -> None:
+        """Half of these had no kind, or a hall was a corridor."""
+        for kind, names in {
+            "office": "Placement Cell, Training & Placement, First Aid, Student Affairs, Dr. Iyer, Exam Cell", "seminar_room": "Discussion Room, Conference Hall, Training Room",
+            "electrical_room": "Generators, Transformer Room, Sub-station, LT Panel Room", "canteen": "Snack Bar, Coffee Corner, Mess Hall", "library": "Book Stacks, Periodicals",
+            "auditorium": "Multipurpose Hall, Assembly Hall, Amphitheatre, OAT", "exam_hall": "Examination Hall", "sports_court": "Badminton Hall, Indoor Stadium", "computer_lab": "CAD Lab, Language Lab",
+            "wet_lab": "Anatomy Hall, Machine Shop, Foundry, Zoology Laboratory", "storage_room": "Xerox, Book Store, Cleaner's Closet, Strong Room", "server_room": "CCTV Room, Data Centre",
+            "corridor": "Hall 2, Passage", "study_room": "Girls Common Room, Museum", "": "Room 101",
+        }.items():
+            for name in names.split(", "):
+                self.assertEqual((name, understood(name).kind), (name, kind))
+
     def test_what_a_label_says(self) -> None:
         for label, kind, code, name, seats in (
             ("101\nPhysics Lab\n6.0 x 9.0 m\n40 seats", "wet_lab", "101", "Physics Lab", 40), ("LH 101", "lecture_hall", "LH-101", "", 0), ("B-204 Seminar Hall 60 seats", "seminar_room", "B-204", "Seminar Hall", 60),
@@ -80,6 +94,26 @@ class DrawingCase(CampusCase):
         """The part of the rooms that are where they are in the drawing."""
         found = drawings.compared(there, [p for p in plan["layout"]["parts"] if p["floor"] == floor])
         return found["right"] / found["there"]
+
+
+class TestCutOuts(CampusCase):
+    def test_from_a_picture_of_any_size(self) -> None:
+        """The rooms have their places in `size`. The picture to read names in is larger for a large photo, and smaller for a small picture: there the cut-outs came from the wrong places."""
+        large = np.full((1200, 1600), 255, np.uint8)
+        rooms = [[(40.0 + 390 * k, 100.0, 360.0, 900.0)] for k in range(4)]
+        for [(x, y, w, d)] in rooms:
+            cv2.rectangle(large, (int(x), int(y)), (int(x + w), int(y + d)), 0, 8)
+        for k, word in enumerate(("OFFICE", "LIBRARY", "STORE", "LAB")):
+            cv2.putText(large, word, (80 + 390 * k, 520), cv2.FONT_HERSHEY_SIMPLEX, 2, 0, 8)
+        shown = []
+        for by in (1.0, 0.7, 1.5):
+            picture = cv2.resize(large, None, fx=by, fy=by, interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR)
+            sheet = {"picture": base64.b64encode(pictures.jpeg(picture, 90)).decode(), "size": [1600, 1200], "rooms": rooms, "wall": 8.0}
+            shown.append(pictures.opened(base64.b64decode(plan_reading._cut_out(sheet, [0, 1, 2, 3])))[0].astype(int))
+        for by, one in zip((0.7, 1.5), shown[1:], strict=True):
+            with self.subTest(by):
+                self.assertEqual(one.shape, shown[0].shape)
+                self.assertGreater(np.corrcoef(one.ravel(), shown[0].ravel())[0, 1], 0.8)  # the same words, and about as large
 
 
 class TestDrawings(DrawingCase):
@@ -149,6 +183,186 @@ class TestDrawings(DrawingCase):
                     [plan] = find(drawings.bare(rooms, measures=measures, **more), True)
                     self.assertEqual(len(plan.rooms), rooms)  # the strip up to the line of a measure is still no room
 
+    def test_stairs_and_small_rooms_with_a_door_from_corner_to_corner(self) -> None:
+        """Short pieces of wall between two doors, and doors as wide as their room, were left out, so that rooms ran into each other."""
+        from backend.plan_sight import find
+        from training.plan_examples import _layout
+        layout = _layout(random.Random("t2"), False)
+        for how in ({"walls": "double", "windows": True, "desks": True}, {"walls": "solid", "furniture": True}):
+            with self.subTest(**how):
+                [plan] = find(drawings.draw(layout, 1, scale=24, seed=2, **how), True)
+                found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
+                self.assertGreaterEqual(drawings.compared(drawings.truth(layout, 1), [{"x": x, "y": y, "w": w, "d": d} for x, y, w, d in found], 0.5)["right"], 16)  # of 18
+
+    def test_old_buildings_with_thick_walls_and_stairs(self) -> None:
+        """The stairs, the lift and what a door let run into the corridor were missing, and on a photo the fainter walls inside."""
+        from backend.plan_sight import find
+        from training.plan_examples import _layout
+        layout = _layout(random.Random("old 1"), False)
+        there = drawings.truth(layout, 1)
+        drawn = drawings.surveyed(layout, 1, seed=3)
+        for name, picture, flat, enough in (("photo", drawings.photographed(drawn), False, 0.85), ("on a sheet", drawings.on_a_sheet(drawn), True, 0.94)):
+            with self.subTest(name):
+                [plan] = find(picture, flat)  # the box with the title and the date is no second plan
+                half = plan.wall / 2
+                found = [max(boxes, key=lambda b: b[2] * b[3]) for boxes in plan.rooms]
+                right = drawings.compared(there, [{"x": x - half, "y": y - half, "w": w + 2 * half, "d": d + 2 * half} for x, y, w, d in found], 0.5)["right"]
+                self.assertGreaterEqual(right, enough * len(there))
+
+    def test_a_model_sees_the_name_large_and_without_the_shadow(self) -> None:
+        """In a hall full of desks the name was a few pixels high on grey paper. Desks are no words, and a room without a name is shown whole."""
+        from backend import pictures
+        from backend.plan_reading import _to_show, even_light, where_words_are
+        hall = np.full((400, 700), 230, np.uint8)
+        for x, y in itertools.product(range(60, 640, 60), (60, 130, 270, 340)):
+            pictures.box(hall, x, y, x + 34, y + 20, 60, 2)
+        empty = hall.copy()
+        pictures.words(hall, "B204", 320, 205, 18, 20)
+        pictures.words(hall, "Library", 312, 230, 18, 20)
+        dim = (hall * np.linspace(1.0, 0.45, 700)[None, :]).astype(np.uint8)
+        for picture in (hall, dim):
+            found = where_words_are(even_light(picture)[0])
+            assert found is not None
+            left, top, right, bottom, _ = found
+            self.assertTrue(200 < left < 315 and 150 < top < 195 and 365 < right < 480 and 230 < bottom < 290, found)
+            shown = _to_show(picture)
+            self.assertGreater(int(np.median(shown)), 240)
+            self.assertLess(int(shown.min()), 40)
+        self.assertIsNone(where_words_are(even_light(empty)[0]))
+        self.assertEqual(_to_show(empty).shape, empty.shape)
+
+    def test_a_large_photo_stays_sharp_for_the_names(self) -> None:
+        """It was made smaller to 1600 pixels before anybody read the names in it, and a name of a large building had 6 pixels left."""
+        from backend import pictures
+        from backend.plan_reading import _cut_out, _not_too_large
+        there = drawings.plan("4 classrooms and 2 offices")
+        large, small = (read_plan("plan.jpg", pictures.jpeg(drawings.draw(there, scale=scale), 90))[0] for scale in (90, 24))
+        sides = [max(pictures.opened(base64.b64decode(sheet["picture"]))[0].shape) for sheet in (large, small)]
+        self.assertGreater(sides[0], 2000)
+        self.assertLessEqual(sides[1], 1650)
+        self.assertEqual(max(large["size"]), 1600)
+        self.assertEqual(len(large["rooms"]), len(small["rooms"]))
+        self.assertLessEqual(max(pictures.opened(base64.b64decode(_not_too_large(large["picture"])))[0].shape), 1650)
+        self.assertEqual(_not_too_large(small["picture"]), small["picture"])
+        cut = pictures.opened(base64.b64decode(_cut_out(large, [0, 1, 2])))[0]
+        self.assertEqual(cut.shape, (374, 1320))
+        self.assertGreater(int((cut[50:] < 90).sum()), 400)  # the names are in it
+
+    def test_the_way_down_beside_the_way_up(self) -> None:
+        """Each step alone was too faint on a poor photo. Their even distance is not."""
+        from backend.plan_sight import _both_halves, _has_steps
+        luck = np.random.default_rng(4)
+        picture, walls = luck.normal(200, 12, (400, 900)).clip(0, 255), np.zeros((400, 900), bool)
+        picture[62:180:11, 105:165] -= 14
+        walls[50:190, 88:102] = walls[50:190, 170:186] = walls[60:180, 133:137] = True
+        picture = picture.clip(0, 255).astype(np.uint8)
+        up = (138.0, 55.0, 31.0, 130.0)
+        self.assertTrue(_has_steps(picture, up, 900))
+        self.assertFalse(_has_steps(picture, (300.0, 55.0, 31.0, 130.0), 900))
+        [[(x, _y, w, _d)]] = _both_halves([[up]], picture, walls, 15, 900)
+        self.assertTrue(100 <= x <= 104 and 64 <= w <= 70, (x, w))
+        self.assertEqual(_both_halves([[up], [(102.0, 55.0, 30.0, 130.0)]], picture, walls, 15, 900)[0], [up])  # there is a room already
+
+    def test_writing_that_is_too_blurred(self) -> None:
+        """A model reads blurred names wrongly, and the same way twice, so a person has to look at each of them."""
+        from backend.pictures import jpeg, words
+        from backend.plan_reading import ask_twice, too_blurred
+        from backend.plan_sight import _mean_around
+        picture = np.full((700, 1500), 235, np.uint8)
+        rooms = [[(40.0 + 360 * k, 60.0, 340.0, 260.0)] for k in range(4)]
+        for k, name in enumerate(("Chemistry Lab", "Lecture Room 4", "Server Room", "Staff Toilet")):
+            words(picture, name, 110 + 360 * k, 200, 22, 30)
+        sharp = {"picture": base64.b64encode(jpeg(picture)).decode(), "rooms": rooms, "wall": 6, "texts": [], "size": (1500, 700)}
+        soft = picture
+        for _ in range(3):
+            soft = _mean_around(soft, 3)
+        blurred = {**sharp, "picture": base64.b64encode(jpeg(np.clip(soft, 0, 255).astype(np.uint8))).decode()}
+        self.assertFalse(too_blurred(sharp))
+        self.assertTrue(too_blurred(blurred))
+        self.assertFalse(too_blurred({**blurred, "texts": [("Chemistry Lab", 100, 200, 10)]}))  # a PDF has its words itself
+
+        def ask(prompt: object, content: object) -> "tuple[dict[str, object], str]":
+            return {"rooms": [{"no": k, "text": "Lab", "kind": ""} for k in range(1, 5)]}, "a model"
+        self.assertEqual(len(ask_twice(blurred, [0, 1, 2, 3], ask, 0.0)[2]), 4)
+        self.assertEqual(ask_twice(sharp, [0, 1, 2, 3], ask, 0.0)[2], [])
+
+    def test_a_blurred_word_is_no_piece_of_wall(self) -> None:
+        """A name of three lines in the middle of a room became bars like the wall between two doors, and cut the room in two."""
+        from backend.plan_sight import _blurred_words
+        level, up = np.zeros((500, 900), bool), np.zeros((500, 900), bool)
+        up[50:300, 98:104] = up[50:300, 598:604] = True
+        level[48:54, 98:604] = level[298:304, 98:250] = level[298:304, 290:340] = level[298:304, 380:604] = True
+        level[160:170, 310:370] = level[180:190, 320:360] = True
+        words = _blurred_words(level, up, 900)
+        self.assertTrue(words[165, 340] and words[185, 340])
+        self.assertFalse(words[290:310].any())  # between two doors
+
+    def test_rooms_in_the_shadow_of_a_photo(self) -> None:
+        """Ink and paper are darker there by the same factor, so a line stood out too little to be seen as one."""
+        from backend.plan_sight import Found, _with_shadows
+        photo = np.full((400, 900), 220, np.uint8)
+        photo[:, :300] = 100
+        first, corner, twice, bright = [(320.0, 50.0, 200.0, 200.0)], [(40.0, 50.0, 200.0, 200.0)], [(322.0, 52.0, 190.0, 190.0)], [(600.0, 50.0, 200.0, 200.0)]
+        both = _with_shadows([Found(photo, [first], 6, 40)], [Found(photo, [twice, corner, bright], 6, 40)])
+        self.assertEqual(both[0].rooms, [first, corner])
+        other = Found(photo, [corner], 6, 40, (5.0, 0.0, 1.0))  # a different part of the sheet
+        self.assertEqual(_with_shadows([Found(photo, [first], 6, 40)], [other])[0].rooms, [first])
+
+    def test_stairs_of_which_one_lane_is_open_to_the_corridor(self) -> None:
+        from backend.plan_sight import _one_room_in_two
+        picture = np.full((700, 1600), 215, np.uint8)
+        for y in range(196, 312, 8):  # the steps, and the rail between the way up and the way down
+            picture[y:y + 2, 150:206] = 120
+        picture[196:300, 176:180] = 40
+        corridor, lane, down, room = (151.0, 320.0, 1303.0, 39.0), (151.0, 194.0, 23.0, 117.0), (180.0, 194.0, 25.0, 116.0), (236.0, 369.0, 194.0, 158.0)
+        found = _one_room_in_two([[corridor, lane], [down], [room]], picture, picture < 150, 18, 1600)
+        self.assertEqual(sorted(found), sorted([[corridor], [(151.0, 194.0, 54.0, 117.0)], [room]]))
+
+    def test_a_room_in_crumbs(self) -> None:
+        from backend.plan_sight import _without_crumbs
+        picture = np.full((400, 900), 220, np.uint8)
+        for x in (50, 350, 650):
+            picture[100:300, x - 3:x + 3] = 40
+        picture[97:103, 47:653] = picture[297:303, 47:653] = 40
+        for x in (420, 442, 540, 562):  # two rows of desks, and a name that touches them
+            picture[100:300, x - 1:x + 1] = 165
+        hall, crumbs = [(54.0, 104.0, 292.0, 192.0)], [(354.0, 104.0, 64.0, 192.0), (422.0, 104.0, 18.0, 192.0), (444.0, 104.0, 94.0, 192.0), (542.0, 104.0, 18.0, 192.0), (564.0, 104.0, 82.0, 192.0), (424.0, 104.0, 14.0, 90.0)]
+        picture[387:393, 47:653] = picture[303:390, 247:253] = picture[303:390, 47:53] = picture[303:390, 447:453] = 40
+        others = [[(54.0, 304.0, 192.0, 82.0)], [(254.0, 304.0, 192.0, 82.0)]]
+        found = _without_crumbs([hall, *([c] for c in crumbs[:5]), *others], picture, 6, 900)
+        self.assertEqual(len(found), 4)
+        self.assertIn(hall, found)
+        self.assertIn([(354.0, 104.0, 292.0, 192.0)], found)
+        # A corridor is as narrow as a crumb, but no crumb: on a dark photo nothing was seen between it, the lifts and the rooms.
+        picture[:] = 220
+        picture[43:49, 47:653] = picture[297:303, 47:653] = picture[43:303, 47:53] = picture[43:303, 647:653] = 40
+        for x in (200, 350, 500):
+            picture[130:300, x - 3:x + 3] = 40
+        floor = [[(54.0, 104.0, 592.0, 20.0)], *([(54.0 + 150 * k, 128.0, 142.0, 168.0)] for k in range(4)), [(54.0, 50.0, 20.0, 50.0)], [(626.0, 50.0, 20.0, 50.0)]]
+        self.assertEqual(_without_crumbs(floor, picture, 6, 900), floor)
+
+    def test_a_row_of_rooms_is_no_furniture(self) -> None:
+        from backend.plan_sight import _furniture
+        lines = np.zeros((500, 900), bool)
+        for x in range(50, 851, 160):
+            lines[50:200, x - 2:x + 2] = True
+        lines[48:52, 48:852] = lines[198:202, 48:852] = True
+        self.assertFalse(_furniture(lines, 90).any())  # 90: the width of a small room was taken for a door
+
+    def test_a_label_from_wall_to_wall_is_no_wall(self) -> None:
+        from backend.plan_sight import _one_room_in_two
+        ink = np.zeros((400, 600), bool)
+        for x in range(105, 195, 8):
+            ink[198:206, x:x + 4] = True  # letters
+        for wall in (slice(95, 98), slice(301, 304)):
+            ink[wall, 95:205] = ink[95:304, slice(95, 98)] = ink[95:304, slice(202, 205)] = True
+        picture = np.where(ink, 20, 240).astype(np.uint8)
+        rooms = [[(100.0, 100.0, 100.0, 95.0)], [(100.0, 209.0, 100.0, 90.0)]]
+        self.assertEqual(_one_room_in_two(rooms, picture, ink, 3, 600), [[(100.0, 100.0, 100.0, 199.0)]])
+        ink[200:203, 100:200] = True
+        picture[200:203, 100:200] = 20
+        self.assertEqual(len(_one_room_in_two(rooms, picture, ink, 3, 600)), 2)
+
     def test_a_file_without_rooms_says_what_to_do_with_this_kind_of_file(self) -> None:
         one_line = "75 75 m 700 75 l S"
         for name, data, has, never in (
@@ -174,6 +388,56 @@ class TestDrawings(DrawingCase):
         for text in ("One floor with 4 classrooms for 60 students, 1 library, 3 offices", "Two floors, 12 hostel rooms on each floor, 1 canteen, stairs"):
             said = " ".join(n["text"] for n in self.read("clear.png", as_file(drawings.draw(drawings.plan(text), windows=True)))["notes"])
             self.assertNotIn("hard to read", said)
+
+    def test_a_dark_photo_is_no_blueprint(self) -> None:
+        """A coloured plan on a dark table was turned round like white lines on blue, and 2 of its 14 rooms were left."""
+        there = drawings.plan(BLOCK)
+        drawn = drawings.draw(there, walls="double").astype(np.float32)
+        coloured = np.minimum(drawings.coloured(drawings.draw(there, walls="double"), there, seed=5), 205).astype(np.float32)
+        dark = drawings.photographed((0.6 * coloured).astype(np.uint8), poor=True)
+        self.assertIs(_dark_on_light(dark), dark)
+        for blue in (255 - drawn, 205 - 0.6 * drawn):
+            self.assertTrue((_dark_on_light(blue.astype(np.uint8)) == 255 - blue.astype(np.uint8)).all())
+
+    def test_a_pale_plan_in_a_black_frame(self) -> None:
+        """Beside a heavy frame the pale walls were next to nothing, and the boxes of the title became the rooms."""
+        there = drawings.plan("One floor with 4 classrooms for 60 students, 1 library, 3 offices")
+        pale = (drawings.draw(there, walls="double").astype(np.float32) / 255 * 60 + 130).astype(np.uint8)  # on a field of its own colour
+        plan = self.read("sheet.jpg", as_file(drawings.photographed(drawings.on_a_sheet(pale)), "jpg"))
+        self.assertGreaterEqual(self.near(plan, drawings.truth(there)), 0.8)
+
+    def test_most_of_three_looks_decide(self) -> None:
+        """A room that two looks see is kept, one that lies across it is not, and one that a single look sees stays where nothing else is."""
+        def look(*rooms: Any, zoom: float = 1.0) -> Any:
+            return [plan_sight.Found(np.zeros((int(100 * zoom), int(200 * zoom)), np.uint8), [[tuple(v * zoom for v in r)] for r in rooms], 4.0, 8.0, (0.0, 0.0, zoom))]
+
+        [found] = plan_sight._agreed([look((0, 0, 50, 50), (50, 0, 50, 50)), look((0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)), look((0, 0, 100, 50), zoom=1.5)])
+        self.assertEqual(sorted(room[0] for room in found.rooms), [(0, 0, 50, 50), (50, 0, 50, 50), (120, 10, 40, 40)])
+
+    def test_how_often_a_picture_is_looked_at(self) -> None:
+        """A drawing with lines once, a clean picture twice when both looks see the same, and everything else three times. Clean old buildings were the weakest kind with one look."""
+        there = drawings.draw(drawings.plan("A floor with 4 classrooms"))
+        self.assertFalse(plan_sight._has_no_grain(drawings.scanned(there)))
+        for picture, is_flat, same, looks in ((there, True, True, {""}), (there, False, True, {"", "most"}), (there, False, False, {"", "most", "soft", "finer"}), (drawings.scanned(there), False, True, {"most", "soft", "finer"})):
+            with patch.object(plan_sight, "by_the_net", return_value=None), patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
+                plan_sight.find(picture, is_flat)
+            self.assertEqual({call.args[4] if len(call.args) > 4 else call.kwargs.get("way", "") for call in look.call_args_list}, looks)
+
+    def test_a_bare_sketch_is_read_by_the_rules(self) -> None:
+        """Nothing but walls: the rules explain every line. With a bed in a room something is left over, and then the net is asked what it is."""
+        for bed, nothing_left in ((False, True), (True, False)):
+            sheet = pen.paper(900, 600)
+            d = pen.Pen(sheet)
+            for line in ((60, 60, 840, 60), (60, 540, 840, 540), (60, 60, 60, 540), (840, 60, 840, 540), (400, 60, 400, 540), (400, 300, 840, 300)):
+                d.line(line, fill=0, width=5)
+            if bed:
+                d.rectangle((150, 200, 270, 380), outline=0, width=3)
+                d.line((150, 250, 270, 250), fill=0, width=3)
+            walls = [[(63.0, 63.0, 334.0, 474.0)], [(403.0, 63.0, 434.0, 234.0)], [(403.0, 303.0, 434.0, 234.0)]]
+            picture = pictures.opened(pictures.jpeg(sheet))[0]
+            self.assertEqual(plan_sight._nothing_is_left([plan_sight.Found(picture, walls, 5.0, 0.0)]), nothing_left)
+        self.assertTrue(plan_sight._has_only_large_pieces(picture))  # a bed is larger than a tenth of this sheet
+        self.assertFalse(plan_sight._has_only_large_pieces(drawings.draw(drawings.plan("A floor with 4 classrooms"))))  # words, desks, doors
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

@@ -1,21 +1,19 @@
 """
 Pictures as numpy arrays: grey, height x width, 0 is black. Opening them, making them larger, smaller, straight, and saving them as JPEG.
-The work is done by OpenCV. This is the only place that calls it, so that another library can take its place.
+The work is done by OpenCV.
 
 A file from outside is only ever opened in the separate program with limits (backend/plan_files.py).
 """
 
 from __future__ import annotations
 
-import os
 import struct
 from typing import Iterator, List, Sequence, Tuple
 
+import cv2
 import numpy as np
 
-MOST_PIXELS = 80_000_000
-os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(MOST_PIXELS))  # read by OpenCV when it is loaded, looked at before anything is unpacked
-import cv2  # noqa: E402
+from backend import MOST_PIXELS  # OpenCV knows it too, and looks at it before anything is unpacked
 
 Grey = np.ndarray
 KINDS = {b"\x89PNG": "png", b"\xff\xd8\xff": "jpeg", b"RIFF": "webp", b"GIF8": "gif", b"BM": "bmp", b"II*\x00": "tiff", b"MM\x00*": "tiff"}
@@ -65,6 +63,23 @@ def opened(data: bytes, most_pages: int = 1) -> List[Grey]:
     if not pages:
         raise NotReadable("broken")
     return pages
+
+
+def in_colour(data: bytes) -> np.ndarray:
+    """The first page in blue, green and red, upright and on white paper, after the same checks as in opened()."""
+    grey = opened(data)[0]
+    page = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+    if page is None or page.dtype != np.uint8 or page.ndim == 2 or page.shape[2] < 3:
+        return np.repeat(grey[:, :, None], 3, axis=2)
+    there = page[:, :, 3:4].astype(np.float32) / 255 if page.shape[2] == 4 else 1.0
+    page = (255 + (page[:, :, :3] - 255.0) * there).round().astype(np.uint8)
+    kind = kind_of(data)
+    turned = 1 if kind == "tiff" else _turned(data, kind)
+    return np.dstack([_upright(page[:, :, n], turned) for n in range(3)])
+
+
+def grey_of(colours: np.ndarray) -> Grey:
+    return np.asarray(cv2.cvtColor(colours, cv2.COLOR_BGR2GRAY))
 
 
 def _size(data: bytes, kind: str) -> Tuple[int, int]:
@@ -213,7 +228,55 @@ def more_contrast(a: Grey, cut: float = 1.0) -> Grey:
     return a if high <= low else np.clip((a - low) * (255.0 / (high - low)), 0, 255).astype(np.uint8)
 
 
+def scaled(a: Grey, width: int, height: int) -> Grey:
+    """For a net that learned from pictures made larger and smaller in the simple way."""
+    return np.asarray(cv2.resize(a, (width, height), interpolation=cv2.INTER_LINEAR))
+
+
+def straight(a: Grey, corners: np.ndarray) -> Grey:
+    """The piece between four corners (top left, top right, bottom right, bottom left of a word) as a picture of its own. What is higher than wide is turned to the left."""
+    wide, high = (max(1, int(max(np.linalg.norm(corners[i] - corners[j]), np.linalg.norm(corners[k] - corners[m])))) for i, j, k, m in ((0, 1, 2, 3), (0, 3, 1, 2)))
+    change = cv2.getPerspectiveTransform(corners, np.float32([(0, 0), (wide, 0), (wide, high), (0, high)]))  # type: ignore[call-overload, arg-type]
+    own = np.asarray(cv2.warpPerspective(a, change, (wide, high), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE))
+    return np.rot90(own) if high >= 1.5 * wide else own
+
+
+def word_places(share: np.ndarray, sure: float = 0.5) -> List[np.ndarray]:
+    """From a net that says for each pixel how likely it is the core of a word: the four corners of each word, from the top left one around, in reading order."""
+    core = cv2.dilate((share > 0.3).astype(np.uint8), np.ones((2, 2), np.uint8))
+    found = []
+    for edge in cv2.findContours(core, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        middle, (w, h), turned = cv2.minAreaRect(edge)
+        if min(w, h) < 3:
+            continue
+        own = cv2.boxPoints((middle, (w, h), turned))
+        x0, y0 = np.maximum(0, np.floor(own.min(0))).astype(int)
+        x1, y1 = np.minimum((share.shape[1] - 1, share.shape[0] - 1), np.ceil(own.max(0))).astype(int)
+        inside = np.zeros((y1 - y0 + 1, x1 - x0 + 1), np.uint8)
+        cv2.fillPoly(inside, [(own - (x0, y0)).astype(np.int32)], (1,))
+        if cv2.mean(share[y0:y1 + 1, x0:x1 + 1], inside)[0] < sure:
+            continue
+        more = 1.6 * w * h / (w + h)  # the net learned the core only, which is that much smaller than the word
+        corners = cv2.boxPoints((middle, (w + more, h + more), turned))
+        corners = corners[np.argsort(corners[:, 0], kind="stable")]
+        left, right = (two[np.argsort(two[:, 1], kind="stable")] for two in (corners[:2], corners[2:]))
+        found.append(np.float32([left[0], right[0], right[1], left[1]]))
+    return sorted(found, key=lambda c: (c[0][1], c[0][0]))
+
+
 # ---- masks: what is ink and what is not ------------------------------------------------------------------------------
+def softer(a: Grey, by: float) -> Grey:
+    """Without the grain of a photo."""
+    return cv2.GaussianBlur(a, (0, 0), by)
+
+
+def most_around(a: Grey, size: int) -> Grey:
+    """The colour that the middle one of the pixels around each pixel has, in a square as wide as `size` twice."""
+    h, w = a.shape
+    half = cv2.resize(a, (max(1, w // 2), max(1, h // 2)), interpolation=cv2.INTER_AREA).astype(np.uint8)
+    return cv2.resize(cv2.medianBlur(half, min(255, size | 1)), (w, h))
+
+
 def pieces(mask: np.ndarray) -> Tuple[np.ndarray, int]:
     """Every True pixel gets the number of the connected piece that it belongs to, from 1. Pixels that only touch at a corner are not connected."""
     count, numbers = cv2.connectedComponents(mask.view(np.uint8) if mask.flags.c_contiguous else mask.astype(np.uint8), connectivity=4, ltype=cv2.CV_32S)

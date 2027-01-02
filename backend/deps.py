@@ -76,6 +76,7 @@ from backend.engines import (
 from backend.architect import Architect
 from backend.architect_store import ArchitectStore
 from backend.building_plans import BuildingPlans
+from backend.campus_maps import CampusMaps
 from backend.exam_seats import ExamSeats
 from backend.foresight import Foresight
 from backend.subject_colours import SubjectColours
@@ -371,6 +372,7 @@ copilot_agent.knowledge, copilot_agent.local_model = knowledge, knowledge.model
 ai_models = spatial_ai_engine.models = copilot_agent.models
 foresight = Foresight(store, persistence)
 building_plans = BuildingPlans(store, spatial_ai_engine, ai_models)
+campus_maps = CampusMaps(store, spatial_ai_engine)
 architect = Architect(store, spatial_ai_engine, ArchitectStore(persistence, tenant_vault))
 own_files = OwnFiles(store, persistence)
 interiors = Interiors(store, own_files, Ways(store), ai_models)

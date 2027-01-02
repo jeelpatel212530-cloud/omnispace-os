@@ -9,17 +9,24 @@ or made to do harm. `python -m backend.plan_files picture` reads one from its in
 from __future__ import annotations
 
 import base64
+import functools
 import io
 import json
 import math
+import os
 import re
 import sys
+import time
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from backend.file_reading import MOST_BYTES, limit_this_program, read_apart
 
-SECONDS, MEMORY = 75.0, 1_800_000_000
+CORES = min(4, os.cpu_count() or 1)  # that the words of a picture are read with (backend/word_reading.py)
+SECONDS, MEMORY = 75.0, 2_500_000_000
+NETS_NEED = 1_000_000_000  # bytes of memory that a server must have for the nets (backend/wall_model.py, backend/word_reading.py) beside the app itself
 MOST_SHEETS = 8
+TIME_FOR_WORDS = 50.0  # seconds after which the words of no further plan are read: then a language model or a person does it
 MOST_SHAPES = 400_000  # lines in a drawing
 KINDS = {**dict.fromkeys(("png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"), "picture"), "pdf": "pdf", "dxf": "dxf", "svg": "svg"}
 ACCEPTED = "a photo or picture (PNG, JPG, WebP, TIFF, BMP, GIF), a PDF, a CAD drawing (DXF) or an SVG"
@@ -39,8 +46,29 @@ Text = Tuple[str, float, float, float]  # words, x and y of the middle, height
 _CUTS = {**dict.fromkeys((b"\x89PNG", b"\xff\xd8\xff", b"RIFF", b"GIF8", b"BM", b"II*\x00", b"MM\x00*"), "picture"), b"%PDF": "pdf"}
 
 
+@functools.cache
+def has_room_for_nets() -> bool:
+    """On a smaller server the system would stop the whole app in the middle of a plan. There plans are read by the rules alone, and names are typed by a person."""
+    most = []
+    for file in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):  # what a container may use
+        try:
+            most.append(int(Path(file).read_text()))
+        except (OSError, ValueError):  # not in a container, or "max"
+            continue
+    try:
+        most.append(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, OSError, ValueError):  # Windows
+        pass
+    return min(most, default=NETS_NEED) >= NETS_NEED
+
+
 def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
     """The sheets of a file: {"name", "picture" (JPEG as base64), "size", "rooms", "texts", "metre", "metre_from", "door"}."""
+    return [dict(sheet) for sheet in read_apart(checked_kind(name, data), data, "backend.plan_files", SECONDS, MEMORY, CORES)]
+
+
+def checked_kind(name: str, data: bytes) -> str:
+    """What kind of file it is, by what is in it. Raises for what cannot be read."""
     if len(data) > MOST_BYTES:
         raise ValueError(f"This file is too large. At most {MOST_BYTES // 1_000_000} MB, please.")
     ending = name.lower().rpartition(".")[2]
@@ -49,7 +77,7 @@ def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
     kind = next((k for start, k in _CUTS.items() if data.startswith(start)), None) or KINDS.get(ending, "")
     if not kind or (kind == "picture" and not any(data.startswith(start) for start in _CUTS)):
         raise ValueError(f"This is not a plan that can be read. Send {ACCEPTED}.")
-    return [dict(sheet) for sheet in read_apart(kind, data, "backend.plan_files", SECONDS, MEMORY)]
+    return kind
 
 
 # ----------------------------------------------------------------------
@@ -63,9 +91,11 @@ def too_many(there: int, what: str) -> None:
 def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), metre: float = 0.0, metre_from: str = "") -> List[Dict[str, Any]]:
     """`texts` and `metre` in the pixels of `picture`. Several plans beside each other on one sheet become one sheet each."""
     from backend.pictures import jpeg
+    from backend.plan_labels import read_and_used
     from backend.plan_sight import find
 
-    plans = find(picture, flat)
+    began = time.monotonic()
+    plans = find(picture, flat)  # rooms and words have their place in a picture of 1600 pixels, also where a larger one is kept to read the names in
     too_many(len(plans), "floors on one sheet")
     boxes = [(p.place[0], p.place[1], p.place[0] + p.picture.shape[1] / p.place[2], p.place[1] + p.picture.shape[0] / p.place[2]) for p in plans]
     words = list(texts) if flat else []  # a photo is turned and straightened, so its words have no place of their own
@@ -73,10 +103,26 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
     for n, plan in enumerate(plans):
         left, top, zoom = plan.place
         sheets.append({
-            "name": name, "picture": base64.b64encode(jpeg(plan.picture, 72)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
+            "name": name, "picture": base64.b64encode(jpeg(plan.picture if plan.fine is None else plan.fine, 72 if plan.fine is None else 64)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
             "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
+        if plan.openings is not None:  # somebody looked for doors, windows and stairs
+            sheets[-1].update(openings=[[kind, *(round(v, 1) for v in ends), sure] for kind, *ends, sure in plan.openings], stairs=[[round(v, 1) for v in box] for box in plan.stairs or []])
+        if not flat and len(plan.rooms) > 1 and time.monotonic() - began < TIME_FOR_WORDS:  # a picture has no words of its own: they are read
+            rooms, said, large = read_and_used(plan.picture, plan.fine, plan.rooms, plan.wall, plan.words)
+            sheets[-1].update(rooms=rooms, read={str(n): [words, round(sure, 2)] for n, (words, sure) in said.items()}, metre=round(large, 3), metre_from="measures" if large else "")
+        if plan.things:
+            sheets[-1]["things"] = _what_stands_where(plan.rooms, plan.things, sheets[-1]["rooms"])
     return sheets
+
+
+def _what_stands_where(seen: List[Any], things: List[Dict[str, float]], rooms: List[Any]) -> Dict[str, Dict[str, float]]:
+    """What stands in each room, also after names have added rooms. Not for a space that was cut in two: nobody knows in which part it stands."""
+    def same(a: Any, b: Any) -> bool:
+        both = sum(max(0.0, min(x + w, u + p) - max(x, u)) * max(0.0, min(y + d, v + q) - max(y, v)) for x, y, w, d in a for u, v, p, q in b)
+        return bool(both > 0.7 * max(sum(w * d for _, _, w, d in a), sum(w * d for _, _, w, d in b)))
+
+    return {str(n): stands for n, room in enumerate(rooms) for old, stands in zip(seen, things, strict=True) if stands and same(room, old)}
 
 
 def _nearest(boxes: List[Any], x: float, y: float) -> int:
@@ -100,14 +146,20 @@ def _picture(data: bytes) -> List[Dict[str, Any]]:
 
 
 def _dark_on_light(grey: Any) -> Any:
-    """A real blueprint has white lines on blue: turned round."""
+    """A real blueprint has white lines on blue: turned round. A photo in poor light is dark as well, but its lines are darker still."""
     import numpy as np
 
-    counts = np.bincount(grey.ravel(), minlength=256)
+    from backend.plan_sight import fitted, flattened, stand_out
+
+    sheet = flattened(grey)  # not the dark table under it
+    counts = np.bincount(sheet.ravel().astype(np.uint8), minlength=256)
     # The paper is the most common brightness. If much more of the rest is lighter than darker, the lines are light.
     value = int((counts.cumsum() >= counts.sum() / 2).argmax())
     dark, light = counts[:max(0, value - 25)].sum(), counts[value + 25:].sum()
-    return 255 - grey if value < 150 and light > 1.5 * dark else grey
+    if value >= 150 or light <= 1.5 * dark:
+        return grey
+    lines = stand_out(fitted(sheet, 1200) if max(sheet.shape) > 1200 else sheet)
+    return 255 - grey if lines > 0 else grey
 
 
 _SCALE = re.compile(r"(?<![\d:.])1\s*[:/]\s*(\d{2,4})(?![\d:.])")
@@ -451,12 +503,22 @@ def _path(d: str) -> List[List[Tuple[float, float]]]:
     return out
 
 
+def _map(data: bytes) -> List[Dict[str, Any]]:
+    """The map of a campus (backend/campus_map.py), in the pixels of the picture."""
+    from backend import campus_map, pictures, word_reading
+
+    colours = pictures.in_colour(data)
+    found = campus_map.read(colours, word_reading.words(pictures.grey_of(colours)))
+    return [{"size": [colours.shape[1], colours.shape[0]], "is_map": campus_map.is_a_map(found.places), "metre": found.metre, "metre_from": found.metre_from,
+             "places": [p._asdict() for p in found.places], "roads": [r._asdict() for r in found.roads]}]
+
+
 def main() -> None:
     kind, seconds, memory = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
     limit_this_program(seconds, memory)
     answer: Dict[str, Any]
     try:
-        answer = {"pages": {"picture": _picture, "pdf": _pdf, "dxf": _dxf, "svg": _svg}[kind](sys.stdin.buffer.read())}
+        answer = {"pages": {"picture": _picture, "pdf": _pdf, "dxf": _dxf, "svg": _svg, "map": _map}[kind](sys.stdin.buffer.read())}
     except MemoryError:
         answer = {"problem": "There is too much in this file. Save only the floor plan, please."}
     except ValueError as exc:
