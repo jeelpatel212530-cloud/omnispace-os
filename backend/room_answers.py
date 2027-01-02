@@ -75,7 +75,7 @@ def does_it_fit(text: str, rooms: Sequence[Room], people: Optional[int]) -> str:
 
 def which_of_two(text: str, rooms: Sequence[Room], people: Optional[int]) -> str:
     """ "Is B20 bigger than K15?", "Does K03 or B11 have more chairs?", "Which is better for 30 people, K15 or K03?" """
-    if len(rooms) != 2 or re.search(r"\b(?:how\s+(?:many|much)|difference|together|altogether)\b", text):
+    if len(rooms) != 2 or re.search(r"\b(?:how\s+(?:many|much)|difference|together|altogether|(?:which|what)\s+(?:floor|building|level)|where|when|what's\s+on)\b", text):
         return ""
     (one, other), larger, smaller = rooms, _LARGER.search(text), _SMALLER.search(text)
     each = f"{one['code']} has {_count(one['capacity'], 'seat')} and {other['code']} {other['capacity']}"
@@ -152,8 +152,9 @@ def who_it_is(text: str) -> bool:
     return bool(_WHO.search(text))
 
 
+_LOST = r"\b(?:i|we|my\s+\w+|somebody|someone)\s+(?:have\s+|has\s+|'ve\s+|must\s+have\s+|may\s+have\s+|think\s+i\s+)*(?:lost|left\s+(?:my|our|his|her|their|an?)|forgot\w*\s+(?:my|our|his|her|their|an?)|misplaced|dropped\s+my)\b"
 _IN_NO_LIST = re.compile(
-    r"\b(?:i|we|my\s+\w+|somebody|someone)\s+(?:have\s+|has\s+|'ve\s+|must\s+have\s+|may\s+have\s+|think\s+i\s+)*(?:lost|left\s+(?:my|our|his|her|their|an?)|forgot\w*\s+(?:my|our|his|her|their|an?)|misplaced|dropped\s+my)\b"
+    _LOST +
     r"|\b(?:need|have|get|got)\s+(?:an?|the|my)\s+(?:\w+\s+)?(?:key|card|badge|permit|licen[cs]e|ticket)\b"
     r"|\b(?:furthest|farthest|nearest|closest|quietest|loudest|warmest|coldest|coolest|brightest|darkest|newest|oldest|cleanest|nicest|busiest|best|most\s+(?:popular|used|comfortable|beautiful|modern))\b"
     r"|\bused\s+(?:the\s+)?(?:most|least)\b|\bclass(?:es)?\b[^?]*\bmost\s+(?:people|students)\b"
@@ -163,7 +164,9 @@ _IN_NO_LIST = re.compile(
 
 _TWICE = re.compile(
     r"\bat\s+\d{1,2}(?:[:.]\d\d)?(?:\s*[ap]m)?\s+(?:or|and)\s+(?:also\s+)?at\s+\d"
+    r"|\b(?:which|what)\s+(?:floor|building|level)\b.*\band\s+(?:is|are|does|which|how)\b"
     r"|\b(?:largest|biggest)\b[^?]*\band\s+(?:also\s+)?(?:is\s+)?the\s+smallest\b|\bsmallest\b[^?]*\band\s+(?:also\s+)?(?:is\s+)?the\s+(?:largest|biggest)\b"
+    r"|\b(?:largest|biggest|smallest)\s+(?:room|hall|classroom)\b[^?]*\bor\b"
     r"|\bwhat\s+time\s+(?:is|does)\b.*\band\s+is\s+(?:the|that)\s+room\b|\bnow\s*\?\s*(?:and|or)\s+(?:what\s+about\s+)?(?:tomorrow|today|tonight|later|on|at|this|next)\b"
 )
 
@@ -171,6 +174,11 @@ _TWICE = re.compile(
 def two_in_one(text: str) -> bool:
     """ "Is E17 free at 8 pm or at 9 pm?", "Free rooms now? And tomorrow at 9?": one list of rooms answers only half of it."""
     return bool(_TWICE.search(text))
+
+
+def something_lost(text: str) -> bool:
+    """ "I left my bag in E17", "We lost an umbrella"."""
+    return bool(re.search(_LOST, text))
 
 
 def no_list_says_it(text: str) -> bool:

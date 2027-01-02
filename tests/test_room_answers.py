@@ -139,13 +139,26 @@ class TestRoomAnswers(ModelCase):
             self.assertIn(said, self.ask(question)["response"], question)
 
     def test_what_no_list_of_rooms_tells(self) -> None:
-        for question in ("Do I need a key for the lab?", "I lost my umbrella in a lecture room", "Which room is used the most?", "What rooms can a wheelchair get into?", "Free rooms now? And tomorrow at 9?", "Is the largest room free now and the smallest?"):
+        for question in ("Do I need a key for the lab?", "I lost my umbrella in a lecture room", "What rooms can a wheelchair get into?", "Free rooms now? And tomorrow at 9?", "Is the largest room free now and the smallest?"):
             self.answers = ["I do not know that."] * 3
             said = self.ask(question)["response"]
             self.assertIn("do not know", said, question)
-        for question, said in (("Which rooms are not free now?", "in use now"), ("How many seats are there in total?", "rooms together have"), ("What is the second largest room?", "The second largest room is"), ("Is A101 free all week?", "booked in A101"),
+        for question, said in (("Which rooms are not free now?", "in use now"), ("Which room is used the most?", "I do not know that"), ("How many rooms are free now and how many are in use?", "booked with nobody checked in yet"), ("Which floor is A101 on and is S102 bigger?", "A101 is a classroom"), ("How many seats are there in total?", "rooms together have"), ("What is the second largest room?", "The second largest room is"), ("Is A101 free all week?", "booked in A101"),
                                ("Somewhere to sit with 60 friends tomorrow at 9?", "at least 61 seats"), ("What classes are there next week?", ""), ("Which floor has the most rooms?", "floor")):
             self.assertIn(said, self.ask(question)["response"], question)
+
+    def test_something_is_lost(self) -> None:
+        self.add("Lost and found. Things that are found are kept for ten weeks at the porter's desk.", "Lost.txt")
+        self.answers = ["Ask at the porter's desk."] * 3
+        self.assertIn("porter", self.ask("I left my bag in A101")["response"])
+        self.assertIn("Where do lost things go", str(self.asked[0]))
+
+    def test_a_class_and_its_room(self) -> None:
+        start = self.days_from_now(1)
+        self.add_class("A101", start, start + 50, "Basket weaving")
+        said = self.ask("What time is basket weaving tomorrow and is the room big enough for 900?")["response"]
+        self.assertIn("Basket weaving in A101", said)
+        self.assertIn("No, A101 has 60 seats", said)
 
     def test_not_free_in_other_languages(self) -> None:
         for question in ("अभी कौन से कमरे खाली नहीं हैं?", "હાલ કયા રૂમ ખાલી નથી?"):
