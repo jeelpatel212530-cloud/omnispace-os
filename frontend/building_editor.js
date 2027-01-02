@@ -409,7 +409,7 @@ const buildingEditor = (() => {
         if (!at_ || at_.id !== p.part) { say(`It stays in ${nameOf(partOf(p.part))}. Press a place there.`, true); return true; }
         const spot = solid.spotOf(p.id);
         moving = null;
-        if (spot) change((d) => { const look = buildingLooks.make(d.looks).of(p.what, partOf(p.part), p.id, p.side); for (const [key, by] of [["dx", got.x - spot.x], ["dy", got.y - spot.y]]) d.looks = buildingLooks.change(d.looks, { what: p.what, where: `one:${p.id}`, key, value: round(Math.max(-30, Math.min(30, (look[key] || 0) + by))) || undefined }, plan.parts); });
+        if (spot) change((d) => { const look = buildingLooks.make(d.looks).of(p.what, partOf(p.part), p.id, p.side); for (const [key, by] of [["dx", got.x - spot.x], ["dy", got.y - spot.y]]) d.looks = buildingLooks.plain(d.looks, { what: p.what, where: `one:${p.id}`, key, value: round(Math.max(-30, Math.min(30, (look[key] || 0) + by))) }, plan.parts); });
         say("There it is.");
         return true;
       }

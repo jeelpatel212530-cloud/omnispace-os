@@ -4,7 +4,7 @@
  * needs to aim at a picture. Used by building_editor.js.
  */
 const buildingParts = (() => {
-  const { split, meets, change, reset, number, hexOf } = buildingLooks;
+  const { split, meets, change, same, reset, number, hexOf } = buildingLooks;
   const css = (n) => `#${hexOf(n)}`;
   const round = (n, step) => Math.round(Math.round(n / step) * step * 1000) / 1000;
   const CHOSEN = 7; // so many colours are shown at once
@@ -27,7 +27,9 @@ const buildingParts = (() => {
     }
     const list = () => ed.draft().looks || [];
     const looks = () => buildingLooks.make(list());
-    const lookOf = (p) => looks().of(p.what, roomOf(p.part), p.id, p.side);
+    /** How a part looks. On its page: what counts for all that a change would count for, so that one of them with a colour of its own does not speak for the others. */
+    const lookOf = (p) => (now && p.id === now.id && !now.scope.startsWith("one:") ? looks().at(p.what, now.scope, plan().parts) : looks().of(p.what, roomOf(p.part), p.id, p.side));
+    const chosen = () => list().find((l) => l.what === now.what && l.where === now.scope)?.set || {}; // for exactly these, and not for more
     const covers = (scope, p) => p.what === now?.what && meets(scope, roomOf(p.part), p.id, p.side);
     let shown = ""; // what shines, or did
     /** Lets everything shine for a moment that a change counts for. */
@@ -53,8 +55,10 @@ const buildingParts = (() => {
       return all;
     }
     /** Changes one value for everything that is chosen. */
-    const set = (key, value, sub) => ed.change((d) => { d.looks = change(d.looks, { what: now.what, where: now.scope, key, sub, value }, plan().parts); });
-    const preview = (key, value, sub) => ed.preview((d) => { d.looks = change(d.looks, { what: now.what, where: now.scope, key, sub, value }, plan().parts); });
+    const set = (key, value, sub) => ed.change((d) => { d.looks = change(d.looks, { what: now.what, where: now.scope, key, sub, value }); });
+    const preview = (key, value, sub) => ed.preview((d) => { d.looks = change(d.looks, { what: now.what, where: now.scope, key, sub, value }); });
+
+    const back = () => ed.change((d) => { d.looks = buildingLooks.plain(d.looks, { what: now.what, where: now.scope, key: "gone", value: false }, plan().parts); });
 
     // ---- what it is like now, if nobody has changed it --------------------------------------------------------------
     function usual(p, key, spec) {
@@ -93,7 +97,7 @@ const buildingParts = (() => {
       const by = (k) => button(k > 0 ? "+" : "−", () => set(key, round(Math.max(spec.low, Math.min(spec.high, value + k * spec.step)), spec.step)), "edit-small edit-step");
       const [less, more] = [by(-1), by(1)];
       less.setAttribute("aria-label", `${spec.label}: less`); more.setAttribute("aria-label", `${spec.label}: more`);
-      return node("div", { className: "edit-slider" }, node("div", {}, node("span", {}, spec.label), said), node("div", { className: "edit-range" }, less, range, more), mine === undefined ? null : asBefore(() => set(key)));
+      return node("div", { className: "edit-slider" }, node("div", {}, node("span", {}, spec.label), said), node("div", { className: "edit-range" }, less, range, more), chosen()[key] === undefined ? null : asBefore(() => set(key)));
     }
     function colour(label, value, changed, pick, before, live) {
       const input = node("input", { type: "color", value, data: { "aria-label": label } });
@@ -113,7 +117,7 @@ const buildingParts = (() => {
     function control(p, key, spec) {
       const look = lookOf(p);
       if (spec.is === "number") return [slider(p, key, spec)];
-      if (spec.is === "colour") return [colour(spec.label, look[key] || usual(p, key, spec), look[key], (v) => set(key, v), () => set(key), (v) => preview(key, v))];
+      if (spec.is === "colour") return [colour(spec.label, look[key] || usual(p, key, spec), chosen()[key], (v) => set(key, v), () => set(key), (v) => preview(key, v))];
       if (spec.is === "choice") return [select(spec.label, look[key], Object.entries(spec.options || table.stuff), (v) => set(key, v), spec.usual)];
       if (spec.is === "flag") return [select(spec.label, look[key] === undefined ? "" : look[key] ? "yes" : "no", [["yes", "Yes"], ["no", "No"]], (v) => set(key, v ? v === "yes" : undefined))];
       const thing = p.what.startsWith("thing:") ? look.as || p.thing : "";
@@ -128,7 +132,7 @@ const buildingParts = (() => {
         const all = made.colors.map((c) => [c, name(c)]);
         const some = whole ? all : all.slice(0, CHOSEN);
         if (!all.length) return [];
-        return [node("h4", {}, spec.label), node("div", { className: "edit-swatches" }, ...some.map(([c, [front, n]]) => { const own = look.colors?.[c.hex]; return colour(count.get(front) > 1 ? `${front} ${n}` : front, own || `#${c.hex}`, own, (v) => pick(c.hex, v), () => pick(c.hex, undefined), (v) => live(c.hex, v)); })),
+        return [node("h4", {}, spec.label), node("div", { className: "edit-swatches" }, ...some.map(([c, [front, n]]) => { const own = look.colors?.[c.hex]; return colour(count.get(front) > 1 ? `${front} ${n}` : front, own || `#${c.hex}`, (now ? chosen() : look).colors?.[c.hex], (v) => pick(c.hex, v), () => pick(c.hex, undefined), (v) => live(c.hex, v)); })),
           all.length > some.length ? button(`All ${all.length} colours`, more, "edit-small") : null];
       }
       if (spec.is === "skins") {
@@ -143,7 +147,7 @@ const buildingParts = (() => {
       const yaw = solid.here()?.yaw ?? Math.PI + (solid.look?.yaw || 0);
       const [fx, fy] = Math.abs(Math.sin(yaw)) > Math.abs(Math.cos(yaw)) ? [Math.sign(Math.sin(yaw)), 0] : [0, Math.sign(Math.cos(yaw))]; // away from the eye
       const keep = (key, v) => round(Math.max(spec[key].low, Math.min(spec[key].high, v)), 0.05);
-      const by = (label, x, y) => button(label, () => ed.change((d) => { for (const [key, k] of [["dx", x], ["dy", y]]) if (k) { const v = keep(key, (look[key] || 0) + k * 0.25); d.looks = change(d.looks, { what: now.what, where: now.scope, key, value: v || undefined }, plan().parts); } }), "edit-small");
+      const by = (label, x, y) => button(label, () => ed.change((d) => { for (const [key, k] of [["dx", x], ["dy", y]]) if (k) { const v = keep(key, (look[key] || 0) + k * 0.25); d.looks = buildingLooks.plain(d.looks, { what: now.what, where: now.scope, key, value: v }, plan().parts); } }), "edit-small");
       return node("div", { className: "play-row" }, by("← Left", fy, -fx), by("Right →", -fy, fx), by("↑ Further", fx, fy), by("↓ Closer", -fx, -fy));
     }
 
@@ -175,8 +179,10 @@ const buildingParts = (() => {
         s.value = now.scope;
         s.addEventListener("change", () => { now.scope = s.value; ed.draw(); });
         parts.push(field("Change this for", s), button("Show me which", () => shine(true), "edit-small"));
+        const these = { what: p.what, where: now.scope };
+        if (buildingLooks.some(list(), these, plan().parts).length) parts.push(node("p", { className: "play-small" }, "Some of these have settings of their own. They keep them."), button("Make them all the same", () => ed.change((d) => { d.looks = same(d.looks, these, plan().parts); }), "edit-small"));
       }
-      if (look.gone) parts.push(node("p", {}, "It was taken away."), button("Bring it back", () => set("gone", undefined), "primary"));
+      if (look.gone) parts.push(node("p", {}, "It was taken away."), button(now.scope.startsWith("one:") ? "Bring it back" : "Bring them back", back, "primary"));
       else {
         const { dx, dy, gone, ...rest } = kind.set;
         const free = dx && dy;
@@ -197,7 +203,7 @@ const buildingParts = (() => {
       }
       if (kind.plan) parts.push(node("p", { className: "play-small" }, `${kind.plan} Finding the way and booking rely on that, so it is changed in the plan of the building.`));
       const before = JSON.stringify(list());
-      if (JSON.stringify(reset(list(), { what: p.what, where: now.scope }, plan().parts)) !== before) parts.push(button("Reset everything about it", () => ed.change((d) => { d.looks = reset(d.looks, { what: now.what, where: now.scope }, plan().parts); })));
+      if (JSON.stringify(reset(list(), { what: p.what, where: now.scope }, plan().parts)) !== before) parts.push(button(now.scope.startsWith("one:") ? "Reset everything about it" : "Reset all of these", () => ed.change((d) => { d.looks = reset(d.looks, { what: now.what, where: now.scope }, plan().parts); })));
       shine();
       return parts;
     }

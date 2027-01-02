@@ -253,8 +253,8 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
         if (JSON.stringify(editor.draft.looks) !== before) at_once += 1;
       }
       const away = body().querySelectorAll("button").find((x) => /^Take /.test(x.textContent));
-      if (away) { away.click(); is(labels().includes("Bring it back"), `${label} does not come back`); on("Bring it back"); }
-      if (label.startsWith("Lamp")) on("Reset everything about it");
+      if (away) { away.click(); const back = labels().find((l) => /^Bring (it|them) back$/.test(l)); is(back, `${label} does not come back`); if (back) on(back); }
+      if (label.startsWith("Lamp")) on(labels().find((l) => /^Reset /.test(l)));
       on("All parts");
     }
   }
