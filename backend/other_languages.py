@@ -181,6 +181,10 @@ def in_english(text: str) -> Optional[str]:
         return None
 
 
+# "not", but not "or not": "કોઈ રૂમ ખાલી છે કે નહીં?"
+_IS_NOT = re.compile(r"(?<!या )(?<!કે )(?<!की )(?<!ya )(?<!ke )(?<!ki )(?<!कि )(?:नहीं|नही|નથી|નહીં|नाही|नाहीत|\bnahi\w*|\bnathi)")
+
+
 def _read(text: str) -> Optional[str]:
     said = re.sub(r"\s+", " ", _digits(text or "")).strip()
     low = _with_digits(said.lower())
@@ -198,6 +202,8 @@ def _read(text: str) -> Optional[str]:
     if _HOLIDAY.search(low) and (day := _when(low, code)[0]) and not past:
         return f"is {day} a holiday?"
     if _FREE.search(low):
+        if not code and _IS_NOT.search(low):
+            return None  # "अभी कौन से कमरे खाली नहीं हैं?" asks for the others
         people = f" for {m[1]} people" if (m := _PEOPLE.search(low)) else ""
         if not (code or people or _ROOM.search(low)):
             return None

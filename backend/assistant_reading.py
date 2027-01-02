@@ -52,7 +52,7 @@ _DAY_PATTERNS = (
     ("weekday", re.compile(rf"\b(?:on\s+)?(next\s+|this\s+|coming\s+|last\s+|past\s+)?({'|'.join(WEEKDAYS)})\b,?")),
 )
 _WEEKDAY = _DAY_PATTERNS[-1][1]
-_WEEK = re.compile(r"\b(?:in\s+)?(this|next|coming|last|past|previous)\s+week\b")
+_WEEK = re.compile(r"\b(?:in\s+|all\s+(?:of\s+)?|the\s+whole\s+(?:of\s+)?)?(this|next|coming|last|past|previous)\s+week\b|\b(?:all|the\s+(?:whole|entire|rest\s+of\s+the))\s+(week)\b(?!\s+(?:before|after|of)\b)")
 _PART_OF_DAY = re.compile(r"(?<!\bgood )\b(?:in\s+the\s+|at\s+)?(morning|afternoon|evening|night)\b")
 _NOW = re.compile(r"\b(?:right\s+now|just\s+now|now|currently|at\s+the\s+moment|at\s+present|this\s+(?:moment|minute))\b")
 
@@ -208,10 +208,11 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
         rest = f"{rest[:week.start()]} {rest[week.end():]}"
         this_monday = now.date() - timedelta(days=now.weekday())
         weeks = -1 if week.group(1) in ("last", "past", "previous") else 1
-        if named_day and week.group(1) != "this":
+        this = week.group(1) in ("this", None)
+        if named_day and not this:
             named_day = this_monday + timedelta(days=weeks * 7 + named_day.weekday())
         elif not named_day:
-            first = now.date() if week.group(1) == "this" else this_monday + timedelta(days=weeks * 7)
+            first = now.date() if this else this_monday + timedelta(days=weeks * 7)
             midnight = datetime.combine(first, time(), now.tzinfo)
             return When(midnight, midnight + timedelta(days=7 - first.weekday()), whole_day=True), rest
     part_match = _PART_OF_DAY.search(rest)
@@ -329,8 +330,13 @@ _WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s
                      rf"|(?:,|\band)\s+(?:about\s+|around\s+|up\s+to\s+)?({_COUNT})\s+(?:will|are\s+going\s+to)\s+(?:be\s+)?[a-z]+(?:\s+there)?\b(?!\s+\d)")
 
 
+_AND_ME = re.compile(rf"\b(?:with|(?:me|myself|i)\s+and|and)\s+(?:my\s+)?({_COUNT})\s+(?:\w+\s+)?(?:friends?|others?|colleagues?|classmates?|more\s+people)\b")
+
+
 def read_people(text: str) -> Tuple[Optional[int], str]:
     """For how many people, and the sentence without that."""
+    if others := _AND_ME.search(text):  # "with 6 friends", "me and 6 others": one more than that
+        return _number(others[1]) + 1, f"{text[:others.start()]} {text[others.end():]}"
     m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text) or _WE_ARE.search(text)
     if not m:
         return None, text

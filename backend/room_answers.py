@@ -152,6 +152,53 @@ def who_it_is(text: str) -> bool:
     return bool(_WHO.search(text))
 
 
+_IN_NO_LIST = re.compile(
+    r"\b(?:i|we|my\s+\w+|somebody|someone)\s+(?:have\s+|has\s+|'ve\s+|must\s+have\s+|may\s+have\s+|think\s+i\s+)*(?:lost|left\s+(?:my|our|his|her|their|an?)|forgot\w*\s+(?:my|our|his|her|their|an?)|misplaced|dropped\s+my)\b"
+    r"|\b(?:need|have|get|got)\s+(?:an?|the|my)\s+(?:\w+\s+)?(?:key|card|badge|permit|licen[cs]e|ticket)\b"
+    r"|\b(?:furthest|farthest|nearest|closest|quietest|loudest|warmest|coldest|coolest|brightest|darkest|newest|oldest|cleanest|nicest|busiest|best|most\s+(?:popular|used|comfortable|beautiful|modern))\b"
+    r"|\bused\s+(?:the\s+)?(?:most|least)\b|\bclass(?:es)?\b[^?]*\bmost\s+(?:people|students)\b"
+    r"|\b(?:white|black|smart)\s?boards?\b|\bwindows?\b|\bwheel\s?chairs?\b|\bstep[\s-]?free\b|\bnow\s+but\s+(?:booked|taken|in\s+use)\b|\bair[\s-]?condition\w*\b|\bsockets?\b|\b(?:piano|microphones?|kitchen|sink|carpet|heating)\b"
+)
+
+
+_TWICE = re.compile(
+    r"\bat\s+\d{1,2}(?:[:.]\d\d)?(?:\s*[ap]m)?\s+(?:or|and)\s+(?:also\s+)?at\s+\d"
+    r"|\b(?:largest|biggest)\b[^?]*\band\s+(?:also\s+)?(?:is\s+)?the\s+smallest\b|\bsmallest\b[^?]*\band\s+(?:also\s+)?(?:is\s+)?the\s+(?:largest|biggest)\b"
+    r"|\bwhat\s+time\s+(?:is|does)\b.*\band\s+is\s+(?:the|that)\s+room\b|\bnow\s*\?\s*(?:and|or)\s+(?:what\s+about\s+)?(?:tomorrow|today|tonight|later|on|at|this|next)\b"
+)
+
+
+def two_in_one(text: str) -> bool:
+    """ "Is E17 free at 8 pm or at 9 pm?", "Free rooms now? And tomorrow at 9?": one list of rooms answers only half of it."""
+    return bool(_TWICE.search(text))
+
+
+def no_list_says_it(text: str) -> bool:
+    """ "Do I need a key for the lab?", "Which room is used the most?": no list of rooms and no timetable tells that, so none is shown."""
+    return bool(_IN_NO_LIST.search(text))
+
+
+def the_floors(text: str, rooms: Sequence[Room], floor_name: Callable[[Room], str]) -> str:
+    """ "Are all rooms on the same floor?", "Which floor has the most rooms?", "How many seats are there altogether?" """
+    if re.search(r"\b(?:how\s+many\s+(?:seats|places)|capacity)\b", text) and re.search(r"\b(?:together|altogether|combined|in\s+total|in\s+all|total)\b", text) and rooms and not re.search(r"\d", text):
+        return f"All {len(rooms)} rooms together have {sum(r['capacity'] for r in rooms)} seats." if len(rooms) > 1 else ""
+    by_floor: Dict[str, List[Room]] = {}
+    for r in rooms:
+        by_floor.setdefault(floor_name(r), []).append(r)
+    if "" in by_floor or not by_floor:
+        return ""
+    each = ", ".join(f"{name}: {_count(len(some), 'room')}" for name, some in sorted(by_floor.items(), key=lambda x: (floor_of(x[0]) is None, floor_of(x[0]) or 0, x[0])))
+    if re.search(r"\b(?:same|one|single)\s+(?:floor|level|storey)\b", text) and re.match(r"(?:are|is)\b.*\b(?:all|every|everything|rooms)\b", text):
+        return f"Yes, all {len(rooms)} rooms are on one floor: {next(iter(by_floor))}." if len(by_floor) == 1 else f"No. {each}."
+    if which := re.search(r"\b(?:which|what)\s+(?:floor|level|storey)\s+(?:has|have|holds)\s+(?:the\s+)?(most|fewest|least)\s+rooms\b", text):
+        if len(by_floor) == 1:
+            return f"All {len(rooms)} rooms are on one floor: {next(iter(by_floor))}."
+        count = (max if which[1] == "most" else min)(map(len, by_floor.values()))
+        names = [name for name, some in by_floor.items() if len(some) == count]
+        return f"{' and '.join(names)} {'has' if len(names) == 1 else 'have'} the {'most' if which[1] == 'most' else 'fewest'} rooms. {each}."
+    return ""
+
+
 def nothing_is_known(text: str) -> bool:
     """ "Who cleans B20?", "How warm is it in K03?", "Which room is next to K03?": nobody enters that anywhere."""
     return bool(_IS_KNOWN_NOWHERE.search(text))

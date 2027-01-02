@@ -1,8 +1,11 @@
 """A yes or a no to questions about rooms, and questions that go on about the same room: backend/room_answers.py and backend/assistant.py."""
 
 from datetime import timedelta
+from functools import partial
 
 from backend.core import campus_timezone, utc_now
+from backend.other_languages import in_english
+from backend.room_answers import the_floors
 from backend.room_sizes import about_sizes
 from backend.room_words import room_in_words
 from tests.test_knowledge import ModelCase
@@ -134,6 +137,28 @@ class TestRoomAnswers(ModelCase):
         for question, said in (("Is A101 free on Friday at 9?", "A101 is"), ("How many seats does A101 have?", "60"), ("Which rooms are free now?", "free"), ("What's the difference between A101 and A102?", "A101 is a classroom for 60 people")):
             self.answers = ["A document says it."] * 3
             self.assertIn(said, self.ask(question)["response"], question)
+
+    def test_what_no_list_of_rooms_tells(self) -> None:
+        for question in ("Do I need a key for the lab?", "I lost my umbrella in a lecture room", "Which room is used the most?", "What rooms can a wheelchair get into?", "Free rooms now? And tomorrow at 9?", "Is the largest room free now and the smallest?"):
+            self.answers = ["I do not know that."] * 3
+            said = self.ask(question)["response"]
+            self.assertIn("do not know", said, question)
+        for question, said in (("Which rooms are not free now?", "in use now"), ("How many seats are there in total?", "rooms together have"), ("What is the second largest room?", "The second largest room is"), ("Is A101 free all week?", "booked in A101"),
+                               ("Somewhere to sit with 60 friends tomorrow at 9?", "at least 61 seats"), ("What classes are there next week?", ""), ("Which floor has the most rooms?", "floor")):
+            self.assertIn(said, self.ask(question)["response"], question)
+
+    def test_not_free_in_other_languages(self) -> None:
+        for question in ("अभी कौन से कमरे खाली नहीं हैं?", "હાલ કયા રૂમ ખાલી નથી?"):
+            self.assertIsNone(in_english(question), question)
+        self.assertEqual(in_english("कोई कमरा अभी खाली है या नहीं?"), "which rooms are free now?")
+
+    def test_rooms_on_floors(self) -> None:
+        rooms = [{"capacity": 10, "f": "Ground floor"}, {"capacity": 20, "f": "Floor 1"}, {"capacity": 30, "f": "Floor 1"}]
+        said = partial(the_floors, rooms=rooms, floor_name=lambda r: r["f"])
+        self.assertEqual(said("which floor has the most rooms?"), "Floor 1 has the most rooms. Ground floor: 1 room, Floor 1: 2 rooms.")
+        self.assertEqual(said("are all rooms on the same floor?"), "No. Ground floor: 1 room, Floor 1: 2 rooms.")
+        self.assertEqual(said("how many seats are there altogether?"), "All 3 rooms together have 60 seats.")
+        self.assertEqual(said("which rooms are free?"), "")
 
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
