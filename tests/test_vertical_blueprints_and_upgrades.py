@@ -298,6 +298,9 @@ class TestVerticalBlueprintsAndPreStage6Upgrades(unittest.TestCase):
 
         self.assertTrue((FRONTEND_DIR / "manifest.json").exists())
         self.assertTrue((FRONTEND_DIR / "sw.js").exists())
+        self.assertTrue((FRONTEND_DIR / "kiosk.html").exists())
+        self.assertTrue((FRONTEND_DIR / "kiosk.js").exists())
+        self.assertTrue((FRONTEND_DIR / "vertical_and_upgrades.js").exists())
 
     def test_browsers_find_the_icon_where_they_look_for_it(self) -> None:
         from fastapi.testclient import TestClient
@@ -306,9 +309,6 @@ class TestVerticalBlueprintsAndPreStage6Upgrades(unittest.TestCase):
 
         got = TestClient(app).get("/favicon.ico")  # asked for by the browser itself, for a file or a page without an icon of its own
         self.assertEqual((got.status_code, got.headers["content-type"]), (200, "image/svg+xml"))
-        self.assertTrue((FRONTEND_DIR / "kiosk.html").exists())
-        self.assertTrue((FRONTEND_DIR / "kiosk.js").exists())
-        self.assertTrue((FRONTEND_DIR / "vertical_and_upgrades.js").exists())
 
     def test_3d_scene_detailed_rooms_and_washrooms_for_all_verticals(self) -> None:
         from backend.spatial_ai import SpatialAIEngine
