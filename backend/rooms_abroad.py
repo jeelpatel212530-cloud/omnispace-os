@@ -34,6 +34,7 @@ _BUSY = re.compile(r"\b(?:belegt|besetzt|in\s+benutzung|gebucht|occupée?s?|pris
 _NOW = re.compile(r"\b(?:jetzt|gerade|momentan|aktuell|im\s+moment|derzeit|maintenant|actuellement|en\s+ce\s+moment|là|ahora|actualmente|en\s+este\s+momento|abhi|is\s+waqt|is\s+samay|filhaal)\b|अभी|इस\s+समय|इस\s+वक़?्त|फिलहाल|आत्ता|आता|सध्या|અત્યારે|હમણાં|હાલ|இப்போது|இப்ப|தற்போது|এখন|এই\s+মুহূর্তে|বর্তমানে", re.I)
 _NOT = re.compile(r"\b(?:nicht|kein\w*|ne|pas|no|nahi\w*|mat|nunca|warum|pourquoi|por\s+qué|kyun|kaputt|defekt|cass\w+|en\s+panne|roto|rota|averiad\w+|kharab|schlüssel|clé|llave|chaa?bi|kostet|coûte|cuesta|kitne\s+(?:ka|paise|rupaye|baje)|wann|quand|cuándo|kab|wem|wer|qui|quién|kaun(?!\s?s[aeio]))\b"
                   r"|नहीं|नही|क्यों|ख़राब|खराब|चाबी|कब(?=\s)|कौन(?!\s?(?:सा|सी|से))|नाही|का\s+नाही|केव्हा|कधी|चावी|નથી|કેમ|ખરાબ|ચાવી|ક્યારે|કોણ|ஏன்|பழுது|சாவி|எப்போது|யார்|உடைந்த|கெட்டு|কেন|নষ্ট|ভাঙা|চাবি|কখন|রুপ|रुप|રૂપિય|ரூபா|টাকা", re.I)
+_WEEKEND = re.compile(r"\b(?:wochenende\w*|week-?ends?|fin\s+de\s+(?:semana|semaine)|saptaa?h\s?a+nt)\b|सप्ताहांत|वीकेंड|वीकएंड|શનિ-?રવિ|વીકએન્ડ|வார\s?இறுதி|সপ্তাহান্ত|উইকএন্ড", re.I)  # two days: the model translates
 _PROJECTOR = re.compile(r"\b(?:beamer|projekt\w*|projecteur|vidéoprojecteur|proyector|projector)\b|प्रोजेक्टर|પ્રોજેક્ટર|ப்ரொஜெக்டர்|புரொஜெக்டர்|প্রজেক্টর", re.I)
 _LIST = re.compile(r"\b(?:welche[rnms]?|was\s+für|zeig\w*|quelles?|quels|montre\w*|liste|qué|cuáles|muestra|kaun\s?(?:kaun\s)?s[aeio]|kaunse|dikhao|batao|wo\s+können|où\s+(?:peuvent|pouvons)|dónde\s+(?:pueden|podemos))\b"
                    r"|कौन\s?(?:कौन\s)?(?:सा|से|सी)|दिखाओ|बताओ|कोणत|दाखव|કયા|કયો|ક્યા|બતાવો|எந்த|என்ன|காட்டு|কোন|দেখাও", re.I)
@@ -60,13 +61,15 @@ def room_question(text: str, codes: Sequence[str], houses: Sequence[str]) -> str
     rest = said.replace(as_said, " ") if code else said
     house = next((h for h in houses if re.search(rf"(?<!\w){re.escape(h)}(?!\w)", said, re.I)), "")
     people = [int(n) for n in re.findall(r"\d+", m[0])][:1] if (m := _SO_MANY.search(rest)) else []
-    if _NOT.search(rest):
+    if _NOT.search(rest) or _WEEKEND.search(rest):
         return ""
     if code:
         return _about_one(code, rest, people)
     if re.search(r"(?<![A-Za-z0-9])(?:[A-Z]{1,3}[\s-]?|[a-z]{1,2}-?)\d{2,4}(?![A-Za-z0-9])", _SO_MANY.sub(" ", _FROM_TO.sub(" ", rest))):  # a room that is not in the list
         return ""
     when, unread = hours_of(rest)
+    if _FREE.search(rest) and not unread and not people and bool(_LARGEST.search(rest)) != bool(_SMALLEST.search(rest)) and _ROOM.search(rest) and (when or not any(w.search(rest) for _, w in _DAY_NAMED)):
+        return f"Which is the {'largest' if _LARGEST.search(rest) else 'smallest'} room{f' in {house}' if house else ''} that is free {when or 'now'}?"  # "Quelle est la plus grande salle libre ?"
     if not when and not unread and not people and bool(_LARGEST.search(rest)) != bool(_SMALLEST.search(rest)) and _ROOM.search(rest):
         return f"Which is the {'largest' if _LARGEST.search(rest) else 'smallest'} room{f' in {house}' if house else ''}?"
     inside = f" in {house}" if house else ""

@@ -199,6 +199,9 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
     The time named in a sentence, and the sentence without it. `now` is campus time; `day` is the day
     to use when the sentence names none (from an earlier message).
     """
+    if re.search(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", text) and now.hour < 22:  # "Which rooms are empty for the rest of the day?"
+        end = now.replace(hour=18 if now.hour < 17 else 22, minute=0, second=0, microsecond=0)
+        return When(now, end, notes=[f"I took the rest of the day as until {end:%H:%M}."]), re.sub(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", " ", text)
     named_day, rest = _read_day(_clock_words(text), now.date())
     week = _WEEK.search(rest)
     if week:
@@ -317,7 +320,7 @@ def without_what_is_said_again(before: str, said: str, now: datetime) -> str:
 
 
 _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|around|up\s+to|more\s+than|minimum(?:\s+of)?)\s+)?\b(?:\d{{1,4}}\s*(?:to|-)\s*)?({_COUNT})\s*\+?\s*-?\s*{PEOPLE}\b")
-_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
+_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|(?:class|group|team|party|course|batch)\s+of(?!\s+20\d\d))\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
 # "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"
@@ -383,7 +386,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("fits fit seats seat holds hold takes size age year page part week day nr test team bus bed bike lane line row door gate step unit to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:
