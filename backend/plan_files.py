@@ -63,7 +63,7 @@ def has_room_for_nets() -> bool:
 
 
 def read_plan(name: str, data: bytes) -> List[Dict[str, Any]]:
-    """The sheets of a file: {"name", "picture" (JPEG as base64), "size", "rooms", "texts", "metre", "metre_from", "door"}."""
+    """The sheets of a file: {"name", "picture" (JPEG as base64), "size", "rooms", "texts", "metre", "metre_from", "door", "no_net" (why the rules had to read it alone, or nothing)}."""
     return [dict(sheet) for sheet in read_apart(checked_kind(name, data), data, "backend.plan_files", SECONDS, MEMORY, CORES)]
 
 
@@ -93,6 +93,7 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
     from backend.pictures import jpeg
     from backend.plan_labels import read_and_used
     from backend.plan_sight import find
+    from backend.wall_model import why_not
 
     began = time.monotonic()
     plans = find(picture, flat)  # rooms and words have their place in a picture of 1600 pixels, also where a larger one is kept to read the names in
@@ -105,7 +106,7 @@ def _sheets(name: str, picture: Any, flat: bool, texts: Iterable[Text] = (), met
         sheets.append({
             "name": name, "picture": base64.b64encode(jpeg(plan.picture if plan.fine is None else plan.fine, 72 if plan.fine is None else 64)).decode(), "size": list(plan.picture.shape[::-1]), "wall": round(plan.wall, 1), "door": plan.door, "rooms": plan.rooms,
             "texts": [[t, round((x - left) * zoom, 1), round((y - top) * zoom, 1), round(h * zoom, 1)] for t, x, y, h in words if _nearest(boxes, x, y) == n],
-            "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else ""})
+            "metre": round(metre * zoom, 3) if flat else 0.0, "metre_from": metre_from if flat else "", "no_net": why_not()})
         if plan.openings is not None:  # somebody looked for doors, windows and stairs
             sheets[-1].update(openings=[[kind, *(round(v, 1) for v in ends), sure] for kind, *ends, sure in plan.openings], stairs=[[round(v, 1) for v in box] for box in plan.stairs or []])
         if not flat and len(plan.rooms) > 1 and time.monotonic() - began < TIME_FOR_WORDS:  # a picture has no words of its own: they are read

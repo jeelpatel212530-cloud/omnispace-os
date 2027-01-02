@@ -57,6 +57,7 @@ At most 10 MB, 80 million pixels, 8 floors in one file, 400 rooms. A file with m
 
 The nets need a server with at least 1 GB of memory, and while a picture is read up to 700 MB of it. On a smaller one, such as the free plan of Render with 512 MB, OmniSpace does not start them: plans are then read by the rules alone,
 and the names in photos are typed. No graphics card is needed.
+Whenever the net of the walls cannot run, a note beside the plan says so and why: too little memory, its file is missing, or the package onnxruntime is not installed.
 
 ## How well it works
 

@@ -176,6 +176,8 @@ class BuildingPlans:
             notes.append({"kind": "assumed", "text": "No clear walls were found, so a language model said where the rooms are. Compare every room with the drawing."})
         elif len(sheets) < len(read):
             notes.append({"kind": "unread", "text": f"{len(read) - len(sheets)} of {len(read)} pages show no floor plan and were left out."})
+        if why := next((s["no_net"] for s in read if s.get("no_net")), ""):
+            notes.insert(0, {"kind": "assumed", "text": f"The older reader had to read this drawing, because the newer one cannot run on this server: {why}. The older one makes more mistakes and reads no words in a picture, so compare every room."})
         layout, pictures, lowest, more = self._layout_of(sheets, seen, length)
         layout["size_guessed"] = any(n["kind"] == "conflict" and n["text"].startswith("How large") for n in more)
         notes += more

@@ -5,10 +5,11 @@ import os
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
 
-from backend import file_reading
+from backend import file_reading, plan_files, wall_model
 from backend.assistant_model import _other_language, numbers_in
 from backend.knowledge import Knowledge, Passage
 from backend.plan_files import read_plan
@@ -112,6 +113,20 @@ class TestFiles(DrawingCase):
                 self.assertEqual(plan["size_guessed"], not sure)
         plan = self.read("house.dxf", dxf(None, 1 / 0.3048), length=32)
         self.assertFalse(plan["size_guessed"])
+
+    def test_it_says_when_the_older_reader_had_to_do_the_work(self) -> None:
+        """Without onnxruntime, its file or enough memory the rules read alone. Nobody was told, and the drawing only seemed to be a bad one."""
+        older = [n["text"] for n in self.read("plan.pdf", pdf(more=0))["notes"] if "older reader" in n["text"]]
+        self.assertEqual(len(older), 0 if wall_model.can_see() else 1, older)
+        for what, missing in ((patch.object(wall_model, "FILE", Path("/nowhere/walls.onnx")), "file"), (patch.object(wall_model, "has_room_for_nets", lambda: False), "memory"), (patch.dict(sys.modules, onnxruntime=None), "onnxruntime")):
+            with self.subTest(missing), what:
+                wall_model._net.cache_clear()
+                self.addCleanup(wall_model._net.cache_clear)
+                with patch("backend.building_plans.read_plan", lambda name, data: plan_files._pdf(data)):  # in this process, where something can be taken away
+                    notes = self.read(f"{missing}.pdf", pdf(more=0))["notes"]
+                older = [n["text"] for n in notes if "older reader" in n["text"]]
+                self.assertEqual(len(older), 1, notes)
+                self.assertIn(missing, older[0])
 
     def test_a_simple_pdf_keeps_its_words(self) -> None:
         for more in (0, 5, 45):

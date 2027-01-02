@@ -81,6 +81,13 @@ def can_see() -> bool:
     return _net() is not None
 
 
+def why_not() -> str:
+    """What is missing here for the net to look at a plan, or nothing."""
+    if can_see():
+        return ""
+    return "there is less than 1 GB of memory" if not has_room_for_nets() else "the file backend/models/walls.onnx is missing" if not FILE.is_file() else "the package onnxruntime is not installed"
+
+
 def shares(picture: Grey, side: int = SIDE) -> Optional[np.ndarray]:
     """For each kind the share of sureness at each pixel, in a smaller picture of the same form."""
     net = _net()
