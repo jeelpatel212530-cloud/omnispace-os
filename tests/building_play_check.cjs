@@ -252,6 +252,7 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
         c.dispatch("change");
         if (JSON.stringify(editor.draft.looks) !== before) at_once += 1;
       }
+      for (const s of body().querySelectorAll(".edit-slider")) is(s.querySelector("input").getAttribute("aria-valuetext") === s.querySelector("output").textContent, `${label}: what is read out is not what is written`);
       const away = body().querySelectorAll("button").find((x) => /^Take /.test(x.textContent));
       if (away) { away.click(); const back = labels().find((l) => /^Bring (it|them) back$/.test(l)); is(back, `${label} does not come back`); if (back) on(back); }
       if (label.startsWith("Lamp")) on(labels().find((l) => /^Reset /.test(l)));

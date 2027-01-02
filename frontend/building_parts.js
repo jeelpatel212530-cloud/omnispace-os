@@ -87,9 +87,9 @@ const buildingParts = (() => {
       const value = mine ?? start;
       const [low, high] = [spec.low, key === "dx" || key === "dy" ? Math.min(spec.high, 12) : spec.high];
       const said = node("output", {}, "");
-      const tell = (v) => { said.textContent = `${v}${spec.unit ? ` ${spec.unit}` : ""}`; };
       const range = node("input", { type: "range", min: key === "dx" || key === "dy" ? -high : low, max: high, step: spec.step, value, data: { "aria-label": spec.label } });
       range.value = value;
+      const tell = (v) => { said.textContent = `${v}${spec.unit ? ` ${spec.unit}` : ""}`; range.setAttribute("aria-valuetext", said.textContent); }; // somebody may have said 2.43 m: the slider stands beside it, and says it
       tell(value);
       let timer = 0;
       range.addEventListener("input", () => { tell(Number(range.value)); clearTimeout(timer); timer = setTimeout(() => preview(key, Number(range.value)), 90); });

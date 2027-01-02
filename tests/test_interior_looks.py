@@ -80,13 +80,13 @@ class TestInWords(unittest.TestCase):
 
     def test_what_people_say(self) -> None:
         for text, wanted in (
-            ("Make all windows on floor 2 wider", {("window", "floor:2"): {"wide": 2.43}}), ("make the windows in the library 3 m wide", {("window", self.of("library")): {"wide": 3.0}}), ("give the library wooden walls", {("wall", self.of("library")): {"surface": "panels"}}),
+            ("Make all windows on floor 2 wider", {("window", "floor:2"): {"wide": 2.45}}), ("make the windows in the library 3 m wide", {("window", self.of("library")): {"wide": 3.0}}), ("give the library wooden walls", {("wall", self.of("library")): {"surface": "panels"}}),
             ("make the library windows bigger", {("window", self.of("library")): {"size": 1.35}}), ("make it evening", {("sky", "building"): {"as": "evening"}}), ("make it night outside", {("sky", "building"): {"as": "night"}}), ("remove all posters", {("poster", "building"): {"gone": True}}),
             ("put grass on the roof", {("roof", "building"): {"surface": "grass"}}), ("make the trees twice as big", {("thing:tree", "building"): {"size": 2.0}}), ("turn the lamps in every classroom #ff0000", {("lamp", "kind:classroom"): {"color": "#ff0000"}}),
             ("make the outside of the building brick", {("facade", "building"): {"surface": "brick"}}), ("I want glass doors on the second floor", {("door", "floor:2"): {"as": "glass"}}), ("make the tables in the canteen marble", {("thing:canteen_table", self.of("canteen")): {"surface": "marble"}}),
             ("close the curtains in the seminar room", {("curtain", self.of("seminar_room")): {"shut": 1.0}}), ("replace the chairs in the seminar room with office chairs", {("thing:green_chair", self.of("seminar_room")): {"as": "office_chair"}}),
             ("make the windows on the north side bigger", {("window", "side:N"): {"size": 1.35}}), ("give every room round lamps", {("lamp", "building"): {"as": "round"}}), ("paint the stairs red", {("stairs", "building"): {"color": COLOURS["red"]}}),
-            ("make the windows on floor 1 wider and paint all doors blue and make it cloudy", {("window", "floor:1"): {"wide": 2.43}, ("door", "building"): {"color": COLOURS["blue"]}, ("sky", "building"): {"as": "cloudy"}}),
+            ("make the windows on floor 1 wider and paint all doors blue and make it cloudy", {("window", "floor:1"): {"wide": 2.45}, ("door", "building"): {"color": COLOURS["blue"]}, ("sky", "building"): {"as": "cloudy"}}),
         ):
             with self.subTest(text=text):
                 self.assertEqual(self.said(text)[0], wanted)
@@ -96,7 +96,7 @@ class TestInWords(unittest.TestCase):
         made, told = self.said("make the chairs red", here="101")
         self.assertEqual(made, {("thing:desk_for_two", room): {"colors": {"2b67ad": COLOURS["red"]}}, ("thing:teacher_desk", room): {"colors": {"2a3038": COLOURS["red"]}}})
         self.assertEqual(told, "The chairs in 101, Classroom: in another colour.")
-        self.assertEqual(self.said("make the windows wider", here="101")[1], "The windows in 101, Classroom: width 2.43 m.")
+        self.assertEqual(self.said("make the windows wider", here="101")[1], "The windows in 101, Classroom: width 2.45 m.")
 
     def test_one_wish_after_the_other(self) -> None:
         first = wish("make all windows red", {}, self.parts, {})["content"]
@@ -106,6 +106,41 @@ class TestInWords(unittest.TestCase):
         self.assertNotIn("looks", wish("reset all windows", one, self.parts, {})["content"])
         gone = wish("remove all posters", {}, self.parts, {})["content"]
         self.assertNotIn("looks", wish("bring back all posters", gone, self.parts, {})["content"])
+
+    def test_what_was_said_about_less_stays(self) -> None:
+        one = wish("make the windows in room 101 blue", {}, self.parts, {})["content"]
+        for more in ("make the windows green", "make the windows on floor 1 green"):
+            made = wish(more, one, self.parts, {})
+            self.assertEqual([x["set"] for x in made["content"]["looks"]], [{"color": COLOURS["blue"]}, {"color": COLOURS["green"]}])
+            self.assertIn("Some have a setting of their own and keep it", made["said"])
+        self.assertNotIn("keep it", wish("make the windows green", {}, self.parts, {})["said"])
+        gone = wish("remove all posters", {}, self.parts, {})["content"]
+        back = wish("bring back the posters in room 101", gone, self.parts, {})["content"]["looks"]
+        self.assertEqual([x["set"] for x in back], [{"gone": True}, {"gone": False}])  # only those, and the others stay away
+
+    def test_dark_and_light_materials(self) -> None:
+        room = "room:" + next(p["id"] for p in self.parts if p["code"] == "101")
+        made, told = self.said("Make the desks in this room dark wood and a little wider.", here="101")
+        for desk in ("desk_for_two", "teacher_desk"):
+            self.assertEqual((made[(f"thing:{desk}", room)]["surface"], made[(f"thing:{desk}", room)]["color"]), ("wood", part_words.SHADES["wood"][0]))
+        self.assertIn("dark wood", told)
+        purple = {"looks": [_look("thing:teacher_desk", room, color="#895da9")]}
+        self.assertEqual(self.said("make the desks here dark wood", purple, here="101")[0][("thing:teacher_desk", room)]["color"], part_words.SHADES["wood"][0])
+        self.assertEqual(self.said("make the walls of the library light stone")[0], {("wall", self.of("library")): {"surface": "stone", "color": part_words.SHADES["stone"][1]}})
+        made, told = self.said("make the chairs in the seminar room dark cloth")
+        self.assertEqual(list(made.values()), [{"surface": "cloth"}])
+        self.assertIn("Not done: I do not know how dark cloth looks", told)  # said, and not left out without a word
+        self.assertEqual(self.said("make the tables in the library dark blue")[0][("thing:reading_table", self.of("library"))], {"color": COLOURS["dark blue"]})
+
+    def test_a_number_in_words_is_one_of_the_slider(self) -> None:
+        for text in ("make the windows a little wider", "make the windows wider", "make the lamps a lot bigger", "make the desks a little smaller", "make the skirting a little higher", "raise the boards a little", "make the trees much taller"):
+            for (what, _), values in self.said(text)[0].items():
+                table = looks.kind_of(what)["set"]
+                for key, value in values.items():
+                    steps = (value - table[key]["low"]) / table[key]["step"]
+                    self.assertAlmostEqual(steps, round(steps), 6, f"{text}: {what} {key} {value}")
+                    self.assertNotEqual(value, table[key]["start"], text)
+        self.assertEqual(self.said("make the windows in the library 2.43 m wide")[0], {("window", self.of("library")): {"wide": 2.43}})  # who says a number gets it
 
     def test_what_cannot_be_is_said(self) -> None:
         for text, here, says in (("take the sofa away", "101", "there is no sofa in 101"), ("make the door in room 101 wider", "", "comes from the plan"), ("make the lamps on floor 9 blue", "", "no floor 9"), ("make the windows in the swimming pool wider", "", "no room called"),

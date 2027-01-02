@@ -500,16 +500,23 @@ const architectView = (() => {
     }
     const ground = (x, y, z, deep = 4) => { const d = hitOf(x, y + STEP_UP, z, 0, -1, 0, deep + STEP_UP); return Number.isFinite(d) ? y + STEP_UP - d : null; };
     const isFree = (x, y, z, dx, dz, long) => ![STEP_UP + 0.05, 1.1, EYE].some((h) => hitOf(x, y + h, z, dx, 0, dz, long) < long);
+    const steps = () => [(held.has("ahead") ? 1 : 0) - (held.has("behind") ? 1 : 0), (held.has("stepRight") ? 1 : 0) - (held.has("stepLeft") ? 1 : 0)];
     function move(dt) {
       if (mode !== "walk") {
         const by = dt * 1.6;
         if (held.has("left")) eye.yaw += by; if (held.has("right")) eye.yaw -= by;
         if (held.has("forward")) eye.pitch = Math.min(1.55, eye.pitch + by); if (held.has("back")) eye.pitch = Math.max(-1.2, eye.pitch - by);
+        const [f, s] = steps();
+        eye.at.x += (-Math.sin(eye.yaw) * f + Math.cos(eye.yaw) * s) * eye.far * dt * 0.5;
+        eye.at.z += (-Math.cos(eye.yaw) * f - Math.sin(eye.yaw) * s) * eye.far * dt * 0.5;
         return;
       }
       if (held.has("left")) feet.yaw -= dt * 1.7;
       if (held.has("right")) feet.yaw += dt * 1.7;
-      const [f, s] = [(held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0), (held.has("stepRight") ? 1 : 0) - (held.has("stepLeft") ? 1 : 0)];
+      if (held.has("up")) feet.pitch = Math.min(1.3, feet.pitch + dt);
+      if (held.has("down")) feet.pitch = Math.max(-1.3, feet.pitch - dt);
+      let [f, s] = steps();
+      f += (held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0);
       if (!f && !s) return;
       const pace = dt * (held.has("fast") ? 5 : 2.3) / Math.hypot(f, s);
       walk((Math.sin(feet.yaw) * f + Math.cos(feet.yaw) * s) * pace, (-Math.cos(feet.yaw) * f + Math.sin(feet.yaw) * s) * pace);
@@ -566,7 +573,7 @@ const architectView = (() => {
     let moved = 0;
     let spread = 0;
     let started = 0;
-    const KEYS = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "left", ArrowRight: "right", w: "forward", s: "back", a: "stepLeft", d: "stepRight", q: "left", e: "right", Shift: "fast" };
+    const KEYS = { ArrowUp: "forward", ArrowDown: "back", ArrowLeft: "left", ArrowRight: "right", w: "ahead", s: "behind", a: "stepLeft", d: "stepRight", q: "left", e: "right", PageUp: "up", PageDown: "down", Shift: "fast" };
     const pan = (dx, dy) => {
       const by = (eye.far * 2 * Math.tan((45 * Math.PI) / 360)) / (canvas.clientHeight || 1);
       const side = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
@@ -619,6 +626,7 @@ const architectView = (() => {
       keydown(e) {
         if (e.key === "+" || e.key === "=") { zoom(0.85); return; }
         if (e.key === "-") { zoom(1.18); return; }
+        if (e.key === "Enter") { const box = canvas.getBoundingClientRect(); press(box.left + box.width / 2, box.top + box.height / 2); return; } // what the cross in the middle is on
         const does = KEYS[e.key] || KEYS[e.key.toLowerCase()];
         if (!does || e.metaKey || e.ctrlKey || e.altKey) return;
         e.preventDefault();
@@ -639,6 +647,7 @@ const architectView = (() => {
       showDrawing, showModel, setPictures, press, home, setMode, unmark,
       get mode() { return mode; },
       get feet() { return { ...feet }; },
+      looksAt: () => ({ x: eye.at.x, y: eye.at.y, z: eye.at.z }),
       get shown() { return shown; },
       groups() { // with how much of each there is on the floor one looks at
         if (!shown) return [];

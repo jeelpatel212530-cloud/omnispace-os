@@ -153,11 +153,11 @@
     drawLayers();
     drawMode(view.mode);
     if (!stay) tell(null);
-    says(placing ? `Press the place on the floor where "${placing.name}" was taken.` : made.parts.length ? hint() : "Nothing of these drawings can be raised yet. Say below what the layers are.");
+    says(placing ? `Press the place on the floor where "${placing.name}" was taken.${isCoarse ? "" : " With the keyboard: W A S D move the building until the place is under the cross, then Enter."}` : made.parts.length ? hint() : "Nothing of these drawings can be raised yet. Say below what the layers are.");
   }
   const isCoarse = matchMedia("(pointer: coarse)").matches;
-  const hint = () => (space?.mode === "walk" ? (isCoarse ? "Drag to look around, hold an arrow to walk, press twice on the floor to go there." : "Arrow keys or W A S D to walk, drag to look around, press twice on the floor to go there.")
-    : space?.mode === "measure" ? "Press two places. Corners are found by themselves." : `Drag to turn, ${isCoarse ? "two fingers to move and come closer" : "the wheel to come closer, Shift and drag to move"}. Press anything to see what it is.`);
+  const hint = () => (space?.mode === "walk" ? (isCoarse ? "Drag to look around, hold an arrow to walk, press twice on the floor to go there." : "Arrow keys or W A S D to walk, drag or Page up and Page down to look around, press twice on the floor to go there. Enter: what the cross is on.")
+    : space?.mode === "measure" ? "Press two places. Corners are found by themselves." : `Drag to turn, ${isCoarse ? "two fingers to move and come closer" : "the wheel to come closer, Shift and drag to move"}. Press anything to see what it is.${isCoarse ? "" : " With the keyboard: arrows turn, W A S D move, Enter asks what the cross is on."}`);
 
   // ---- a model -------------------------------------------------------------------------------------------------------------------------------------------
   async function bytesOf(file) {
@@ -203,7 +203,7 @@
     const one = held.get(file.file_id);
     one.address ||= URL.createObjectURL(blob);
     if (mine !== asked) return;
-    pictures ||= architectPictures.make($("archAround"), { onPoint: usePoint, onPlace: newPoint });
+    pictures ||= architectPictures.make($("archAround"), { onPoint: usePoint, onPlace: newPoint, onStop: () => says("") });
     if (!await pictures.show(one.address, file, project.points.filter((p) => p.file === file.file_id), (id) => fileOf(id)?.name || "")) return;
     $("archLook").dataset.shown = what;
     tell(null);
@@ -509,7 +509,7 @@
     return "It is gone.";
   };
   actions.archShow = ({ id }) => { what = id; placing = null; show(); $("archLook").scrollIntoView({ block: "nearest" }); };
-  actions.archPoint = () => { const on = !pictures?.choosing; pictures?.choose(on); says(on ? "Press the place in the picture where the point should be." : ""); };
+  actions.archPoint = () => { const on = !pictures?.choosing; pictures?.choose(on); says(on ? `Press the place in the picture where the point should be.${isCoarse ? "" : " With the keyboard: the arrow keys move the cross, Enter puts the point there, Escape ends it."}` : ""); };
   actions.archPointGone = async ({ id }) => { await change({ do: "point", point: id }); };
   actions.archZoom = ({ by }) => pictures?.zoom(Number(by));
   actions.archPlace = () => { placing = fileOf(what); what = "drawings"; $("archLook").dataset.shown = ""; show(); };

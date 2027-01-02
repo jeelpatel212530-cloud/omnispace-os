@@ -51,6 +51,10 @@ MATERIALS = {
     "plaster": r"plaster(?:ed)?", "paint": r"paint", "stripes": r"stripes|striped", "metal": r"metal|steel|iron", "mirror": r"mirrors?|mirrored", "glass": r"glass", "cloth": r"cloth|fabric|leather", "gloss": r"shiny|glossy", "matt": r"matt?e?", "chrome": r"chrome",
     "red_carpet": r"red carpet", "carpet": r"(?:blue )?carpet", "terrazzo": r"terrazzo", "vinyl": r"vinyl", "rubber": r"rubber", "sand": r"sand|desert", "gravel": r"gravel|pebbles", "grass": r"grass|green roof", "paving": r"paving(?: stones)?|cobbles?", "soil": r"soil|earth",
 }
+SHADES = {  # (dark, light) of a material that people call so. What is not here is said, and not guessed
+    "wood": ("#5b3a22", "#d8b98c"), "planks": ("#5b3a22", "#d8b98c"), "panels": ("#5b3a22", "#d8b98c"), "brick": ("#6e3b2e", "#c98f72"), "stone": ("#5d6064", "#d8d5cd"), "concrete": ("#5d6064", "#d3d3cf"),
+    "marble": ("#3a3d42", "#ece9e2"), "metal": ("#4a4f55", "#cdd2d7"), "tiles": ("#565b61", "#e9eaea"), "small_tiles": ("#565b61", "#e9eaea"),
+}
 _KINDS = {"lamp": {"round": r"round", "tube": r"tubes?|neon", "pendant": r"hanging|pendants?", "spots": r"spots?|spotlights?", "panel": r"panels?|flat"}, "door": {"glass": r"glass", "plain": r"plain|smooth", "stairs": r"small windows?", "room": r"panel(?:l?ed)?s?"},
           "board": {"chalk": r"chalk|black ?boards?", "marker": r"marker|white ?boards?", "slide": r"slides?", "none": r"empty|blank|clean"}, "sky": {"night": r"nights?(?: ?time)?|dark outside", "evening": r"evening|sunset|dusk", "morning": r"morning|sunrise|dawn", "cloudy": r"cloudy|grey|overcast|rainy", "day": r"day(?: ?time| ?light)?|sunny|noon"}}
 _SIDES = {"N": r"back|north(?:ern)?", "E": r"right|east(?:ern)?", "S": r"front|south(?:ern)?", "W": r"left|west(?:ern)?"}
@@ -137,6 +141,8 @@ def step(clause: str, colour_of: Any) -> Optional[Step]:
     colour = code[0] if code and does not in ("remove", "delete", "hide") else colour_of(re.sub(r"\bred carpet\b", "", f"{rest} {other}")) if does not in ("remove", "delete", "hide") else ""
     material, size = _material(re.sub(r"\bgreen (?=roof)", "", before + " | " + after) if not other else other), _size(low)
     new: Dict[str, Any] = {}
+    shade, unknown = _shade(low, material) if not colour else ("", "")
+    colour = colour or shade
     kind = what[0].partition(":")[0]
     if does in ("remove", "delete", "take away", "take out", "take down", "take", "hide"):
         new["gone"] = True
@@ -163,7 +169,7 @@ def step(clause: str, colour_of: Any) -> Optional[Step]:
         new[size.key] = size
     if not new or kind == "wall" and set(new) <= {"color", "lower"} or kind == "floor" and set(new) == {"surface"} and material in ("tiles", "small_tiles", "wood", "carpet", "red_carpet", "vinyl", "rubber", "terrazzo"):
         return None  # painting a room and choosing its floor is there already
-    return {"do": "part", "what": what, "where": _where(before, after), "all": bool(re.search(r"\b(?:all|every|each|whole)\b", rest)), "set": new, "said": first[0], "text": rest, "lead": re.sub(r"\b(?:all|every|each|the|our|of)\b", " ", before).strip()}
+    return {"do": "part", "what": what, "where": _where(before, after), "all": bool(re.search(r"\b(?:all|every|each|whole)\b", rest)), "set": new, "same": bool(re.search(r"\b(?:all|every|each|whole)\b", rest)), "unknown": unknown, "said": first[0], "text": rest, "lead": re.sub(r"\b(?:all|every|each|the|our|of)\b", " ", before).strip()}
 
 
 def _last(pattern: "re.Pattern[str]", text: str) -> Optional["re.Match[str]"]:
@@ -188,11 +194,20 @@ def _parts(name: str, rest: str) -> List[str]:
 
 def _where(before: str, after: str) -> str:
     text = f"{after} | {before}"
-    if m := re.search(r"\b(?:in|on|of|at|inside) ((?:the |all |every |each |our )*[^|]+?)(?= (?:to|with|into|twice|\d+ ?(?:m|cm|%|times|x)\b|a (?:little|bit|lot)|much|wider|bigger|larger|smaller|taller|higher|lower|narrower|brighter|dimmer|red|blue|green|white|black|grey|gray|yellow|orange|pink|purple|brown|beige|cream|navy|turquoise|light|dark|wood\w*|brick\w*|marble|stone|glass|metal|round|hanging|#)\b| \||$)", text):
+    if m := re.search(r"\b(?:in|on|of|at|inside) ((?:the |all |every |each |our )*[^|]+?)(?= (?:to|with|into|twice|\d+(?:[.,]\d+)? ?(?:m|cm|%|times|x)\b|a (?:little|bit|lot)|much|wider|bigger|larger|smaller|taller|higher|lower|narrower|brighter|dimmer|red|blue|green|white|black|grey|gray|yellow|orange|pink|purple|brown|beige|cream|navy|turquoise|light|dark|wood\w*|brick\w*|marble|stone|glass|metal|round|hanging|#)\b| \||$)", text):
         return m[1].strip()
     if re.search(r"\b(?:here|this room)\b", text):
         return "here"
     return ""
+
+
+def _shade(text: str, material: str) -> Tuple[str, str]:
+    """(colour, what is not known) for "dark wood". Both are empty if nobody has said how dark it should be."""
+    m = re.search(rf"\b(dark|light|pale|bright)(?:er)? (?:{MATERIALS[material]})\b", text) if material else None
+    if not m:
+        return "", ""
+    known = SHADES.get(material)
+    return (known[0 if m[1] == "dark" else 1], "") if known else ("", f"I do not know how {m[0]} looks. Say a colour as well")
 
 
 # ---- from a step to the draft --------------------------------------------------------------------------------------------------------------
@@ -247,7 +262,7 @@ def take(draft: Dict[str, Any], said: Mapping[str, Any], find: Any, colours: Map
     kinds = [str(w) for w in (given if isinstance(given, list) else [given])]
     wanted: Mapping[str, Any] = dict(said["set"]) if isinstance(said.get("set"), Mapping) else {}
     looks: List[Dict[str, Any]] = [{**one, "set": dict(one["set"])} for one in draft.get("looks") or []]
-    done, told, missing = False, "", ""
+    done, told, missing, kept = False, "", "", False
     news: Dict[str, Any] = {}
     for what in kinds:
         table = kind_of(what)["set"]
@@ -284,10 +299,15 @@ def take(draft: Dict[str, Any], said: Mapping[str, Any], find: Any, colours: Map
                     continue
                 now = mine["set"].get(key)
                 for one in looks:
-                    if one["what"] == what and one is not mine and _within(where, one, parts):
-                        one["set"].pop(key, None)
+                    if one["what"] == what and one is not mine and key in one["set"] and _within(where, one, parts):
+                        if said.get("same"):  # "all windows": then it is all of them
+                            one["set"].pop(key)
+                        else:
+                            kept = True
                 if value is None:
                     mine["set"].pop(key, None)
+                    if key == "gone" and any(one["what"] == what and one is not mine and one["set"].get("gone") and _within(one["where"], mine, parts) for one in looks):
+                        mine["set"][key] = False  # more than these were taken away, and the others stay away
                 else:
                     mine["set"][key] = _worked_out(key, value, now, table[key])
             if mine not in looks:
@@ -315,11 +335,12 @@ def take(draft: Dict[str, Any], said: Mapping[str, Any], find: Any, colours: Map
         return "", missing or "this cannot be changed"
     label = str(said.get("said") if kinds != ["sky"] else "the sky")
     label = label if label.startswith("the ") else f"the {label}"
+    keep = ". Some have a setting of their own and keep it" if kept else ""
     if wanted.get("gone") is True or "gone" in wanted or wanted.get("reset"):
         how = "taken away" if wanted.get("gone") is True else "back" if "gone" in wanted else "as at first"
-        return f"{label}{told} {'are' if label.endswith('s') else 'is'} {how}", ""
+        return f"{label}{told} {'are' if label.endswith('s') else 'is'} {how}{keep}", ""
     now_is = ", ".join(_told(spec, value, colours) for spec, value in news.values()) or "in another colour"
-    return f"{label}{told}: {now_is}", ""
+    return f"{label}{told}: {now_is}{keep}", str(said.get("unknown") or "")
 
 
 def _told(spec: Mapping[str, Any], value: Any, colours: Mapping[str, str]) -> str:
@@ -327,7 +348,8 @@ def _told(spec: Mapping[str, Any], value: Any, colours: Mapping[str, str]) -> st
     if spec["is"] == "number":
         return f"{label} {value:g}{' ' if spec['unit'] else ''}{spec['unit']}"
     if spec["is"] == "colour":
-        return f"{label} {next((name for name, code in colours.items() if code == value), value)}"
+        names = {**{code: f"{('dark', 'light')[n]} {material.replace('_', ' ')}" for material, codes in reversed(SHADES.items()) for n, code in enumerate(codes)}, **{code: name for name, code in reversed(colours.items())}}
+        return f"{label} {names.get(value, value)}"
     return f"{label} {spec['options'][value].lower()}" if spec["is"] == "choice" and value in spec["options"] else f"{label} {value}"
 
 
@@ -369,7 +391,12 @@ def _worked_out(key: str, value: Any, now: Any, spec: Mapping[str, Any]) -> Any:
         new = start * value.much
     else:
         new = start + (0.25 if value.much > 1 else -0.25)  # higher or lower than nothing: a hand's width more
-    return round(max(spec["low"], min(spec["high"], new)), 2)
+    if value.metres:
+        return round(max(spec["low"], min(spec["high"], new)), 2)
+    step = spec["step"]  # a number that the slider has as well, and never the one from before
+    many = round((new - start) / step) or (1 if new > start else -1)
+    new = spec["low"] + round((start - spec["low"]) / step + many) * step
+    return round(max(spec["low"], min(spec["high"], new)), 3)
 
 
 def from_model(given: Mapping[str, Any]) -> Step:
