@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from backend import campus_program
 from backend.local_llm import LocalModel
-from backend.second_look import is_worth_it, says_the_same, showed_its_day, taken_from
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, showed_its_sum, taken_from
 from tests.test_knowledge import ModelCase
 
 CAMP = "Camp by the river. A tent for four people is 120 rupees a night. Firewood is sold in bundles at 35 rupees. The guard is paid 90 rupees by each group. The gate closes at 21:30."
@@ -110,6 +110,12 @@ class TestWhenItIsWorthIt(unittest.TestCase):
         self.assertFalse(is_worth_it("Which room is the film club in, and is it free now?", first, club, "", told))  # 14:12 is no number that it has reckoned
         self.assertEqual(taken_from(told, "The club meets in T18, and coming is free.", club), [])
         self.assertEqual(taken_from(["B20 has 30 seats."], "B20 is large enough.", club), ["B20 has 30 seats."])
+
+    def test_a_sum_that_it_showed(self) -> None:
+        workshop = {"Workshop.txt": "It costs 90 rupees each time, or 400 rupees for five times."}
+        self.assertTrue(showed_its_sum("You save 50 rupees by paying 400 rupees for five workshops instead of 90 rupees each time.", "How much do I save with the card for five workshops?", workshop))
+        self.assertFalse(showed_its_sum("You save 50 rupees.", "How much do I save with the card?", workshop))
+        self.assertFalse(showed_its_sum("It costs 90 rupees, or 400 rupees for five times.", "What does it cost?", workshop))
 
     def test_the_same(self) -> None:
         self.assertTrue(says_the_same("You pay 950 rupees for the 3 nights.", "It is 950 rupees.", "What do three nights cost?"))

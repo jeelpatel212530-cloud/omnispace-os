@@ -27,7 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
-from backend.second_look import is_worth_it, says_the_same, showed_its_day, taken_from, to_work_out
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, showed_its_sum, taken_from, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -775,7 +775,7 @@ def ask_model(
             thought_about.clear()
             asks = in_english or ("" if not_english(question) else question)
             asks = " ".join(re.findall(r"[^.!?]*\?", asks)) or asks
-            if thought.get("thought") and not re.search(r"\d", worked) and (_NOTHING.search(worked) or _NOTHING_ABROAD.search(worked)) and [w for w in set(re.findall(r"[a-z]{4,}", asks.lower())) if w not in _EVERYDAY and set(words(w)) and not _heard(w, " ".join(known[2:]))]:
+            if thought.get("thought") and not showed_its_sum(done.text, asks, sources) and not re.search(r"\d", worked) and (_NOTHING.search(worked) or _NOTHING_ABROAD.search(worked)) and [w for w in set(re.findall(r"[a-z]{4,}", asks.lower())) if w not in _EVERYDAY and set(words(w)) and not _heard(w, " ".join(known[2:]))]:
                 return ModelAnswer(say("unknown", question), done.tools, [], "")  # "How fast does the bus go?": it knows after thinking that 55 minutes are no answer, and no source has a word about fast
             if not worked and not second and once_more(done.text):  # it thought in circles, or there was no time left: then it is asked to go on, like a model that cannot think
                 second, seen_first, first = True, dict(sources), done.text

@@ -98,6 +98,16 @@ class TestRoomAnswers(ModelCase):
         self.assertNotIn("bookings", said)
         self.assertNotIn("A101 is", said)
 
+    def test_it_goes_on_with_a_time_or_the_largest(self) -> None:
+        for question, said in (("And what's on there tomorrow morning?", "A101"), ("And tomorrow morning?", "A101"), ("And is anything on tomorrow?", "A101 on")):
+            self.ask("How many seats does A101 have?")
+            answer = self.ask(question)["response"]
+            self.assertIn(said, answer, question)
+            self.assertNotIn("is a classroom", answer, question)
+        for question in ("And the biggest one?", "Which of them is the smallest?"):
+            self.ask("Which rooms are free now?")
+            self.assertIn("free room now is", self.ask(question)["response"], question)
+
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
         self.assertEqual(room_in_words("The largest free room now is K15 (48 seats), free until Sun 3 Jan, 10:00.", "Welcher freie Raum ist der größte?"), "K15 (48 Plätze) ist jetzt frei.")

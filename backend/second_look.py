@@ -63,6 +63,12 @@ def to_work_out(question: str, before: str, sources: Dict[str, str], name: str, 
     return [{"role": "system", "content": WORK_OUT.text.format(name=name, now=now)}, {"role": "user", "content": f"{documents}\n\n{sooner}Question: {question}"}]
 
 
+def showed_its_sum(first: str, question: str, sources: Dict[str, str]) -> bool:
+    """"You save 50 rupees by paying 400 for five workshops instead of 90 each time": one new number, and two or more of the documents that it comes from. Nothing known after thinking does not take that away."""
+    said, known, asked = _numbers(first), _numbers(" ".join(sources.values())), _numbers(question)
+    return len(said - known - asked) == 1 and len(said & known) >= 2
+
+
 def _days(text: str) -> set[str]:
     """The days of the week, and every number with the word after it: "13 March", "6 de febrero", "13. März"."""
     return weekdays_in(text) | {f"{n} {word.lower()}" for n, word in re.findall(r"(\d+)\.?\s+(?:de\s+|of\s+)?([^\W\d_]{3,})", digits(text))}

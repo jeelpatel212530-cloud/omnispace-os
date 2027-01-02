@@ -320,7 +320,7 @@ def without_what_is_said_again(before: str, said: str, now: datetime) -> str:
 
 
 _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|around|up\s+to|more\s+than|minimum(?:\s+of)?)\s+)?\b(?:\d{{1,4}}\s*(?:to|-)\s*)?({_COUNT})\s*\+?\s*-?\s*{PEOPLE}\b")
-_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
+_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|(?:class|group|team|party|course|batch)\s+of(?!\s+20\d\d))\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
 # "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"

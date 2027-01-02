@@ -153,11 +153,12 @@ _FREE = re.compile(r"\b(?:free|available|availability|empty|vacant|unoccupied|un
 _BUSY = re.compile(r"\b(?:in\s+use|busy|occupied|booked|taken|full|used)\b")
 _SEARCH = re.compile(
     r"\b(?:find|search|need|looking\s+for|look\s+for|suggest|recommend|which|what|any|list|show|get|give|want|available|somewhere)\b"
-    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|(?<!take )(?<!takes )(?<!took )(?<!taking )place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b|\bwhere\s+(?:could|can|would|might|should|do)\b.*\b(?:\d+\s+(?:\w+\s+)?(?:people|students|persons|guests)|\d+\s+of\s+us)\b"
+    r".*\b(?:rooms?|halls?|spaces?|classrooms?|labs?|auditoriums?|(?<!take )(?<!takes )(?<!took )(?<!taking )place|seats)\b|\bwhere\s+(?:can\s+(?:i|we)|(?:i|we)\s+can)\b|\bwhere\s+(?:could|can|would|might|should|do)\b.*\b(?:\d+\s+(?:\w+\s+)?(?:people|students|persons|guests)|\d+\s+of\s+us|(?:class|group|team|party)\s+of\s+\d+)\b"
 )
 # "Is it free now?", "Which building is it in?", "How many fit in there?", "Is that enough for 20 people?"
 _OF_THAT_ROOM = re.compile(r"\b(?:it|that(?=\s+(?:enough|too|free|big|large|small|taken|booked|in|on)\b)|there(?!\s+(?:a|an|any|something|anything|somebody|someone|anybody|anyone|another|one|room|space|enough|wi-?fi)\b)|that\s+room|this\s+one|the\s+room)\b")
-_ASKED_OF_A_ROOM = re.compile(r"\b(?:free|empty|available|taken|booked|busy|in\s+use|enough|seats?|chairs?|fit|projector|building|floor|house|block|big(?:ger)?|larger?|small(?:er)?|full|book|reserve|projectors?)\b|^(?:and\s+|so\s+)?(?:who|what|where)(?:'s|\s+is)\s+(?:in\s+|on\s+|happening\s+)?(?:it|there|in\s+(?:it|there)|that\s+room|the\s+room)\b(?:\s+(?:now|today|tomorrow|next|then))?\W*$")
+_ASKED_OF_A_ROOM = re.compile(r"\b(?:free|empty|available|taken|booked|busy|in\s+use|enough|seats?|chairs?|fit|projector|building|floor|house|block|big(?:ger)?|larger?|small(?:er)?|full|book|reserve|projectors?)\b|^(?:and\s+|so\s+)?(?:who|what|where)(?:'s|\s+is)\s+(?:in\s+|on\s+|happening\s+)?(?:it|there|in\s+(?:it|there)|that\s+room|the\s+room)\b(?:\s+(?:now|today|tomorrow|next|then|at|on|in|the|this|after|before|between|and|to|from|until|morning|afternoon|evening|noon|(?:mon|tues|wednes|thurs|fri|satur|sun)day|am|pm|[\d:.]+))*\W*$")
+_OF_THOSE_ROOMS = re.compile(r"^(?:and\s+)?(?:(?:which|what)(?:\s+(?:one|room|of\s+(?:them|those|these)))?(?:\s+is|'s)\s+)?the\s+(biggest|largest|smallest)(?:\s+(?:one|room|of\s+(?:them|those|these)))*\s*\W*$")
 _A_QUIET_PLACE = re.compile(r"^(?:is\s+there\s+|(?:i|we)\s+need\s+|any(?:where|\s+place)?\s*|find\s+(?:me|us)\s+)?(?:somewhere|anywhere|a\s+(?:quiet\s+)?place|a\s+(?:quiet\s+)?spot)?\s*to\s+(?:study|sit|work|meet|practi[cs]e|revise)\b")  # "Somewhere to study for two hours now?"
 _WHEN_FREE = re.compile(r"\b(?:when|until\s+when|till\s+when|how\s+long|next\s+free|free\s+next|what\s+time)\b")
 _ROOM_FACTS = re.compile(r"\b(?:how\s+many\s+(?:seats|people|students)(?!\s+(?:are|is)\s+in)|capacity|how\s+(?:big|large)|size|seats|(?:has|have|with|got)\s+(?:a\s+)?projector|tell\s+me\s+about|details?|what\s+(?:kind|type)|(?:which|what)\s+(?:building|block|house|floor)|in\s+(?:which|what)\s+(?:hall|wing))\b")
@@ -173,7 +174,7 @@ _WITH_PROJECTOR = re.compile(r"\bwith\s+(?:a\s+|the\s+)?projector\b")
 _MAY_I = re.compile(r".*?\b(?:can|could|would|will|may|shall|should|do|to)\s+(?:(?:you|i|we)\s+)?(?:please\s+)?")
 _CANNOT = re.compile(r"^(?:please\s+)?(?:close|open(?!\s+(?:repairs?|tickets?|work|faults?)\b)|reopen|lock|unlock|acknowledge|resolve|delete|remove|rename|add|create|edit|change|move|send|invite|approve)\b")
 _GREETING = re.compile(r"^(?:hi|hello|hey|good\s+\w+|thanks?(?:\s+you)?|help|what\s+can\s+(?:you|i)\s+(?:do|ask|say)|how\s+does\s+this\s+work)\b[\s\w]*[.!?]*$")
-_EXTREME = re.compile(r"\b(biggest|largest|smallest|most\s+(?:seats|people|students)|fewest\s+seats)\b")
+_EXTREME = re.compile(r"\b(biggest|largest|smallest|(?<!do )(?<!did )(?<!does )(?<!are )(?<!for )most\s+(?:seats|people|students)|fewest\s+seats)\b")
 _TIMETABLE = re.compile(r"\b(?:what|which|who|timetable|schedule|classes|class|lectures?|happening|going\s+on|programme|program|on|bookings?)\b")
 _IS_IT_OPEN = re.compile(r"^(?:and\s+)?(?:is|are|will)\s+(?:the|our|your)\s+(?:(?!class|lecture|lesson|seminar|booking|event)\w+\s+){1,4}(?:be\s+)?(?:open|closed|shut)\b")  # "Is the swimming pool open on Sunday?" asks for no classes
 _HOLIDAY = re.compile(r"\b(?:holidays?|days?\s+off|vacations?|chh?utti)\b|\bno\s+classes\b|\bdays?\s+without\s+classes\b")
@@ -479,7 +480,7 @@ class Rooms:
             if not small_words & set(words) and words[0] != "a":
                 named = [b for b in self.buildings if set(words) <= set(re.findall(r"[a-z0-9]+", b["name"].lower()))]
                 return named, None if named else m.group(1)
-        general = {"block", "building", "campus", "academic", "wing", "main", "center", "centre", "tower", "annex", "hall", "department", "college", "university"}
+        general = {"block", "building", "campus", "academic", "wing", "main", "center", "centre", "tower", "annex", "annexe", "house", "hall", "department", "college", "university"}
         found = [
             b for b in self.buildings
             if any(len(w) >= 4 and w not in general and re.search(rf"\b{w}\b", text) and a_name_of_its_own(w, b["name"]) for w in re.findall(r"[a-z0-9]+", b["name"].lower()))
@@ -646,7 +647,8 @@ class AICopilotAgent:
         if private:
             kept.update(prompt=ABOUT_ATTENDANCE, response=ABOUT_ATTENDANCE, tool_traces=[{"tool": answer.tool, "args": {}, "rbac_status": allowed}])
         else:
-            kept["words"] = self._seal(tenant_id, {"prompt": prompt, **({"meant": going_on} if going_on else {}), "response": answered_from(answer.sources) if answer.sources else answer.text})
+            a_room = Rooms(self.store, tenant_id).named(reading.plain(answer.text)) if answer.sources else []  # "in T04", from a document: "And how many people fit in it?" may follow
+            kept["words"] = self._seal(tenant_id, {"prompt": prompt, **({"meant": going_on} if going_on else {}), **({"room": a_room[0]["code"]} if len(a_room) == 1 else {}), "response": answered_from(answer.sources) if answer.sources else answer.text})
         self.store.copilot_audit.insert(0, kept)
         return {
             **record, "private": private, "intent": answer.intent, "changed": answer.changed, "ui_action": answer.ui_action,
@@ -717,13 +719,22 @@ class AICopilotAgent:
         """The question before, with the day, the time or the room of this one."""
         last = next((r for r in self.store.copilot_audit if person and r["tenant_id"] == a.tenant_id and r.get("person") == person), None)
         of_it = _OF_THAT_ROOM.search(a.text) if _ASKED_OF_A_ROOM.search(a.text) else None
-        if not last or utc_now() - parse_iso(last["timestamp"]) > REMEMBERED or not (of_it or _GOES_ON.match(a.text)):
+        of_them = _OF_THOSE_ROOMS.match(a.text)
+        if not last or utc_now() - parse_iso(last["timestamp"]) > REMEMBERED or not (of_it or of_them or _GOES_ON.match(a.text)):
             return None
         words = self._open(a.tenant_id, last.get("words"))
+        if of_them:  # "Which rooms are free tomorrow at 10?" - "And the biggest one?"
+            sooner = reading.plain(words.get("meant") or words.get("prompt", ""))
+            sooner = reading.plain(in_english(sooner) or sooner)
+            if not _FREE.search(sooner) or not re.search(r"\b(?:which|what|any|are\s+there|is\s+there|list|show)\b[^?]*\b(?:rooms?|halls?|classrooms?)\b", sooner) or Rooms(self.store, a.tenant_id).named(sooner):
+                return None
+            rest = re.sub(r"\b(?:which|what|any|(?:are|is)\s+there(?:\s+an?y?)?|list|show(?:\s+me)?)\b[^?]*?\b(?:rooms?|halls?|classrooms?)\b", "", sooner, count=1)
+            rest = re.sub(r"(?:\b(?:are|is)\s+)?\b(?:free|available|empty)\b", "", rest)
+            return " ".join(f"which is the {of_them[1]} room that is free {rest}".split())
         rooms = Rooms(self.store, a.tenant_id)
         if of_it and len(a.text.split()) <= 12 and (not rooms.named(a.text) or _IT_AND_ANOTHER.search(a.text)) and (not rooms.building_named(a.text)[0] or re.search(r"\b(?:it|that)\s+in\b", a.text)):  # "Is it bigger than K15?" names another one
             # "How many seats does K03 have?" - "And is it free now?": the one room of the question before, or else of its answer
-            about = next((found for text in (words.get("meant"), words.get("prompt"), words.get("response")) if text and len(found := rooms.named(reading.plain(text))) == 1), None)
+            about = next((found for text in (words.get("meant"), words.get("prompt"), words.get("response"), words.get("room")) if text and len(found := rooms.named(reading.plain(text))) == 1), None)
             if about:
                 return _GOES_ON.sub("", a.text[:of_it.start()] + about[0]["code"] + a.text[of_it.end():])
         if not _GOES_ON.match(a.text):
@@ -746,6 +757,9 @@ class AICopilotAgent:
                 for b in rooms.building_named(before)[0] if house else ():
                     before = re.sub(rf"\b(?:in|at)\s+(?:the\s+)?{re.escape(b['name'].lower())}\b", "", before)
                 return f"{(reading.read_people(before)[1] if people else before).strip(' ?.!')} {said}?"
+        if when and len(said.split()) <= 8 and len(about_it := rooms.named(before)) == 1 and _ROOM_FACTS.search(before) and not (_FREE.search(before) or reading.read_time(before, a.now)[0]):
+            # "How many seats does K15 have?" - "And tomorrow morning?": what is on there then
+            return f"{said} in {about_it[0]['code']}?" if _FREE.search(said) or _BUSY.search(said) or _TIMETABLE.search(said) else f"what is on in {about_it[0]['code']} {said}?"
         if when and len(said.split()) <= 8:
             return f"{reading.without_what_is_said_again(before, said, a.now).strip(' ?.!')} {said}?"
         return None
@@ -894,7 +908,7 @@ class AICopilotAgent:
             return True
         if own_model and tool == "find_available_spaces" and re.search(r"\b(?:have|has|got|is\s+there)\s+(?:still\s+|enough\s+|any\s+)*(?:room|space|places?)\b", text) and self._in_documents(a, self._as_written(a, self._things(a) - _SAID_OF_ROOMS), one_word=True):  # "Does the milk shop have room for 20 visitors?"
             return True
-        if tool in ("timetable", "find_available_spaces", "rooms_in_use") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
+        if tool in ("timetable", "find_available_spaces", "rooms_in_use", "rooms_of_building", "rooms_by_size", "answer") and re.search(r"\b(?:costs?|price|pay|paid|charged?|fee|how\s+much|expensive|cheap\w*)\b", text) and self._in_documents(a, text, one_word=True):  # no class and no list of rooms has a price
             return True
         # "What about a room for two?" after the price of a bed in the hostel: it goes on about the document, not about the rooms that are free now
         if own_model and tool in ("find_available_spaces", "rooms_by_size") and _GOES_ON.match(text) and not re.search(r"\b(?:free|empty|available|seats?|book\w*|now)\b", text) and not reading.read_time(text, a.now)[0] and not Rooms(self.store, a.tenant_id).named(text) and self._came_from_a_document(a):
@@ -1460,7 +1474,7 @@ class AICopilotAgent:
             some = [r for r in rooms.all if r["type"] not in LEISURE_SPACE_TYPES | HOME_SPACE_TYPES and (not inside or r["building_id"] in inside)]
             size = (min if the_one[1] == "smallest" else max)((r["capacity"] for r in some), default=0)
             named = [r for r in some if r["capacity"] == size][:3]
-        usable = bool((not when or when.now) and _CAN_USE.search(text))  # "Which rooms can I use now that have more than 30 seats?"
+        usable = bool((not when or when.now) and _CAN_USE.search(text) or when and when.now and not named and self._people(a) and re.search(r"\b(?:which|what|any|is\s+there|are\s+there)\b[^?]*\brooms?\b", text))  # "Which rooms can I use now that have more than 30 seats?"
         place = None if named else self._about_places(a, rooms, text, when)
         if place:
             return place
@@ -1476,7 +1490,7 @@ class AICopilotAgent:
             return Answer(self._about_room(a, named[0], text, None), "room_status", args={"rooms": [named[0]["code"]]})
         if DIRECTIONS.search(text) and not re.search(r"\bhow\s+(?:do|can|could|would)\s+(?:i|we|you)\s+get\s+(?:a|an|my|some|one|hold)\b", text) and not (_MINE.search(text) or _FREE.search(text) and not named):
             return self._directions(a, rooms, text)
-        if _MINE.search(text) and not (_HOLD_MINE.search(text) and when and len(named) == 1):
+        if _MINE.search(text) and not re.match(r"(?:so\s+|and\s+)?(?:may|can|could|am|are)\s+(?:i|we)\b.*\bin\s+(?:my|our)\s+(?:own\s+)?room\b", text) and not (_HOLD_MINE.search(text) and when and len(named) == 1):
             return self._my_bookings(a, when)
         if re.search(r"\b(?:ghost|no[\s-]?shows?)\b", text):
             return self._unattended(a)

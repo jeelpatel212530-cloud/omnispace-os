@@ -117,7 +117,7 @@ CASES = [
     Case(FACT, "How many people can still join the workshop if seven have signed up?", (r"\b4\b|four",)),
     Case(FACT, "Is D21 where I sign up for the dig?", (r"yes|abernathy",), (r"^no\b",)),
     Case(FACT, "Can we visit the store with our class of 30?", (r"week|ahead|book",)),
-    Case(FACT, "What do two people pay for a bed each in a shared room for half a year?", (r"37,?200",), unit="rupee"),
+    Case(FACT, "What do two people pay for a bed each in a shared room for half a year?", (r"37,?200|18,?600 rupees each",), unit="rupee"),
     Case(MADE_UP, "How do I get a parking space at Trowel House?", (NOT_KNOWN,)),
     Case(MADE_UP, "Who cleans T04?", (NOT_KNOWN,)),
     Case(MADE_UP, "How often is D33 painted?", (NOT_KNOWN,)),
