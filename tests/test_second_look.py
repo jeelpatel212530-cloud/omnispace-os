@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from backend import campus_program
 from backend.local_llm import LocalModel
-from backend.second_look import is_worth_it, says_the_same, showed_its_day
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, showed_its_sum, taken_from
 from tests.test_knowledge import ModelCase
 
 CAMP = "Camp by the river. A tent for four people is 120 rupees a night. Firewood is sold in bundles at 35 rupees. The guard is paid 90 rupees by each group. The gate closes at 21:30."
@@ -81,6 +81,12 @@ class TestASecondLook(ModelCase):
         self.assertNotIn("55", said["response"])
         self.assertEqual((said["sources"], self.thoughts), ([], []))
 
+    def test_whether_a_room_is_free_is_no_sum(self) -> None:
+        self.add("Open day. On Saturday, 5 June 2027, the college is open to all. At 14:00 children build a windmill in A101. Entry is free.", "Open day.txt")
+        self.answers, self.thoughts = ["A101 is not free at 14:00 on 5 June: children build a windmill there."] * 3, ["Yes, entry is free."]
+        self.assertIn("windmill", self.ask("Is A101 free on 5 June 2027 at 14:00?")["response"])
+        self.assertEqual(len(self.thoughts), 1)
+
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."
         for thought in ("I do not know that.", "", "They cost 720 rupees."):
@@ -98,10 +104,24 @@ class TestWhenItIsWorthIt(unittest.TestCase):
         for question, answer in (("When does the gate close?", "At 21:30."), ("What does a tent cost?", "120 rupees a night."), ("Who is paid?", "The guard is paid 90 rupees."), ("Is there a guard?", "Yes.")):
             self.assertFalse(is_worth_it(question, answer, camp), question)
         rooms = {"Rooms.txt": "A single room costs 5,200 rupees a month. The deposit is two months' rent. The office opens at 9:10. Sign up ten days before the course."}
-        for question, before in (("How much deposit do I pay for a room?", ""), ("And for a year?", "What does a single room cost a month?"), ("By which date do I sign up for the course?", ""), ("We are a pair. What's that for both of us?", "")):
+        for question, before in (("How much deposit do I pay for a room?", ""), ("What's the deposit for a single room?", ""), ("And for a year?", "What does a single room cost a month?"), ("By which date do I sign up for the course?", ""), ("We are a pair. What's that for both of us?", "")):
             self.assertTrue(is_worth_it(question, "It is 5,200 rupees.", rooms, before), question)
         self.assertFalse(is_worth_it("When does the office open?", "At 9:10.", rooms))
         self.assertFalse(is_worth_it("What do 3 nights cost?", "I do not know.", {"Dogs.txt": "Dogs are welcome."}))
+
+    def test_what_the_campus_data_said(self) -> None:
+        club, told = {"Club.txt": "The film club meets on Mondays at 19:10 in T18. Coming is free. Popcorn is 25 rupees."}, ["T18 is booked now: Roman roads until 14:12.", "Nothing is booked on Sat 9 Jan."]
+        first = "The club meets in T18. It is not free now, it is booked until 14:12."
+        self.assertEqual(taken_from(told, first, club), told[:1])
+        self.assertFalse(is_worth_it("Which room is the film club in, and is it free now?", first, club, "", told))  # 14:12 is no number that it has reckoned
+        self.assertEqual(taken_from(told, "The club meets in T18, and coming is free.", club), [])
+        self.assertEqual(taken_from(["B20 has 30 seats."], "B20 is large enough.", club), ["B20 has 30 seats."])
+
+    def test_a_sum_that_it_showed(self) -> None:
+        workshop = {"Workshop.txt": "It costs 90 rupees each time, or 400 rupees for five times."}
+        self.assertTrue(showed_its_sum("You save 50 rupees by paying 400 rupees for five workshops instead of 90 rupees each time.", "How much do I save with the card for five workshops?", workshop))
+        self.assertFalse(showed_its_sum("You save 50 rupees.", "How much do I save with the card?", workshop))
+        self.assertFalse(showed_its_sum("It costs 90 rupees, or 400 rupees for five times.", "What does it cost?", workshop))
 
     def test_the_same(self) -> None:
         self.assertTrue(says_the_same("You pay 950 rupees for the 3 nights.", "It is 950 rupees.", "What do three nights cost?"))

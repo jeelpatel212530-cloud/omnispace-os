@@ -14,6 +14,7 @@ _MORE = re.compile(rf"\b(?:more\s+than|over|above|bigger\s+than|larger\s+than)\s
 _FEWER = re.compile(rf"\b(?:fewer\s+than|less\s+than|under|below|smaller\s+than)\s+(\d{{1,4}}){_SEATS}\b")
 _AT_LEAST = re.compile(rf"\b(?:at\s+least|no\s+fewer\s+than|(\d{{1,4}})\s+or\s+more)\s*(\d{{1,4}})?{_SEATS}\b")
 _AT_MOST = re.compile(rf"\b(?:at\s+most|up\s+to|no\s+more\s+than)\s+(\d{{1,4}}){_SEATS}\b")
+_BETWEEN = re.compile(rf"\b(?:between|from)\s+(\d{{1,4}})\s+(?:and|to)\s+(\d{{1,4}})(?:\s+(?:seats?|places|chairs|people|students|persons))\b")
 _ASKS = re.compile(rf"\b(?:how\s+many|which|what|list|show|are\s+there|is\s+there|do\s+(?:we|you)\s+have|give\s+me)\b[^?]*\b{_ROOMS}\b")
 _ANOTHER = re.compile(r"\b(smaller|bigger|larger|roomier)\b")
 _TOO = re.compile(r"\b(?:is|are|was|would\s+be|seems)\s+(?:much\s+|far\s+|a\s+bit\s+)?too\s+(small|big|large|tiny)\b")
@@ -37,11 +38,25 @@ def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses:
         if len(count) > 1:
             order = sorted(count, key=lambda name: (count[name] if which[1].startswith("few") else -count[name], name))
             what = "rooms" if of_rooms else "seats"
+            first = [name for name in order if count[name] == count[order[0]]]
+            if len(first) > 1:
+                return f"{' and '.join([', '.join(first[:-1]), first[-1]])} have the {'fewest' if which[1].startswith('few') else 'most'} {what}, {count[order[0]]} each." + "".join(f" {name}: {count[name]}." for name in order[len(first):6])
             return f"{order[0]} has the {'fewest' if which[1].startswith('few') else 'most'} {what}, {count[order[0]]}. " + ", ".join(f"{name}: {count[name]}" for name in order[1:6]) + "."
     place = f" in {inside[0]}" if len(inside) == 1 else ""
     people = read_people(text)[0]
     if len(named) == 1:
         here = named[0]
+        if re.match(r"(?:so\s+|and\s+)?(?:does|has|is|are)\b", text) and not re.search(r"\bthan\s+(?:the\b|any\b|in\b|all\b)", text):  # "Does K15 have more than 40 seats?"
+            for form, right in ((_MORE, lambda c, n: c > n), (_FEWER, lambda c, n: c < n), (_AT_MOST, lambda c, n: c <= n), (_AT_LEAST, lambda c, n: c >= n)):
+                found = form.search(text)
+                if number := next((g for g in found.groups() if g), None) if found else None:
+                    return f"{'Yes' if right(here['capacity'], int(number)) else 'No'}, {here['code']} has {here['capacity']} seats."
+        if (most := re.search(r"\bis\s+[\w-]+\s+(?:really\s+)?(?:the|our|your)\s+(biggest|largest|smallest)\b(?:\s+(?:room|hall|classroom|one)\b|\W*$)", text)
+                or re.search(r"\b(bigger|larger|smaller)\s+than\s+(?:the\s+|all\s+(?:the\s+)?|any\s+|every\s+)?others?\b", text)) and rooms:  # "Is K15 the largest room?"
+            most = "smallest" if most[1].startswith("small") else "biggest" if most[1].startswith("big") else "largest"
+            size = (min if most == "smallest" else max)(r["capacity"] for r in rooms)
+            first = [r for r in rooms if r["capacity"] == size]
+            return f"{'Yes' if here['capacity'] == size else 'No'}, the {most} {'one is' if len(first) == 1 else 'ones are'} {listed(first)}{'' if here['capacity'] == size else f', and {here['code']} has {here['capacity']}'}."
         seats = f"{here['code']} ({here['capacity']} seats)"
         others = [r for r in rooms if r["space_id"] != here["space_id"]]
         if (too := _TOO.search(text)) and re.search(r"\b(?:else|other|another|instead|alternatives?|which|where)\b", text):
@@ -69,10 +84,21 @@ def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses:
         return f"All {len(rooms)} rooms together have {sum(r['capacity'] for r in rooms)} seats."
     if place and _ROOMS_OF.search(text) and not re.search(r"\d|\b(?:booked|used|open|closed|clean|projector)\b", text):
         return f"{inside[0]} has {len(rooms)} room{'' if len(rooms) == 1 else 's'}: {listed(list(rooms))}." if rooms else ""
+    if (span := _BETWEEN.search(text)) and _ASKS.search(text):
+        low, high = sorted((int(span[1]), int(span[2])))
+        fit = sorted((r for r in rooms if low <= r["capacity"] <= high), key=lambda r: r["capacity"])
+        return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with {low} to {high} seats: {listed(fit)}." if fit else f"There is no room{place} with {low} to {high} seats."
+    if people and re.search(rf"\b{_ROOMS}\b", text) and re.search(rf"\bwith\s+(?:about\s+|around\s+)?{people}\s+(?:seats|places|chairs)\b", text) and re.match(r"(?:is|are|do)\b", text):  # "Is there a room with 90 seats?"
+        fit = sorted((r for r in rooms if r["capacity"] >= people), key=lambda r: r["capacity"])
+        return f"Yes, {len(fit)} room{'' if len(fit) == 1 else 's'}{place} with at least {people} seats: {listed(fit)}." if fit else f"No, there is no room{place} with {people} seats. The largest one is {listed([max(rooms, key=lambda r: r['capacity'])])}." if rooms else ""
     if people and _CAN_TAKE.search(text):
         fit = sorted((r for r in rooms if r["capacity"] >= people), key=lambda r: r["capacity"])
         if fit:
             return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with at least {people} seats: {listed(fit)}."
+    if (more := _MORE.search(text)) and (fewer := _FEWER.search(text)) and _ASKS.search(text):  # "more than 20 and fewer than 60 seats"
+        fit = sorted((r for r in rooms if int(more[1]) < r["capacity"] < int(fewer[1])), key=lambda r: r["capacity"])
+        words = f"more than {more[1]} and fewer than {fewer[1]} seats"
+        return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with {words}: {listed(fit)}." if fit else f"There is no room{place} with {words}."
     for form, words, right in ((_MORE, "more than", lambda c, n: c > n), (_FEWER, "fewer than", lambda c, n: c < n), (_AT_MOST, "at most", lambda c, n: c <= n), (_AT_LEAST, "at least", lambda c, n: c >= n)):
         found = form.search(text)
         number = next((g for g in found.groups() if g), None) if found else None

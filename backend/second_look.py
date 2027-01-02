@@ -7,7 +7,7 @@ Measured on open sums without any help of the program, 1 January 2027, `gemma4:1
 
 import re
 from datetime import date, timedelta
-from typing import Any, Dict, Iterable, List, Set
+from typing import Any, Dict, Iterable, List, Sequence, Set
 
 from backend.knowledge import words
 from backend.other_languages import weekdays_in
@@ -16,7 +16,7 @@ from backend.quantities import digits, in_digits
 from backend.steps import dates_in
 
 _NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|days?|dates?|weekdays?|hours?|year|month|percentage|total|sum)\b"
-                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
+                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|deposit|rent|amount|refund|discount|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
                             r"|\bwhat(?:'s|\s+(?:is|are|does|do|would|will))\s+(?:that|it|this|they|the\s+(?:latest|earliest))\b", re.I)
 _TO_RECKON = re.compile(r"\b(?:altogether|together|total|sum|more|less|fewer|cheaper|dearer|save[sd]?|difference|each|every|per|apiece|left|still|rest|remain\w*|over|ends?|finish\w*|back|again|both|all|enough|late|early|too|latest|earliest|last"
                         r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|dozen|pair|couple|week|month|year|arriv\w*|reach\w*|get\s+(?:there|to|home)|return\w*|before|after|between|in\s+advance|ahead|whole|we|us|not|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|n't\b", re.I)
@@ -26,17 +26,27 @@ _RELATES = re.compile(r"%|\b(?:percent|per\s+cent|half|third|quarter|fifth|tenth
                       r"|(?:minutes?|hours?|days?|weeks?|months?|years?)'?\s+(?:before|after|earlier|later|ahead|in\s+advance|rent|from)|(?:before|after)\s+(?:the|it|that|this|closing|opening))\b", re.I)
 
 
+_A_ROOM = re.compile(r"\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b")
+
+
 def _numbers(text: str) -> set[str]:
     return set(re.findall(r"\d+(?:[.:]\d+)?", in_digits(digits(text))))
 
 
-def is_worth_it(question: str, answer: str, sources: Dict[str, str], before: str = "") -> bool:
-    """Whether something has to be worked out. `question` in English, `before`: the one it goes on from. What only has to be looked up is answered at once, and stays."""
+def taken_from(told: List[str], answer: str, sources: Dict[str, str]) -> List[str]:
+    """What the campus data said and the answer uses: a number, a time or a room that is in none of the documents."""
+    given = " ".join(sources.values())
+    said = (_numbers(answer) | set(_A_ROOM.findall(answer))) - _numbers(given) - set(_A_ROOM.findall(given))
+    return [text for text in dict.fromkeys(told) if said & (_numbers(text) | set(_A_ROOM.findall(text)))]
+
+
+def is_worth_it(question: str, answer: str, sources: Dict[str, str], before: str = "", told: Sequence[str] = ()) -> bool:
+    """Whether something has to be worked out. `question` in English, `before`: the one it goes on from, `told`: what the campus data said. What only has to be looked up is answered at once, and stays."""
     known = " ".join(sources.values())
     if not re.search(r"\d", known):
         return False
     asked, wanted = _numbers(question), bool(_NUMBER_WANTED.search(f"{before} {question}"))
-    if _numbers(answer) - _numbers(known) - asked:  # it has reckoned itself
+    if _numbers(answer) - _numbers(known) - _numbers(" ".join(told)) - asked:  # it has reckoned itself
         return True
     if wanted and not re.search(r"\d", answer):
         return True
@@ -51,6 +61,12 @@ def to_work_out(question: str, before: str, sources: Dict[str, str], name: str, 
     documents = "\n\n".join(f"[{source}]\n{text}" for source, text in sources.items())
     sooner = f"Before this the same person asked: {before}\n" if before else ""
     return [{"role": "system", "content": WORK_OUT.text.format(name=name, now=now)}, {"role": "user", "content": f"{documents}\n\n{sooner}Question: {question}"}]
+
+
+def showed_its_sum(first: str, question: str, sources: Dict[str, str]) -> bool:
+    """"You save 50 rupees by paying 400 for five workshops instead of 90 each time": one new number, and two or more of the documents that it comes from. Nothing known after thinking does not take that away."""
+    said, known, asked = _numbers(first), _numbers(" ".join(sources.values())), _numbers(question)
+    return len(said - known - asked) == 1 and len(said & known) >= 2
 
 
 def _days(text: str) -> set[str]:

@@ -52,7 +52,7 @@ _DAY_PATTERNS = (
     ("weekday", re.compile(rf"\b(?:on\s+)?(next\s+|this\s+|coming\s+|last\s+|past\s+)?({'|'.join(WEEKDAYS)})\b,?")),
 )
 _WEEKDAY = _DAY_PATTERNS[-1][1]
-_WEEK = re.compile(r"\b(?:in\s+)?(this|next|coming|last|past|previous)\s+week\b")
+_WEEK = re.compile(r"\b(?:in\s+|all\s+(?:of\s+)?|the\s+whole\s+(?:of\s+)?)?(this|next|coming|last|past|previous)\s+week\b|\b(?:all|the\s+(?:whole|entire|rest\s+of\s+the))\s+(week)\b(?!\s+(?:before|after|of)\b)")
 _PART_OF_DAY = re.compile(r"(?<!\bgood )\b(?:in\s+the\s+|at\s+)?(morning|afternoon|evening|night)\b")
 _NOW = re.compile(r"\b(?:right\s+now|just\s+now|now|currently|at\s+the\s+moment|at\s+present|this\s+(?:moment|minute))\b")
 
@@ -199,16 +199,20 @@ def read_time(text: str, now: datetime, day: Optional[date] = None) -> Tuple[Opt
     The time named in a sentence, and the sentence without it. `now` is campus time; `day` is the day
     to use when the sentence names none (from an earlier message).
     """
+    if re.search(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", text) and now.hour < 22:  # "Which rooms are empty for the rest of the day?"
+        end = now.replace(hour=18 if now.hour < 17 else 22, minute=0, second=0, microsecond=0)
+        return When(now, end, notes=[f"I took the rest of the day as until {end:%H:%M}."]), re.sub(r"\b(?:for\s+)?the\s+rest\s+of\s+(?:the\s+day|today)\b", " ", text)
     named_day, rest = _read_day(_clock_words(text), now.date())
     week = _WEEK.search(rest)
     if week:
         rest = f"{rest[:week.start()]} {rest[week.end():]}"
         this_monday = now.date() - timedelta(days=now.weekday())
         weeks = -1 if week.group(1) in ("last", "past", "previous") else 1
-        if named_day and week.group(1) != "this":
+        this = week.group(1) in ("this", None)
+        if named_day and not this:
             named_day = this_monday + timedelta(days=weeks * 7 + named_day.weekday())
         elif not named_day:
-            first = now.date() if week.group(1) == "this" else this_monday + timedelta(days=weeks * 7)
+            first = now.date() if this else this_monday + timedelta(days=weeks * 7)
             midnight = datetime.combine(first, time(), now.tzinfo)
             return When(midnight, midnight + timedelta(days=7 - first.weekday()), whole_day=True), rest
     part_match = _PART_OF_DAY.search(rest)
@@ -317,7 +321,7 @@ def without_what_is_said_again(before: str, said: str, now: datetime) -> str:
 
 
 _PEOPLE_COUNT = re.compile(rf"(?:\b(?:for|with|of)\s+)?(?:\b(?:at\s+least|about|around|up\s+to|more\s+than|minimum(?:\s+of)?)\s+)?\b(?:\d{{1,4}}\s*(?:to|-)\s*)?({_COUNT})\s*\+?\s*-?\s*{PEOPLE}\b")
-_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|group\s+of)\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
+_FOR_COUNT = re.compile(r"\b(?:for|capacity(?:\s+of)?|seats?|at\s+least|(?:class|group|team|party|course|batch)\s+of(?!\s+20\d\d))\s+(\d{1,4})\b(?!\s*(?::|\.\d|am\b|pm\b|o'?\s?clock|hours?|hrs?|min))")
 
 
 # "We are 199. Which room do we fit in?" and "there are 60 of us", but not "we are 10 minutes late"
@@ -326,8 +330,13 @@ _WE_ARE = re.compile(rf"\b(?:we(?:\s+are|'re|\s+will\s+be)|there(?:\s+are|'re|\s
                      rf"|(?:,|\band)\s+(?:about\s+|around\s+|up\s+to\s+)?({_COUNT})\s+(?:will|are\s+going\s+to)\s+(?:be\s+)?[a-z]+(?:\s+there)?\b(?!\s+\d)")
 
 
+_AND_ME = re.compile(rf"\b(?:with|(?:me|myself|i)\s+and|and)\s+(?:my\s+)?({_COUNT})\s+(?:\w+\s+)?(?:friends?|others?|colleagues?|classmates?|more\s+people)\b")
+
+
 def read_people(text: str) -> Tuple[Optional[int], str]:
     """For how many people, and the sentence without that."""
+    if others := _AND_ME.search(text):  # "with 6 friends", "me and 6 others": one more than that
+        return _number(others[1]) + 1, f"{text[:others.start()]} {text[others.end():]}"
     m = _PEOPLE_COUNT.search(text) or _FOR_COUNT.search(text) or _WE_ARE.search(text)
     if not m:
         return None, text
@@ -383,7 +392,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("fits fit seats seat holds hold takes size age year page part week day nr test team bus bed bike lane line row door gate step unit to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:
@@ -442,6 +451,8 @@ _WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|dis
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
+    r"|\b(?:send|call|get|need)\s+(?:an?\s+|the\s+|some\s+)?(?:technician|electrician|plumber|cleaners?|handyman)\b"  # "Please send a technician to B20"
+    r"|\b(?:heating|heaters?|lights?|lamps?|power|electricity|ac|a/c|air\s?con\w*|fans?|cooling|internet|wi-?fi)\b(?:\s+(?!and\b|or\b|is\b|are\b)[\w-]+){0,4}?\s+(?:is|are|has\s+gone|have\s+gone|went)\s+(?:off|out|down)\b"  # "The heating in G09 is off"
     r"|\b(?:nobody|no\s+one|none\s+of\s+us)\s+(?:can|could|is\s+able\s+to|manage[sd]?\s+to)\s+(?:switch|turn|open|close|shut|lock|unlock|start|stop)\b|\brefus(?:es|ed|ing)\s+to\s+(?:\w+\s+){0,2}?(?:work|open|close|shut|lock|start|stop|switch|turn|go|come)\b"  # "nobody can switch off the light"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
     r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"

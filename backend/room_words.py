@@ -55,6 +55,8 @@ _FORMS = (
     ("rooms in", re.compile(r"\d+ rooms? in (?P<house>[^:.]+): (?P<rooms>[^.]+)\.")), ("no room with", re.compile(r"There is no room with at least (?P<n>\d+) seats\.")), ("rooms with", re.compile(r"\d+ rooms? with at least (?P<n>\d+) seats: (?P<rooms>[^.]+)\.")),
     ("facts", re.compile(r"(?P<sure>Yes, |No, )?(?P<room>[\w-]+) is an? [\w /-]+ for (?P<seats>\d+) people, (?P<projector>with|without) a projector, in (?P<house>[^.,]+), Floor (?P<floor>-?\w+)\.")),
 )
+_FITS = re.compile(r"(Yes|No), ([\w-]+) has (\d+) seats?, (?:enough|\d+ too few) for \d+ people\.")
+_LARGEST_FREE = re.compile(r"The (?:largest|smallest) free room (now|\w{3} \d{1,2} \w{3}, \d\d:\d\d to \d\d:\d\d) is ([\w-]+) \((\d+) seats\)(?:, free until [^.]+)?\.")
 
 
 def _listed(rooms: str, words: Dict[str, str]) -> str:
@@ -75,6 +77,10 @@ def room_in_words(answer: str, question: str) -> str:
     both = re.fullmatch(r"(.+? now\b.+?\.(?: Nobody has checked in yet\.)?) ([\w-]+ is an? .+)", answer.strip())
     if both and (now := room_in_words(both[1], question)) and (facts := room_in_words(both[2], question)):
         return f"{now} {facts}"
+    if words and (fits := _FITS.fullmatch(answer.strip())):  # "No, K15 has 48 seats, 12 too few for 60 people."
+        return f"{words['yes' if fits[1] == 'Yes' else 'no']}{fits[2]}: {words['seats'].format(n=fits[3])}{'।' if words['facts'].endswith('।') else '.'}"
+    if words and (free := _LARGEST_FREE.fullmatch(answer.strip())):  # "The largest free room now is K15 (48 seats), free until ..."
+        return room_in_words(f"XX-1 is free {free[1]}{'; nothing is booked in the next 24 hours' if free[1] == 'now' else ''}.", question).replace("XX-1", f"{free[2]} ({words['seats'].format(n=free[3])})")
     for name, form in _FORMS if words else ():
         found = form.fullmatch(answer.strip())
         if not found:

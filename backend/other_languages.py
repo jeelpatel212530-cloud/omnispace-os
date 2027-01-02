@@ -171,11 +171,18 @@ def what_is_unclear(text: str) -> Optional[str]:
     return None
 
 
+_BY_SIZE = re.compile(r"(?:sabse|सबसे|सर्वात|સૌથી)\s+(?:(bad[aie]|बड़|बड|मोठ|મોટ)|chh?ot[aie]|छोट|लहान|નાન)")
+
+
 def in_english(text: str) -> Optional[str]:
     try:
         return _read(text)
     except _Unclear:
         return None
+
+
+# "not", but not "or not": "કોઈ રૂમ ખાલી છે કે નહીં?"
+_IS_NOT = re.compile(r"(?<!या )(?<!કે )(?<!की )(?<!ya )(?<!ke )(?<!ki )(?<!कि )(?:नहीं|नही|નથી|નહીં|नाही|नाहीत|\bnahi\w*|\bnathi)")
 
 
 def _read(text: str) -> Optional[str]:
@@ -195,12 +202,16 @@ def _read(text: str) -> Optional[str]:
     if _HOLIDAY.search(low) and (day := _when(low, code)[0]) and not past:
         return f"is {day} a holiday?"
     if _FREE.search(low):
+        if not code and _IS_NOT.search(low):
+            return None  # "अभी कौन से कमरे खाली नहीं हैं?" asks for the others
         people = f" for {m[1]} people" if (m := _PEOPLE.search(low)) else ""
         if not (code or people or _ROOM.search(low)):
             return None
         day, when = _when(low, code)
         if code:
             return f"when is {code} free{f' {day}' if day and day != 'now' else ''}?" if _WHEN.search(low) else f"is {code} free{when}?"
+        if not people and _ROOM.search(low) and (size := _BY_SIZE.search(low)):
+            return f"which is the {'largest' if size[1] else 'smallest'} room that is free{when or ' now'}?"
         return f"which rooms are free{when or ' now'}{people}?"
     if code and _WHERE.search(low) and not past:
         return f"where is {code}?"

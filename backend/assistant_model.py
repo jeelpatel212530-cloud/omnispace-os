@@ -27,7 +27,7 @@ from backend.other_languages import NAMES, language_of, say, surely_foreign, wee
 from backend.prompts import CAMPUS, HINDI_WORDS, SAY_IN, TRANSLATE
 from backend.one_more_rule import how_many_groups
 from backend.over_time import by_time
-from backend.second_look import is_worth_it, says_the_same, showed_its_day, to_work_out
+from backend.second_look import is_worth_it, says_the_same, showed_its_day, showed_its_sum, taken_from, to_work_out
 from backend.price_list import from_the_list, limits_of_things, waited_long_enough
 from backend.put_together import IS_IT_THEN, in_the_time_before, put_together, right_end, within_the_hours
 from backend.steps import follows, steps_corrected, until_then
@@ -70,6 +70,7 @@ _EVERYDAY = frozenset("both served serve possible arrive arriving leave leaving 
 FREE = "No tool said that this is free of charge. If a tool gives a price for exactly this, say it. If not, say that you do not know the price."
 _COSTS_NOTHING = re.compile(r"\b(?:costs?\s+nothing|free\s+of\s+charge|for\s+free|coûte(?:nt)?\s+rien|gratuite?s?|kostenlos\w*|kosten?t?\s+nichts|gratis|cuestan?\s+nada|muft)\b|मुफ़्त|मुफ्त|निःशुल्क|મફત|मोफत|இலவச|বিনামূল্য", re.I)
 _SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:costs?|charges?|fees?)|gratis|kostenlos|gratuit\w*)\b", re.I)
+_IS_IT_FREE = re.compile(r"\b(?:[Ii]s|[Aa]re|[Ww]ill)\b.*\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b.*\b(?:free|available|empty|booked|taken|occupied|in\s+use)\b")
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -360,6 +361,7 @@ def ask_model(
     reckons_well = bool(getattr(model, "reckons_well", False))
     thought_about: List[str] = []  # the answer after thinking, when there is one
     agreed: set[str] = set()  # numbers that no tool gave, that the model stays with, and that can be worked out from those that were given
+    told: List[str] = []  # what the campus data said
     near: List[Tuple[float, str]] = []  # the sentences whose meaning is closest to the question
     done = ModelAnswer("")
     # "and for other people?" says nothing without the question before it
@@ -413,7 +415,8 @@ def ask_model(
             asked += f" in {building}" if building and building.lower() not in ("any", "none") else ""
             return look_up(asked + (" with projector" if said.get("with_projector", "").lower() in ("yes", "true") else "") + "?")
         if tool == "ask_campus":
-            return look_up(said.get("question") or question)
+            told.append(look_up(said.get("question") or question))
+            return told[-1]
         if tool == "coming_problems":
             return problems()
         if tool == "propose_instruction":
@@ -434,6 +437,7 @@ def ask_model(
             {"role": "tool", "tool_call_id": call, "content": result}])
 
     if one_part:
+        told.append(one_part[:TOOL_TEXT])
         ready("ask_campus", {"question": question}, one_part[:TOOL_TEXT])
     for part in dict.fromkeys([look_for, question, *parts, *([in_english] if in_english else [])]):
         at_hand = documents(part)
@@ -680,7 +684,9 @@ def ask_model(
 
     def will_think(text: str) -> bool:
         """Something has to be worked out, and the model can think before it answers that. Then it need not be asked again first."""
-        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else ""))
+        if one_part and _IS_IT_FREE.search(in_english or question) and not re.search(r"\bhow\s+(?:much|many|long)\b|\bcosts?\b|\bpay\b", in_english or question, re.I):
+            return False  # "Is G09 free on 20 February at 14:00?": there is nothing to reckon, and thinking without the timetable it took "free" for the price
+        return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else "", told))
 
     def fit(text: str) -> bool:
         done_abroad = _DONE_ABROAD.search(text) and not re.search(r"\b(?:book|reserv|cancel|report)", " ".join(known), re.I)  # "ist gebucht" is fine where a source says "booked"
@@ -757,7 +763,8 @@ def ask_model(
             sources = seen_first  # what it said before stays, and it had not seen the documents then
     if will_think(done.text) and not (_NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)):
         try:
-            thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", sources, name, now), None, give_up_at, think=True)
+            campus = {"The rooms and the timetable, just now": " ".join(used)} if (used := taken_from(told, done.text, sources) or ([one_part[:TOOL_TEXT]] if one_part and re.search(r"\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b", in_english or question) else [])) else {}
+            thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", {**sources, **campus}, name, now), None, give_up_at, think=True)
         except LocalModelError:
             thought = {}
         worked = _THOUSANDS.sub("\u202f", thought.get("content") or "").strip()
@@ -771,7 +778,7 @@ def ask_model(
             thought_about.clear()
             asks = in_english or ("" if not_english(question) else question)
             asks = " ".join(re.findall(r"[^.!?]*\?", asks)) or asks
-            if thought.get("thought") and not re.search(r"\d", worked) and (_NOTHING.search(worked) or _NOTHING_ABROAD.search(worked)) and [w for w in set(re.findall(r"[a-z]{4,}", asks.lower())) if w not in _EVERYDAY and set(words(w)) and not _heard(w, " ".join(known[2:]))]:
+            if thought.get("thought") and not showed_its_sum(done.text, asks, sources) and not re.search(r"\d", worked) and (_NOTHING.search(worked) or _NOTHING_ABROAD.search(worked)) and [w for w in set(re.findall(r"[a-z]{4,}", asks.lower())) if w not in _EVERYDAY and set(words(w)) and not _heard(w, " ".join(known[2:]))]:
                 return ModelAnswer(say("unknown", question), done.tools, [], "")  # "How fast does the bus go?": it knows after thinking that 55 minutes are no answer, and no source has a word about fast
             if not worked and not second and once_more(done.text):  # it thought in circles, or there was no time left: then it is asked to go on, like a model that cannot think
                 second, seen_first, first = True, dict(sources), done.text
