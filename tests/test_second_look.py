@@ -81,6 +81,12 @@ class TestASecondLook(ModelCase):
         self.assertNotIn("55", said["response"])
         self.assertEqual((said["sources"], self.thoughts), ([], []))
 
+    def test_whether_a_room_is_free_is_no_sum(self) -> None:
+        self.add("Open day. On Saturday, 5 June 2027, the college is open to all. At 14:00 children build a windmill in A101. Entry is free.", "Open day.txt")
+        self.answers, self.thoughts = ["A101 is not free at 14:00 on 5 June: children build a windmill there."] * 3, ["Yes, entry is free."]
+        self.assertIn("windmill", self.ask("Is A101 free on 5 June 2027 at 14:00?")["response"])
+        self.assertEqual(len(self.thoughts), 1)
+
     def test_nothing_known_after_thinking_changes_nothing(self) -> None:
         first = "The two tents cost 720 rupees for three nights."
         for thought in ("I do not know that.", "", "They cost 720 rupees."):

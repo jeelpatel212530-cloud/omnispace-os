@@ -70,6 +70,7 @@ _EVERYDAY = frozenset("both served serve possible arrive arriving leave leaving 
 FREE = "No tool said that this is free of charge. If a tool gives a price for exactly this, say it. If not, say that you do not know the price."
 _COSTS_NOTHING = re.compile(r"\b(?:costs?\s+nothing|free\s+of\s+charge|for\s+free|coûte(?:nt)?\s+rien|gratuite?s?|kostenlos\w*|kosten?t?\s+nichts|gratis|cuestan?\s+nada|muft)\b|मुफ़्त|मुफ्त|निःशुल्क|મફત|मोफत|இலவச|বিনামূল্য", re.I)
 _SAID_TO_BE_FREE = re.compile(r"\b(?:free|included?|includes|nothing|no\s+(?:costs?|charges?|fees?)|gratis|kostenlos|gratuit\w*)\b", re.I)
+_IS_IT_FREE = re.compile(r"\b(?:[Ii]s|[Aa]re|[Ww]ill)\b.*\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b.*\b(?:free|available|empty|booked|taken|occupied|in\s+use)\b")
 READ_AGAIN = "Read this sentence again: {sentence} If it answers the question, say your answer once more with it, in the language of the question. If it does not, repeat your answer."
 CLOSE, SURELY_CLOSE = 0.55, 0.7  # how close a sentence has to be to count; where nothing is known the closest one has 0.68 at most (tests/closest_exam.py)
 CONTRADICTS = "Your answer begins with yes, and then says that it is not allowed or not possible. Say it once more in the same language, and begin with the word that is right."
@@ -683,6 +684,8 @@ def ask_model(
 
     def will_think(text: str) -> bool:
         """Something has to be worked out, and the model can think before it answers that. Then it need not be asked again first."""
+        if one_part and _IS_IT_FREE.search(in_english or question) and not re.search(r"\bhow\s+(?:much|many|long)\b|\bcosts?\b|\bpay\b", in_english or question, re.I):
+            return False  # "Is G09 free on 20 February at 14:00?": there is nothing to reckon, and thinking without the timetable it took "free" for the price
         return bool(getattr(model, "thinks_for_sums", False) and not has_thought and sources and done.tools and not done.suggestion and is_worth_it(in_english or question, text, sources, asked[-1] if goes_on and asked else "", told))
 
     def fit(text: str) -> bool:
@@ -760,7 +763,7 @@ def ask_model(
             sources = seen_first  # what it said before stays, and it had not seen the documents then
     if will_think(done.text) and not (_NOTHING.search(done.text) and (not near or near[0][0] < CLOSE)):
         try:
-            campus = {"The rooms and the timetable, just now": " ".join(used)} if (used := taken_from(told, done.text, sources)) else {}
+            campus = {"The rooms and the timetable, just now": " ".join(used)} if (used := taken_from(told, done.text, sources) or ([one_part[:TOOL_TEXT]] if one_part and re.search(r"\b[A-Z]{1,4}[ -]?\d{1,4}[A-Za-z]?\b", in_english or question) else [])) else {}
             thought = model.chat(to_work_out(question, asked[-1] if goes_on else "", {**sources, **campus}, name, now), None, give_up_at, think=True)
         except LocalModelError:
             thought = {}

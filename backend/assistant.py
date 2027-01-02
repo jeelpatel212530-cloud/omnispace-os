@@ -844,7 +844,7 @@ class AICopilotAgent:
             place = place_in_words(answer.text, spoken)
             if place:
                 return replace(answer, text=place)
-        if (reading.is_question(again.text) or answer.tool != "room_status") and (answer.tool in ("room_status", "find_available_spaces", "rooms_by_size") or answer.text.startswith(("The largest room", "The smallest room"))) and len(reading.questions_in(again.text)) == 1 and not self._is_misread(again, answer):
+        if (reading.is_question(again.text) or answer.tool != "room_status") and (answer.tool in ("room_status", "find_available_spaces", "rooms_by_size") or answer.text.startswith(("The largest room", "The smallest room"))) and len(reading.questions_in(again.text)) == 1 and not (answer.tool == "room_status" and self._a_document_has_it_then(again)) and not self._is_misread(again, answer):
             place = room_in_words(answer.text, spoken)
             if place:
                 self._offer_booking(again, answer, on_screen)
