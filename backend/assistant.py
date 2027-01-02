@@ -906,10 +906,13 @@ class AICopilotAgent:
         named, when = Rooms(self.store, a.tenant_id).named(reading.read_time(a.text, a.now)[1]), reading.read_time(a.text, a.now)[0]
         if self.knowledge is None or len(named) != 1 or when and (when.now or when.end and when.end - when.start > timedelta(days=1)):
             return False
-        about = [s for p in self.knowledge.search(a.tenant_id, a.role, f"{named[0]['code']} {a.text}") for s in re.split(r"(?<=[.!?])\s+", p.text) if re.search(rf"\b{re.escape(named[0]['code'])}\b", s)]
+        its_code = re.compile(rf"\b{re.escape(named[0]['code'])}\b")
+        pages = [p.text for p in self.knowledge.search(a.tenant_id, a.role, f"{named[0]['code']} {a.text}") if its_code.search(p.text)]
+        about = [s for text in pages for s in re.split(r"(?<=[.!?])\s+", text) if its_code.search(s)]
         if not when:
             return bool(about) and bool(re.search(r"\b(?:used\s+for|use\s+of|what\s+for|happens?\s+in|takes?\s+place\s+in)\b", a.text))
-        return any(f"{when.start:%A}" in weekdays_in(s) or (when.start.month, when.start.day) in {(d.month, d.day) for d in dates_in(s)} for s in about)
+        day = (when.start.month, when.start.day)  # the date often stands in the sentence before: "On 20 February the college is open. At 11:30 there is a talk in M30"
+        return any(f"{when.start:%A}" in weekdays_in(s) for s in about) or any(day in {(d.month, d.day) for d in dates_in(text)} for text in pages)
 
     def _is_misread(self, a: Asked, answer: Answer) -> bool:
         """The code went by one word of a question that is about something else. Without a model of its own that counts only if a document is about it."""
@@ -937,7 +940,7 @@ class AICopilotAgent:
             return True
         if own_model and tool == "find_available_spaces" and re.search(r"\b(?:sleep|live\s+in|stay\s+(?:overnight|the\s+night)|rent|move\s+in\w*|for\s+(?:a|next|this|one|the\s+whole)\s+(?:month|year|semester|term))\b", text):
             return True  # "I need a room to sleep tonight"
-        if own_model and tool in ("find_available_spaces", "campus_briefing", "rooms_of_building", "rooms_by_size") and not answer.args.get("min_capacity") and reading.is_question(text) and not _FREE.search(text) and not reading.read_time(text, a.now)[0] and not Rooms(self.store, a.tenant_id).named(text):
+        if own_model and (tool in ("find_available_spaces", "campus_briefing", "rooms_of_building", "rooms_by_size") or tool == "answer" and re.match(r"The (?:smallest|largest|biggest) ", answer.text)) and not answer.args.get("min_capacity") and reading.is_question(text) and not _FREE.search(text) and not reading.read_time(text, a.now)[0] and not Rooms(self.store, a.tenant_id).named(text):
             # "Which room has the lockers?", "Which rooms does the reef club use?", "How many rooms does the hostel have?"
             strange = self._things(a) - _SAID_OF_ROOMS - {w for b in Rooms(self.store, a.tenant_id).buildings for w in words(b["name"])}
             if strange and self._in_documents(a, self._as_written(a, strange), one_word=True):
