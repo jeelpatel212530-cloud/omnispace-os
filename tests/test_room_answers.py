@@ -63,6 +63,12 @@ class TestRoomAnswers(ModelCase):
     def test_the_largest_free_one(self) -> None:
         self.says(("What is the biggest free room now?", "The largest free room now is"), ("Which room is free longest?", "Free the longest"), ("What is the smallest room that fits 61?", "for 61 people is"))
 
+    def test_between_two_sizes_and_on_a_floor(self) -> None:
+        self.says(("Which rooms seat between 50 and 70 people?", "with 50 to 70 seats"), ("Which rooms are on the first floor?", "on floor 1"), ("Is A101 always free?", "A101 is"),
+                  ("Are all rooms free now?", "rooms are free"), ("Is the biggest room free now?", "is"), ("Who booked A101?", "I cannot see who it is"), ("Is there a bigger room than A101 free now?", "Larger than A101 (60 seats) and free now"))
+        for question in ("Is A101 always free?", "Are all rooms free now?"):
+            self.assertFalse(self.ask(question)["response"].startswith("Yes, A101"), question)
+
     def test_in_other_languages(self) -> None:
         self.assertEqual(room_in_words("No, K15 has 48 seats, 12 too few for 60 people.", "Passen 60 Leute in K15?"), "Nein, K15: 48 Plätze.")
         self.assertEqual(room_in_words("The largest free room now is K15 (48 seats), free until Sun 3 Jan, 10:00.", "Welcher freie Raum ist der größte?"), "K15 (48 Plätze) ist jetzt frei.")

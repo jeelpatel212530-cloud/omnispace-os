@@ -15,7 +15,9 @@ _FITS = re.compile(r"\b(?:fits?|sits?|holds?|accommodate|seat|takes?|enough|too\
 _WHETHER = re.compile(r"^(?:(?:so|and|ok(?:ay)?|but|hey|hi)\b[\s,]*)*(?:is|are|can|could|would|will|does|do|did|may|has|have)\b|[,.;]\s*(?:so\s+|and\s+)?(?:is|are|can|could|would|will|does|do)\b|\bwhether\b|\bor\s+(?:is\s+(?:it|that)|not)\b")
 _LARGER, _SMALLER = re.compile(r"\b(?:bigger|larger|roomier|more\s+(?:seats|chairs|places|space|room|people))\b"), re.compile(r"\b(?:smaller|fewer\s+(?:seats|chairs|places|people)|less\s+(?:space|room))\b")
 _BETTER = re.compile(r"\b(?:which|what)\b.*\b(?:better|best|right|suits?|suitable|take|use|choose|pick|recommend)\b|\bshould\s+(?:i|we)\s+(?:take|use|choose|pick)\b")
+_WHO = re.compile(r"\bwho(?:\s+(?:has|have))?\s+(?:booked|reserved|teaches|is\s+teaching|gives|holds|organi[sz]es)\b|\b(?:which|what)\s+(?:students|people|teacher|lecturer|professor|group)\b(?!\s+(?:size|of\s+\d))")
 _SAME_HOUSE = re.compile(r"\b(?:same|one)\s+(?:building|house|block)\b")
+_BIGGER_THAN = re.compile(r"\b(bigger|larger|roomier|more\s+space|smaller)\b[^?]*\bthan\b")
 _SAME_FLOOR = re.compile(r"\b(?:same|one)\s+floor\b")
 _IS_ON = re.compile(r"\b(?:on|at)\s+(?:the\s+)?(ground|first|second|third|fourth|fifth|sixth|\d+(?:st|nd|rd|th)?)\s+floor\b|\bon\s+floor\s+(\d+)\b")
 _WHAT_IS_IN_IT = (r"white\s?boards?|black\s?boards?|smart\s?boards?|air\s?con\w*|a/?c|fans?|heaters?|heating|sockets?|plugs?|power\s+points?|computers?|pcs?|screens?|speakers?|microphones?|mics?|sound\s+system|printers?|wi-?fi|windows?"
@@ -65,7 +67,7 @@ def which_of_two(text: str, rooms: Sequence[Room], people: Optional[int]) -> str
             return f"They are the same size: {each}."
         found = max(rooms, key=lambda r: r["capacity"]) if larger else min(rooms, key=lambda r: r["capacity"])
         return f"{found['code']} is the {'larger' if larger else 'smaller'} one: {each}."
-    if people and (_BETTER.search(text) or re.search(r"\b(?:which|or)\b", text) and _FITS.search(text)):
+    if people and (_BETTER.search(text) or re.search(r"\bor\b.*\b(?:better|best|right|suits?|suitable)\b", text) or re.search(r"\b(?:which|or)\b", text) and _FITS.search(text)):
         fit = sorted((r for r in rooms if r["capacity"] >= people), key=lambda r: r["capacity"])
         if not fit:
             return f"Neither is large enough for {people} people: {each}."
@@ -105,6 +107,7 @@ def what_is_in_it(text: str, rooms: Sequence[Room]) -> str:
     if re.search(r"\b(?:is\s+there|does|has|have|do)\b[^?]*\bprojectors?\b", text) and _WHETHER.search(text) and not re.search(r"\b(?:work\w*|broken|free|available|repair\w*|fix\w*|seats?|how\s+(?:many|big|large)|and|or|where|need)\b", text):
         return " ".join(f"{'Yes' if r.get('has_projector') else 'No'}, {r['code']} has {'a' if r.get('has_projector') else 'no'} projector." for r in rooms)
     if (thing := thing_in_a_room(text)) and _WHETHER.search(text):
+        thing = "access with a wheelchair" if "wheelchair" in thing else thing
         return f"I do not know about {thing} in {rooms[0]['code']}: nobody has entered that. It has {'a' if rooms[0].get('has_projector') else 'no'} projector."
     return ""
 
@@ -113,6 +116,19 @@ def thing_in_a_room(text: str) -> str:
     """The equipment somebody asks about that is not kept for a room, in their word."""
     found = _HAS_IT.search(text)
     return found[1] if found and not re.search(r"\b(?:broken|repair\w*|fix\w*|work(?:s|ing)?|projectors?)\b", text) else ""
+
+
+def than_this_one(text: str) -> str:
+    """ "Is there a bigger room than K15 free tomorrow at 10?": "larger" or "smaller"."""
+    found = _BIGGER_THAN.search(text)
+    if not found or not re.search(r"\b(?:is\s+there|are\s+there|which|what|any|need|find|show|have)\b", text) or not re.search(r"\b(?:rooms?|halls?|anything|something|somewhere|one)\b", text):
+        return ""
+    return "smaller" if found[1] == "smaller" else "larger"
+
+
+def who_it_is(text: str) -> bool:
+    """ "Who booked B20 tomorrow?", "Which students are in K03 now?": only what is on is told, not who it is."""
+    return bool(_WHO.search(text))
 
 
 def nothing_is_known(text: str) -> bool:
@@ -144,3 +160,14 @@ def without_projector(text: str, rooms: Sequence[Room], listed: Callable[[List[R
         return ""
     fit = sorted((r for r in rooms if not r.get("has_projector")), key=lambda r: r["code"])
     return f"{_count(len(fit), 'room')} without a projector: {listed(fit)}." if fit else "Every room has a projector."
+
+
+def on_a_floor(text: str, rooms: Sequence[Room], floor_name: Callable[[Room], str], listed: Callable[[List[Room]], str]) -> str:
+    """ "Which rooms are on the first floor?" """
+    found = _IS_ON.search(text)
+    if not found or not re.search(r"\b(?:which|what|how\s+many|list|show)\b[^?]*\brooms?\b", text):
+        return ""
+    level = floor_of(found[1] or found[2])
+    fit = [r for r in rooms if floor_of(floor_name(r)) == level]
+    where = f"floor {level}" if level else "the ground floor"
+    return f"{_count(len(fit), 'room')} on {where}: {listed(fit)}." if fit else f"There is no room on {where}."

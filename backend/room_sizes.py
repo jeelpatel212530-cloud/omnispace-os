@@ -14,6 +14,7 @@ _MORE = re.compile(rf"\b(?:more\s+than|over|above|bigger\s+than|larger\s+than)\s
 _FEWER = re.compile(rf"\b(?:fewer\s+than|less\s+than|under|below|smaller\s+than)\s+(\d{{1,4}}){_SEATS}\b")
 _AT_LEAST = re.compile(rf"\b(?:at\s+least|no\s+fewer\s+than|(\d{{1,4}})\s+or\s+more)\s*(\d{{1,4}})?{_SEATS}\b")
 _AT_MOST = re.compile(rf"\b(?:at\s+most|up\s+to|no\s+more\s+than)\s+(\d{{1,4}}){_SEATS}\b")
+_BETWEEN = re.compile(rf"\b(?:between|from)\s+(\d{{1,4}})\s+(?:and|to)\s+(\d{{1,4}})(?:\s+(?:seats?|places|chairs|people|students|persons))\b")
 _ASKS = re.compile(rf"\b(?:how\s+many|which|what|list|show|are\s+there|is\s+there|do\s+(?:we|you)\s+have|give\s+me)\b[^?]*\b{_ROOMS}\b")
 _ANOTHER = re.compile(r"\b(smaller|bigger|larger|roomier)\b")
 _TOO = re.compile(r"\b(?:is|are|was|would\s+be|seems)\s+(?:much\s+|far\s+|a\s+bit\s+)?too\s+(small|big|large|tiny)\b")
@@ -72,6 +73,10 @@ def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses:
         return f"All {len(rooms)} rooms together have {sum(r['capacity'] for r in rooms)} seats."
     if place and _ROOMS_OF.search(text) and not re.search(r"\d|\b(?:booked|used|open|closed|clean|projector)\b", text):
         return f"{inside[0]} has {len(rooms)} room{'' if len(rooms) == 1 else 's'}: {listed(list(rooms))}." if rooms else ""
+    if (span := _BETWEEN.search(text)) and _ASKS.search(text):
+        low, high = sorted((int(span[1]), int(span[2])))
+        fit = sorted((r for r in rooms if low <= r["capacity"] <= high), key=lambda r: r["capacity"])
+        return f"{len(fit)} room{'' if len(fit) == 1 else 's'}{place} with {low} to {high} seats: {listed(fit)}." if fit else f"There is no room{place} with {low} to {high} seats."
     if people and _CAN_TAKE.search(text):
         fit = sorted((r for r in rooms if r["capacity"] >= people), key=lambda r: r["capacity"])
         if fit:
