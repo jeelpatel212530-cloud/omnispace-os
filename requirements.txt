@@ -17,3 +17,5 @@ numpy>=2.0.0,<3.0.0
 opencv-python-headless>=5.1.0,<6.0.0
 pypdfium2>=5.0.0,<6.0.0
 ezdxf>=1.4.0,<2.0.0
+onnxruntime>=1.20.0,<2.0.0
+# ifcopenshell>=0.9,<1 is needed only to show IFC models (docs/from_an_architect.md)

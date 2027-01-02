@@ -85,7 +85,7 @@ const buildingWalk = (() => {
     for (const t of things) {
       if ((t.high || 0) > MOST) continue;
       const [s, c] = [Math.sin(t.turn), Math.cos(t.turn)];
-      for (const q of printOf(t.name)) if (q.dark > 0.03) put(t.x + (q.x * c + q.y * s) * (t.size || 1), t.y + (q.y * c - q.x * s) * (t.size || 1));
+      for (const q of printOf(t.name)) if (q.dark > 0.03) { const [u, v] = [q.x * (t.size || 1) * (t.stretch?.[0] || 1), q.y * (t.size || 1) * (t.stretch?.[2] || 1)]; put(t.x + u * c + v * s, t.y + v * c - u * s); }
     }
     for (const [ax, low, ay, bx, high, by] of boxes) if (low < MOST && high > 0.25) each(ax - ELBOW, ay - ELBOW, bx + ELBOW, by + ELBOW, (n) => { if (cells[n] === FREE) cells[n] = THING; });
     const cellAt = (x, y) => { const [c, r] = [col(x), row(y)]; return c < 0 || r < 0 || c >= wide || r >= deep ? -1 : r * wide + c; };

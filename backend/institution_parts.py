@@ -36,6 +36,7 @@ PARTS = (
     Part("exams", "Exams", ("/api/v1/exams/",), "tab-exams"),
     Part("allocation", "Rooms for classes", ("/api/v1/room-plans/",), "tab-allocation"),
     Part("building_plans", "Plan a building", ("/api/v1/building-plans/",), "tab-building-plans"),
+    Part("architect", "From an architect", ("/api/v1/architect/",), "tab-architect"),
     Part("attendance", "Attendance", ("/api/v1/attendance/",), "tab-attendance"),
     Part("foresight", "Look ahead", ("/api/v1/foresight/",), "tab-foresight"),
     Part("tasks", "Tasks and approvals", ("/api/v1/tasks/",), "tab-tasks"),

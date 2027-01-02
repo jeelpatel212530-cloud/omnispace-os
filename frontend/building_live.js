@@ -119,7 +119,8 @@ const buildingLive = (() => {
       const [dx, high, dy] = item.kind === "stand" ? [0.45, 2, 0.25] : SIZES[item.thing] || [0.5, 1, 0.5];
       const turn = ((item.turn || 0) * Math.PI) / 180;
       const turned = Math.abs(Math.sin(turn)) > 0.7;
-      return { part: part.id, floor: part.floor, x, y, turn, box: box(x, y, 0, turned ? dy : dx, high, turned ? dx : dy) };
+      const k = item.size || 1;
+      return { part: part.id, floor: part.floor, x, y, turn, box: box(x, y, 0, (turned ? dy : dx) * k, high * k, (turned ? dx : dy) * k) };
     }
     const room = plan.storey - buildingShapes.SLAB;
     const wide = item.wide || 1.2;
@@ -166,7 +167,12 @@ const buildingLive = (() => {
   function leaf(long, high, style) {
     const s = new Solids();
     const [a, b, z] = [0.004, long - 0.004, 0.021];
-    if (style === "stairs") {
+    if (style === "plain") s.as("wood").box(a, 0.01, -z, b, high, z, 0xc08a58);
+    else if (style === "glass") {
+      const e = 0.055;
+      s.as("steel").box(a, 0.01, -z, a + e, high, z, 0x59636f).box(b - e, 0.01, -z, b, high, z, 0x59636f).box(a + e, high - e, -z, b - e, high, z, 0x59636f).box(a + e, 0.01, -z, b - e, 0.12, z, 0x59636f);
+      s.as("glass").box(a + e, 0.12, -0.005, b - e, high - e, 0.005, 0xbfe0ec, { faces: "zZ" });
+    } else if (style === "stairs") {
       s.as("things").box(a, 0.01, -z, b, 1.05, z, 0x93a3b0).box(a, 1.75, -z, b, high, z, 0x93a3b0).box(a, 1.05, -z, long * 0.3, 1.75, z, 0x93a3b0).box(long * 0.7, 1.05, -z, b, 1.75, z, 0x93a3b0);
       s.as("glass").box(long * 0.3, 1.05, -0.004, long * 0.7, 1.75, 0.004, 0xbfe0ec, { faces: "zZ" });
     } else {

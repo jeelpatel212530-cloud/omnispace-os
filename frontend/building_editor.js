@@ -22,12 +22,12 @@ const buildingEditor = (() => {
     const undo = [];
     let files = { files: [], used: 0, most: 0 };
     let page = { is: "start" };
-    let moving = null; // the id of what is put to another place with the next press
+    let moving = null; // what is put to another place with the next press: the id of something of theirs, or a part of the building
     let trying = false;
     let busy = false;
 
     /** Only what can be saved: the server adds names, sizes and the logo to what everybody sees. */
-    function shortened(all) { const c = copy(all || {}); return { settings: { doors: "near", speed: "normal", welcome: "", names: {}, tags: {}, ...c.settings }, rooms: c.rooms || {}, outside: c.outside || {}, items: c.items || [], rules: c.rules || [] }; }
+    function shortened(all) { const c = copy(all || {}); return { settings: { doors: "near", speed: "normal", welcome: "", names: {}, tags: {}, ...c.settings }, rooms: c.rooms || {}, outside: c.outside || {}, items: c.items || [], rules: c.rules || [], looks: c.looks || [] }; }
     /** What is drawn: the draft with what belongs to the institution. */
     const whole = () => ({ ...hooks.get(), ...copy(draft), files: Object.fromEntries(files.files.map((f) => [f.file_id, f])) });
     const changed = () => JSON.stringify(draft) !== saved;
@@ -49,6 +49,9 @@ const buildingEditor = (() => {
       if (again) draw(); else head();
     }
 
+    /** Shows a change while somebody still moves a slider. Nothing is remembered of it. */
+    function preview(how) { const d = copy(draft); how(d); hooks.try({ ...whole(), ...d }); }
+
     // ---- the panel ---------------------------------------------------------------------------------------
     const says = node("p", { className: "play-small edit-says", data: { role: "status", "aria-live": "polite" } });
     const undoButton = button("Undo", () => { const was = undo.pop(); if (was) { draft = JSON.parse(was); hooks.try(whole()); if (page.id && !draft.items.some((i) => i.id === page.id) && page.is === "item") page = { is: "start" }; draw(); } });
@@ -59,6 +62,10 @@ const buildingEditor = (() => {
       node("header", {}, node("h3", { tabIndex: -1 }, "Change this building"), node("button", { type: "button", className: "play-close", act: () => leave(), data: { "aria-label": "Close" } }, "×")),
       node("div", { className: "play-row edit-head" }, saveButton, undoButton, tryButton), says, body);
     const back = node("button", { type: "button", className: "play-tool edit-back", hidden: true, act: () => trial(false) }, "Back to changing");
+    panel.addEventListener("click", (e) => { // before the button itself does something. With the keyboard nothing lies under a finger
+      const on = e.target.closest("label, button, input, select, textarea, summary");
+      last = e.detail && on ? { x: e.clientX, y: e.clientY, at: performance.now(), on: called(on) } : null;
+    }, true);
     play.box.parentElement.append(panel, back);
 
     const field = (label, input, small = "") => node("label", { className: "edit-field" }, node("span", {}, label), input, small ? node("small", {}, small) : null);
@@ -78,7 +85,9 @@ const buildingEditor = (() => {
     }
     const tick = (label, on, set) => { const i = node("input", { type: "checkbox", checked: Boolean(on) }); i.addEventListener("change", () => change(() => set(i.checked))); return node("label", { className: "edit-tick" }, i, label); };
     const go = (is, more = {}) => button(more.label, () => { page = { is, ...more }; draw(); });
-    const backTo = (is = "start") => button("‹ Back", () => { page = { is }; moving = null; draw(); }, "edit-link");
+    const backTo = (is = "start", label = "‹ Back") => button(label, () => { page = { is }; moving = null; draw(); }, "edit-link");
+    const parts_ = buildingParts.make({ node, button, field, solid, lists, draft: () => draft, change, preview, draw: () => draw(), nameOf, back: backTo, go: (is, more = {}) => { page = { is, ...more }; draw(); },
+      move: (p) => { moving = p; say("Press the place where it should go."); } });
     function say(text, wrong = false) { says.textContent = text; says.classList.toggle("is-wrong", wrong); }
     async function work(what) {
       if (busy) return;
@@ -92,11 +101,31 @@ const buildingEditor = (() => {
       saveButton.disabled = !changed();
       undoButton.disabled = !undo.length;
     }
+    const TWICE = 600; // milliseconds in which two presses belong together
+    const called = (e) => e.getAttribute("aria-label") || e.textContent;
+    let last = null; // the press before: {x, y, at, on}
     function draw() {
       head();
-      const parts = { start: startPage, item: itemPage, add: addPage, room: roomPage, building: buildingPage, rules: rulesPage, rule: rulePage, files: filesPage, earlier: earlierPage }[page.is]();
+      if (!["part", "parts"].includes(page.is)) parts_.drop();
+      const parts = { part: () => parts_.page(page), parts: parts_.listPage, start: startPage, item: itemPage, add: addPage, room: roomPage, building: buildingPage, rules: rulesPage, rule: rulePage, files: filesPage, earlier: earlierPage }[page.is]();
+      // after a change on the same page people go on where they were, with the same control under the finger or the keyboard
+      const same = `${page.is} ${page.id || ""} ${parts_.now?.id || ""}`;
+      const stays = same === draw.last;
+      const controls = () => [...body.querySelectorAll("input, select, textarea, button, summary")];
+      const [top, was] = [body.scrollTop, stays ? controls().indexOf(document.activeElement) : -1];
+      draw.last = same;
       body.replaceChildren(...parts.flat().filter(Boolean));
-      body.scrollTop = 0;
+      body.scrollTop = stays ? top : 0;
+      if (was >= 0) controls()[was]?.focus({ preventScroll: true });
+      shelter();
+    }
+    /** Whoever presses twice must not move the slider that the first press has put under the finger. What is still the same button (+, Undo) goes on answering. */
+    function shelter() {
+      if (!last || performance.now() - last.at > TWICE) return;
+      const under = document.elementFromPoint(last.x, last.y)?.closest("label, button, input, select, textarea, summary");
+      if (!under || !body.contains(under) || called(under) === last.on) return;
+      under.classList.add("is-new");
+      setTimeout(() => under.classList.remove("is-new"), TWICE);
     }
 
     function startPage() {
@@ -104,7 +133,8 @@ const buildingEditor = (() => {
       const mine = draft.items.filter((i) => (room ? i.part === room.id : i.spot === "entrance"));
       const lost = draft.items.filter((i) => i.part && !partOf(i.part));
       return [
-        node("p", {}, moving ? "Press the place where it should go." : solid.isInside() ? "Press a wall, the floor or a thing of yours. Or choose here." : "Step inside to change a room."),
+        node("p", {}, moving ? "Press the place where it should go." : solid.isInside() ? "Press anything you see: a wall, a window, a lamp, a chair. Or choose here." : "Press anything you see: a wall, a window, the roof, a tree, the sky. Step inside to change a room."),
+        node("div", { className: "play-list" }, go("parts", { label: room ? "Every part of this room" : "Every part you see from outside" })),
         hooks.wish ? wishBox() : null,
         // names and tags of the building and of rooms count everywhere, so they are saved apart, with the right to change those
         page.elsewhere?.length ? node("div", { className: "play-list" }, ...page.elsewhere.map((e) => button(`Save ${e.tags ? `the tags ${e.tags.join(", ")}` : `the name “${e.name}”`} for ${e.said}`, () => work(async () => { say(await hooks.elsewhere(e)); page.elsewhere = page.elsewhere.filter((o) => o !== e); draw(); }), "primary"))) : null,
@@ -143,7 +173,7 @@ const buildingEditor = (() => {
       if (!room) return [backTo(), node("p", {}, "Step into a room first.")];
       const hangs = [make("picture"), make("screen", { label: "Screen with a video, pictures or text" }), make("text"), make("logo")];
       const stands = [make("stand"), ...Object.entries(lists.things).map(([thing, label]) => make("thing", { thing, label }))];
-      return [backTo(), node("h4", {}, at?.side ? `On this wall of ${nameOf(room)}` : at ? `Here in ${nameOf(room)}` : `In ${nameOf(room)}`), !at || at.side ? node("div", { className: "play-list" }, ...hangs) : null, !at || !at.side ? node("h4", {}, "Standing on the floor") : null, !at || !at.side ? node("div", { className: "play-list edit-two" }, ...stands) : null];
+      return [backTo(parts_.now ? "part" : "start"), node("h4", {}, at?.side ? `On this wall of ${nameOf(room)}` : at ? `Here in ${nameOf(room)}` : `In ${nameOf(room)}`), !at || at.side ? node("div", { className: "play-list" }, ...hangs) : null, !at || !at.side ? node("h4", {}, "Standing on the floor") : null, !at || !at.side ? node("div", { className: "play-list edit-two" }, ...stands) : null];
     }
     function add(kind, spot, { thing } = {}) {
       const room = partOf(spot.part) || here();
@@ -202,6 +232,12 @@ const buildingEditor = (() => {
       if (writes || item.shows === "room" || item.shows === "logo" || (item.kind === "logo" && item.plate === "colour")) parts.push(field("Colour", put("color", item.color || hooks.get()?.look?.colour || "#1c3a57", set("color"))));
       if (item.kind === "logo") parts.push(field("Ground", select(item.plate || "white", [["white", "White plate"], ["colour", "Coloured plate"], ["none", "None, only the logo"]], set("plate"))), hooks.get()?.look?.logo ? null : node("p", { className: "play-small" }, "Your institution has no logo yet. It is set under Records and settings."));
       if (item.kind === "picture") parts.push(field("Frame", select(item.frame || "wood", [["wood", "Wood"], ["black", "Black"], ["white", "White"], ["none", "None"]], set("frame"))));
+      if (item.kind === "thing") {
+        const paint = (i, key, sub, v) => { const all = { ...i[key] }; if (v) all[sub] = v; else delete all[sub]; if (Object.keys(all).length) i[key] = all; else delete i[key]; };
+        const mine = (d) => d.items.find((o) => o.id === item.id);
+        parts.push(node("div", { className: "play-row" }, nudge("Larger", (i) => { i.size = round(Math.min(5, (i.size || 1) * 1.1)); }), nudge("Smaller", (i) => { i.size = round(Math.max(0.2, (i.size || 1) / 1.1)); }), item.size && item.size !== 1 ? nudge("Usual size", (i) => { delete i.size; }) : null),
+          node("details", { className: "edit-exact" }, node("summary", {}, "Colours and materials"), ...parts_.own(item, (key, sub, v) => change((d) => paint(mine(d), key, sub, v), false), (key, sub, v) => preview((d) => paint(mine(d), key, sub, v))).filter(Boolean)));
+      }
       parts.push(node("h4", {}, "Its place"));
       if (item.spot !== "entrance") {
         parts.push(node("div", { className: "play-row" }, ...(hangs ? [nudge("← Left", along(left)), nudge("Right →", along(-left)), nudge("↑ Higher", (i) => { i.high = round(Math.min(3, (i.high || 1.7) + 0.1)); }), nudge("↓ Lower", (i) => { i.high = round(Math.max(0.4, (i.high || 1.7) - 0.1)); })]
@@ -340,7 +376,7 @@ const buildingEditor = (() => {
         draw();
       }));
       const size = (b) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.ceil(b / 1000)} KB`);
-      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everybody of your institution can see them in 3D. Use only what you may use."),
+      return [backTo(), field("Send a new one", pick, "Pictures, MP4 videos, and MP3 or WAV sounds. Everyone in your institution can see them in 3D. Use only what you may use."),
         files.most ? node("p", { className: "play-small" }, `${size(files.used)} of ${size(files.most)} are used. A video can have ${size(files.video_most || files.most)}. Longer ones can stay at a web address of your institution.`) : null,
         node("ul", { className: "edit-all" }, ...files.files.map((f) => {
           const url = hooks.url(f.file_id);
@@ -357,11 +393,26 @@ const buildingEditor = (() => {
     // ---- pressing in the picture ----------------------------------------------------------------------------------------------
     /** A press while somebody changes things. Always ours. */
     function pressed(ray) {
-      const found = solid.live.hitOf(ray);
       const plan = solid.plan();
       const i = solid.here();
-      const room = here();
+      const got = solid.pick(ray);
+      if (!i) { // from outside
+        if (got) { parts_.choose(got.piece); page = { is: "part" }; draw(); }
+        return true;
+      }
+      const found = solid.live.hitOf(ray);
+      const room = partOf(got?.piece.part) || here();
       if (!room) return true;
+      if (moving?.what) { // a part of the building itself
+        const p = moving;
+        const at_ = got && plan.on(i.floor).find((q) => buildingShapes.holds(q, got.x, got.y));
+        if (!at_ || at_.id !== p.part) { say(`It stays in ${nameOf(partOf(p.part))}. Press a place there.`, true); return true; }
+        const spot = solid.spotOf(p.id);
+        moving = null;
+        if (spot) change((d) => { const look = buildingLooks.make(d.looks).of(p.what, partOf(p.part), p.id, p.side); for (const [key, by] of [["dx", got.x - spot.x], ["dy", got.y - spot.y]]) d.looks = buildingLooks.change(d.looks, { what: p.what, where: `one:${p.id}`, key, value: round(Math.max(-30, Math.min(30, (look[key] || 0) + by))) || undefined }, plan.parts); });
+        say("There it is.");
+        return true;
+      }
       const at = buildingLive.placeOn(room, plan.walls(i.floor), ray, (i.floor - 1) * plan.storey, plan.storey - buildingShapes.SLAB);
       if (moving) {
         const item = draft.items.find((o) => o.id === moving);
@@ -373,17 +424,19 @@ const buildingEditor = (() => {
         say("There it is.");
         return true;
       }
-      if (found?.thing.own) { page = { is: "item", id: found.thing.item.id }; draw(); return true; }
+      if (found?.thing.own && (!got || found.at < got.at + 0.3)) { page = { is: "item", id: found.thing.item.id }; draw(); return true; }
+      if (got) { parts_.choose(got.piece); page = { is: "part", at: ["wall", "floor"].includes(got.piece.what) ? at : null }; draw(); return true; }
       if (at) { page = { is: "add", at }; draw(); }
       return true;
     }
     /** To see how it is for others: the rules work, and nothing is changed by pressing. */
     function trial(on) {
       trying = on;
+      if (on) parts_.drop();
       panel.hidden = on;
       back.hidden = !on;
       play.own(whole());
-      play.edits(on ? null : pressed);
+      play.edits(on ? null : pressed, on ? null : moved);
       if (!on) draw();
     }
     async function save() {
@@ -394,7 +447,7 @@ const buildingEditor = (() => {
         undo.length = 0;
         hooks.try(whole());
         draw();
-        say("Saved. Everybody of your institution sees it now.");
+        say("Saved. Everyone in your institution sees it now.");
       });
     }
     function leave(sure = false) {
@@ -403,15 +456,18 @@ const buildingEditor = (() => {
         return;
       }
       play.edits(null);
+      parts_.drop();
       panel.remove();
       back.remove();
       hooks.done?.(changed());
     }
-    play.edits(pressed);
+    /** Another room, or outside: the page shows what is there. */
+    function moved() { if (["start", "parts"].includes(page.is) && !panel.hidden && !panel.contains(document.activeElement?.closest?.("textarea, input") || null)) draw(); }
+    play.edits(pressed, moved);
     draw();
     panel.querySelector("h3").focus({ preventScroll: true });
     loadFiles().then(() => { hooks.try(whole()); if (["start", "files"].includes(page.is)) draw(); }, (err) => say(err.message, true));
-    return { leave, pressed, panel, wish, get draft() { return draft; }, get isTrying() { return trying; }, room: () => { if (page.is === "start") draw(); } };
+    return { leave, pressed, panel, wish, get draft() { return draft; }, get isTrying() { return trying; }, parts: parts_ };
   }
 
   return { make };

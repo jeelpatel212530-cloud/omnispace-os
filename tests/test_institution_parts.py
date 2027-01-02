@@ -30,7 +30,7 @@ class PartsCase(CampusCase):
 
 class TestParts(PartsCase):
     def test_every_part_is_refused_everywhere_and_comes_back(self) -> None:
-        addresses = {"exams": f"/api/v1/exams/{COLLEGE}", "allocation": f"/api/v1/room-plans/{COLLEGE}", "building_plans": f"/api/v1/building-plans/{COLLEGE}", "attendance": f"/api/v1/attendance/{COLLEGE}/settings",
+        addresses = {"exams": f"/api/v1/exams/{COLLEGE}", "allocation": f"/api/v1/room-plans/{COLLEGE}", "building_plans": f"/api/v1/building-plans/{COLLEGE}", "architect": f"/api/v1/architect/{COLLEGE}", "attendance": f"/api/v1/attendance/{COLLEGE}/settings",
                      "foresight": f"/api/v1/foresight/{COLLEGE}", "tasks": f"/api/v1/tasks/{COLLEGE}", "agent": f"/api/v1/agent/{COLLEGE}", "documents": f"/api/v1/knowledge/{COLLEGE}",
                      "assistant": f"/api/v1/voice/{COLLEGE}/config", "visitors": f"/api/v1/gatepasses/{COLLEGE}"}
         self.assertEqual(addresses.keys(), parts.BY_KEY.keys())

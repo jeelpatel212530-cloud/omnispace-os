@@ -429,6 +429,7 @@ class OmniSpaceStore:
         self.building_plans: Dict[str, Dict[str, Any]] = {}
         self.looks: Dict[str, Dict[str, Any]] = {}  # own logo and colour (backend/institution_parts.py)
         self.year_events: Dict[str, Dict[str, Any]] = {}  # events of the year calendar, by institution (backend/year.py)
+        self.campus_roads: Dict[str, Dict[str, Any]] = {}  # from the map of the campus, by institution (backend/campus_maps.py)
         self.subject_colours: Dict[str, Dict[str, Any]] = {}  # the colour of each subject, by institution (backend/subject_colours.py)
         self.teacher_names: Dict[str, Dict[str, Any]] = {}  # short names for teachers with the same name, by institution (backend/teachers.py)
         self.festive: Dict[str, Dict[str, Any]] = {}  # which animations run when, by institution (backend/festive.py)
@@ -438,6 +439,7 @@ class OmniSpaceStore:
         self.building_models: Dict[str, Dict[str, Any]] = {}  # what was published last, backend/way_inside.py
         self.interiors: Dict[str, Dict[str, Any]] = {}  # what an institution has put into a building in 3D (backend/interiors.py)
         self.own_files: Dict[str, Dict[str, Any]] = {}  # what its pictures, videos and sounds for it are; their content is in a table of its own (backend/own_files.py)
+        self.architect_projects: Dict[str, Dict[str, Any]] = {}  # drawings, models and pictures of architects (backend/architect.py); their content is in the table of files
         self.building_plan_versions: Dict[str, Dict[str, Any]] = {}
         self.building_plan_pictures: Dict[str, Dict[str, Any]] = {}
         self.room_plans: Dict[str, Dict[str, Any]] = {}

@@ -11,10 +11,14 @@ import itertools
 import time
 from typing import Dict, List, NamedTuple, Optional, Sequence, Tuple
 
+import cv2
 import numpy as np
 
+from backend import wall_model
 from backend.pictures import pieces as pieces_of
 from backend.pictures import most_around, resized, rotated, seen_from_above, softer, thicker
+from backend.solid_walls import only_walls
+from backend.word_reading import Seen, words
 
 Grey = np.ndarray  # height x width, 0 is black
 Mask = np.ndarray
@@ -22,6 +26,7 @@ Box = Tuple[float, float, float, float]  # x, y, w, d in pixels
 SIDE = 1600  # pixels of the longer side that are looked at
 FINE = 2600  # and what is kept to read the names in, when the picture is that large
 FINER = 1900  # and the same in the look that sees fine lines better
+DOUBT = 0.4  # from here on the net is not asked: it was undecided on 60 to 72 % of two sketches by hand, and on 1 to 22 % of 40 real plans
 ENOUGH = 45.0  # seconds after which no further look is begun: backend/plan_files.py stops everything after 75
 BIG = 3600  # and what is kept of a larger picture, to look at a part of it once more
 
@@ -33,6 +38,10 @@ class Found(NamedTuple):
     door: float  # width in pixels, 0 when none was seen
     place: Tuple[float, float, float] = (0.0, 0.0, 1.0)  # a point x, y of the picture that was given is at (x - place[0]) * place[2] here
     fine: Optional[Grey] = None  # the same picture larger, if there is more to see in it than was looked at
+    words: Optional[List[Seen]] = None  # what is written in it, in its pixels, when that had to be read already
+    openings: Optional[List[Tuple[int, float, float, float, float, float]]] = None  # doors and windows: kind, from x, y to x, y, and how sure. None: nobody looked for them
+    stairs: Optional[List[Box]] = None
+    things: Optional[List[Dict[str, float]]] = None  # for each room what stands in it, and how much of the room it takes
 
 
 # ---- small tools -----------------------------------------------------------------------------------------------------
@@ -233,6 +242,13 @@ def _lines(ink: Mask, least: int) -> Tuple[Mask, Mask]:
         return _painted(m.shape, rows, starts, ends) & wide & solid
 
     return level(ink), level(ink.T).T
+
+
+def long_lines(picture: Grey, ink: Mask) -> Mask:
+    """Where a line of some length goes, level or upright: a wall, a railing, and a measure as well."""
+    side = max(picture.shape)
+    level, up = _lines(_without_things(ink, side)[0], max(14, side // 55))
+    return level | up
 
 
 def _without_things(ink: Mask, side: int) -> Tuple[Mask, Mask]:
@@ -681,6 +697,7 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     if not is_flat:
         big = upright(flattened(big))
     zoom = big.shape[1] / picture.shape[1]
+    by_net = None if is_flat else by_the_net(big)
     whole = (0, 0, big.shape[1], big.shape[0])
     shadow = not is_flat and bool((_light(big[::4, ::4]) < 0.75).any())
     looks: Dict[str, List[Found]] = {}
@@ -692,7 +709,11 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
             looks[way] = _with_shadows(found, _look(big, whole, 0, True, way)) if shadow and way in ("", "soft") else found
         return looks[way]
 
-    if is_flat or _has_no_grain(picture) and _same(look(""), look("most")):  # two looks at a clean picture that see the same are enough
+    if by_net and not (_has_only_large_pieces(big) and _nothing_is_left(look("most"))):
+        found = by_net
+    elif (clear := _within_filled_walls(big, whole, look("" if is_flat else "most"))) is not None:
+        found = clear
+    elif is_flat or _has_no_grain(picture) and _same(look(""), look("most")):  # two looks at a clean picture that see the same are enough
         found = look("")
     else:
         three: List[List[Found]] = []
@@ -704,11 +725,131 @@ def find(picture: Grey, is_flat: bool = False) -> List[Found]:
     return [one._replace(place=(one.place[0] / zoom, one.place[1] / zoom, one.place[2] * zoom)) for one in found]
 
 
+def by_the_net(big: Grey) -> Optional[List[Found]]:
+    """The same, from what our own net sees (backend/wall_model.py). None: it is not there, it sees no building with rooms, or it is in doubt about most of the sheet."""
+    seen = wall_model.look(big)
+    if seen is None or seen.count < 2 or seen.doubt > DOUBT:
+        return None
+    found = []
+    for n in range(1, int(seen.building.max()) + 1):
+        here = seen.building == n
+        numbers = [int(k) for k in np.unique(seen.inner[here]) if k >= 0]
+        if not numbers:
+            continue
+        ys, xs = np.nonzero(here)
+        margin = 0.06 * max(big.shape)
+        alone = int(seen.building.max()) == 1
+        x0, y0, x1, y1 = (0, 0, big.shape[1], big.shape[0]) if alone else (max(0, int(xs.min() - margin)), max(0, int(ys.min() - margin)), min(big.shape[1], int(xs.max() + margin)), min(big.shape[0], int(ys.max() + margin)))
+        own = big[y0:y1, x0:x1]
+        picture = fitted(own)
+        zoom = picture.shape[1] / own.shape[1]
+        rooms, kept = [], []
+        for k in numbers:
+            boxes = _rectangles(_filled(seen.inner[y0:y1, x0:x1] == k), max(3.0, 0.8 * seen.wall))
+            if boxes:
+                rooms.append([(x * zoom, y * zoom, w * zoom, d * zoom) for x, y, w, d in boxes])
+                kept.append(k)
+        openings = [(o.kind, (o.a[0] - x0) * zoom, (o.a[1] - y0) * zoom, (o.b[0] - x0) * zoom, (o.b[1] - y0) * zoom, round(o.sure, 2)) for o in seen.openings if set(o.between) & set(kept)]
+        doors = sorted(max(abs(o[3] - o[1]), abs(o[4] - o[2])) for o in openings if o[0] == wall_model.DOOR and o[5] > 0.6)
+        stairs = [((x - x0) * zoom, (y - y0) * zoom, w * zoom, d * zoom) for x, y, w, d in seen.stairs if here[min(int(y + d / 2), here.shape[0] - 1), min(int(x + w / 2), here.shape[1] - 1)]]
+        fine = fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else own if max(own.shape) < SIDE else None  # letters of a small picture are not enlarged twice
+        found.append(Found(picture, rooms, seen.wall * zoom, doors[len(doors) // 2] if doors else 0.0, (float(x0), float(y0), zoom), fine, None, openings, stairs, [seen.things[k] for k in kept]))
+    return found if sum(len(one.rooms) for one in found) > 1 else None
+
+
+def _within_filled_walls(big: Grey, whole: Tuple[int, int, int, int], usual: List[Found]) -> Optional[List[Found]]:
+    """
+    An architect's plan has filled walls and, between them, a hundred thin lines: measures, furniture, tiles. The usual look takes those for walls and finds crumbs.
+    Then only the filled walls count. Whether it is so is told by the names of the rooms: crumbs have none. None: the usual look is the better one, or there are no names to
+    tell it, or the walls of this plan are not filled.
+    """
+    many = sum(len(one.rooms) for one in usual)
+    if many < 12 or (walls := only_walls(big)) is None:
+        return None
+    found = _look(walls, whole, 0)
+    clear = sum(len(one.rooms) for one in found)
+    if clear < 5 or many < 2 * clear or float(np.mean([_at_walls(walls, one, room) < 0.6 for one in usual for room in one.rooms])) < 0.3:
+        return None
+    seen = words(big)
+    if _named(found, seen) < 1.3 * _named(usual, seen) + 0.05:
+        return None
+    return [_on(big, one)._replace(words=[s._replace(x=(s.x - x) * by, y=(s.y - y) * by, w=s.w * by, h=s.h * by) for s in seen]) for one in found for x, y, by in [one.place]]
+
+
+def _named(found: List[Found], seen: List[Seen]) -> float:
+    """How well rooms and names belong together: 1 when each room has one name and each name its room."""
+    from backend.plan_labels import labels
+    from backend.plan_reading import understood
+    names = labels(seen, lambda said: understood(said).kind)
+    inside = []
+    for one in found:
+        x0, y0, by = one.place
+        for room in one.rooms:
+            inside.append(sum(any(x <= (s.x - x0) * by <= x + w and y <= (s.y - y0) * by <= y + d for x, y, w, d in room) for s in names))
+    return 2 * sum(n == 1 for n in inside) / max(1, len(inside) + len(names))
+
+
+def _at_walls(walls: Grey, one: Found, room: List[Box]) -> float:
+    """How much of the edge of a room lies on a filled wall: nearly all of it for a room, and little for the space between two measures."""
+    x0, y0, by = one.place
+    near = round(0.6 * one.wall / by) + 3
+    edge = hit = 0
+    for x, y, w, d in room:
+        left, top, right, low = (round(v) for v in (x / by + x0, y / by + y0, (x + w) / by + x0, (y + d) / by + y0))
+        for strip, across in ((walls[max(0, top - near):top + near, left:right], 0), (walls[max(0, low - near):low + near, left:right], 0),
+                              (walls[top:low, max(0, left - near):left + near], 1), (walls[top:low, max(0, right - near):right + near], 1)):
+            if strip.size:
+                there = (strip < 128).any(across)
+                edge, hit = edge + len(there), hit + int(there.sum())
+    return hit / max(1, edge)
+
+
+def _on(big: Grey, one: Found) -> Found:
+    """What was found in the clean picture of the walls, with the real picture under it."""
+    x, y, by = one.place
+    h, w = one.picture.shape
+    own = big[round(y):round(y + h / by), round(x):round(x + w / by)]
+    return one._replace(picture=resized(own, w, h), fine=fitted(own, min(FINE, max(own.shape))) if max(own.shape) > 1.2 * SIDE else None)
+
+
 def _has_no_grain(picture: Grey) -> bool:
     """Drawn by a program and never on paper: nearly all of the sheet has one and the same colour."""
     count = np.bincount(picture[::2, ::2].astype(np.uint8).ravel(), minlength=256)
     most = int(count.argmax())
     return bool(count[max(0, most - 2):most + 3].sum() > 0.6 * count.sum())
+
+
+def _in_the_picture(plans: List[Found]) -> List[List[Box]]:
+    """All rooms of all plans, in the pixels of the whole picture."""
+    return [[((x / p.place[2]) + p.place[0], (y / p.place[2]) + p.place[1], w / p.place[2], h / p.place[2]) for x, y, w, h in room] for p in plans for room in p.rooms]
+
+
+def _has_only_large_pieces(big: Grey) -> bool:
+    """Whether the lines hang together in a few large pieces, as on a bare sketch. Words and furniture are small pieces of their own. This is quick, and spares most plans the look by the rules."""
+    _, _, facts, _ = cv2.connectedComponentsWithStats(ink_of(big).astype(np.uint8), connectivity=8)
+    sides, sizes = facts[1:, 2:4].max(1), facts[1:, 4]
+    return bool(sizes[sides > 0.1 * max(big.shape)].sum() > 0.97 * sizes.sum() > 0)
+
+
+def _nothing_is_left(by_rules: List[Found]) -> bool:
+    """
+    Whether every line of the drawing is the wall of a room that the rules have found. So it is on a bare sketch, which the net knows least: of 48 sketches by hand the rules read
+    all, the net 28, and every one was explained to 100 %. Furniture, doors and words leave something over: of 32 invented drawings at most 93 % was explained, of 40 real plans 85 %.
+    """
+    there = ink_here = 0
+    for one in by_rules:
+        ink = ink_of(one.picture) > 0
+        edge = np.zeros(ink.shape, np.uint8)
+        half, near = one.wall / 2, round(max(4.0, 1.2 * one.wall))
+        for room in one.rooms:
+            filled = np.zeros(ink.shape, np.uint8)
+            for x, y, w, d in room:
+                cv2.rectangle(filled, (round(x - half), round(y - half)), (round(x + w + half), round(y + d + half)), 1, -1)
+            lines, _ = cv2.findContours(filled, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+            cv2.drawContours(edge, lines, -1, 1, 2 * near + 1)
+        there += int((ink & (edge > 0)).sum())
+        ink_here += int(ink.sum())
+    return there > 0.97 * ink_here > 0
 
 
 def _same(one: List[Found], two: List[Found]) -> bool:
@@ -1324,10 +1465,11 @@ def _one_room_in_two(rooms: List[List[Box]], picture: Grey, ink: Mask, wall: flo
         if share < (0.36 if wall > 14 else 0.42) or share < 0.75 and (b - y - d > 1.6 * wall or wall > 14 and b - y - d < 0.35 * wall and max(d, e) < min(w, c) < 0.07 * side and d + e > 0.95 * max(w, c)):  # higher than a wall, or across a small room and much thinner
             return True
         strip = rows[first:last, int(max(x, a)) + 4:int(min(x + w, a + c)) - 4]
-        most = int(strip.mean(1).argmax())
-        parts = [part.mean() for part in np.array_split(strip[max(0, most - 1):most + 2].mean(0), 12)]
-        if share < 0.62 and max(parts[0], parts[-1]) < 0.25 * float(np.median(parts)):  # a word leaves room at both ends. A faint wall may have lost one of them
-            return True
+        if strip.shape[1] >= 12:
+            most = int(strip.mean(1).argmax())
+            parts = [part.mean() for part in np.array_split(strip[max(0, most - 1):most + 2].mean(0), 12)]
+            if share < 0.62 and max(parts[0], parts[-1]) < 0.25 * float(np.median(parts)):  # a word leaves room at both ends. A faint wall may have lost one of them
+                return True
         strip = lines[first:last, left:right]
         filled = strip.mean(1)
         return bool(0 < filled.max() < (0.72 if wall < 0.007 * side else 0.55) and np.bincount(_runs(strip)[0], minlength=len(strip))[filled > 0.6 * filled.max()].max() >= 4)

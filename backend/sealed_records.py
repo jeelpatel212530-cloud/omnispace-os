@@ -38,7 +38,7 @@ def can_seal(vault: Dict[str, Any]) -> bool:
     return "keys" in vault
 
 
-def _key(vault: Dict[str, Any], version: str) -> bytes:
+def key_of(vault: Dict[str, Any], version: str) -> bytes:
     if not can_seal(vault) or version not in vault["keys"]:
         raise ProtectedDataLockedError("This institution's protected data cannot be opened, because its key is missing.")
     name = (vault["tenant_id"], version, vault["keys"][version]["ciphertext"], server_secret())
@@ -55,7 +55,7 @@ def _about(vault: Dict[str, Any], collection: str, record_id: str, version: str)
 
 def seal(vault: Dict[str, Any], collection: str, record_id: str, record: Dict[str, Any]) -> Dict[str, str]:
     version, nonce = str(vault["key_version"]), secrets.token_bytes(12)
-    text = AESGCM(_key(vault, version)).encrypt(nonce, json.dumps(record).encode(), _about(vault, collection, record_id, version))
+    text = AESGCM(key_of(vault, version)).encrypt(nonce, json.dumps(record).encode(), _about(vault, collection, record_id, version))
     return {"sealed": f"{version}.{base64.b64encode(nonce + text).decode()}"}
 
 
@@ -64,7 +64,7 @@ def unseal(vault: Dict[str, Any], collection: str, record_id: str, body: Dict[st
     if not is_sealed(body):
         return body
     version, _, text = body["sealed"].partition(".")
-    key = _key(vault, version)
+    key = key_of(vault, version)
     try:
         raw = base64.b64decode(text)
         return json.loads(AESGCM(key).decrypt(raw[:12], raw[12:], _about(vault, collection, record_id, version)))

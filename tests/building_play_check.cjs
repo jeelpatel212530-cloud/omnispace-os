@@ -17,11 +17,18 @@ const shapes = load("building_shapes.js", "buildingShapes");
 load("building_furniture.js", "buildingFurniture");
 load("building_light.js", "buildingLight");
 load("building_fine.js", "buildingFine");
+const looks = load("building_looks.js", "buildingLooks");
 const walking = load("building_walk.js", "buildingWalk");
 const livings = load("building_live.js", "buildingLive");
+load("building_surfaces.js", "buildingSurfaces");
+load("building_sharp.js", "buildingSharp");
 const inside = load("building_inside.js", "buildingInside");
 const engine = load("building_rules.js", "buildingRules");
 const playing = load("building_play.js", "buildingPlay");
+load("building_pictures.js", "buildingPictures");
+load("building_own.js", "buildingOwn");
+const drawing = load("building_3d.js", "building3d");
+load("building_parts.js", "buildingParts");
 const editing = load("building_editor.js", "buildingEditor");
 
 const { plans, lists } = JSON.parse(fs.readFileSync(0, "utf8"));
@@ -191,6 +198,11 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
   let saved = null;
   const now = { ...given.own, name: "Blue Kestrel University", look: { logo: "x", colour: "#17355c" } };
   const files = [{ file_id: "river", name: "River", kind: "picture", bytes: 1 }, { file_id: "welcome", name: "Welcome video", kind: "video", bytes: 1 }, { file_id: "bell", name: "Bell", kind: "sound", bytes: 1 }];
+  view.mark = () => {};
+  view.spotOf = (id) => ({ x: 1, y: 1, high: 1, id });
+  view.paletteOf = (p) => (p.thing ? looks.paletteOf(p.thing) : { colors: [...(p.colors || [])].map((c) => ({ hex: looks.hexOf(c), skin: "" })), skins: [...(p.skins || [])] });
+  const known = new Map(); // the view keeps its floors too, until something on them changes
+  view.pieces = () => { const p = drawn(); const key = `${view.isInside() ? view.here().floor : "out"} ${JSON.stringify([view.content?.looks, view.content?.rooms, view.content?.outside])}`; if (known.has(key)) return known.get(key); const all = view.isInside() ? [drawing.openFloor(p, view.here().floor, true, false, { live: true, dark: new Set() })] : [drawing.ground(p, false), ...Array.from({ length: p.floors }, (_, n) => drawing.outsideOf(p, n + 1, false))]; known.set(key, [...all.flatMap((g) => [...g.pile.pieces.values()]), { id: "out.sky.0", what: "sky", part: "out", side: "" }]); return known.get(key); };
   const editor = editing.make(play, view, { lists, get: () => now, try: (d) => { view.content = d || now; }, save: async (d) => { saved = d; return { ...now, ...d }; }, files: async () => ({ files, used: 1, most: 2 }), upload: async () => files[0], remove: async () => {}, url: (f) => f, done: () => did.push("done") });
   await new Promise((r) => setImmediate(r));
   const on = (text) => { const b = editor.panel.querySelectorAll("button").find((x) => x.textContent.includes(text)); if (b) b.click(); else say(`the editor has no button "${text}": ${editor.panel.textContent.slice(0, 160)}`); };
@@ -210,8 +222,57 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
   is(JSON.stringify(editor.draft.items) === JSON.stringify(saved?.items), "undo goes back behind what was saved");
   on("Add something in"); on("Sofa"); on("Undo");
   is(editor.draft.items.length === saved?.items.length, "undo");
+  // every part of a room and of the outside, from the list, with every control that it has: what comes out goes to the server as well
+  const drawn = () => { const plan = view.plan(); const p = drawing.planOf({ parts: plan.parts, storey: plan.storey, floors: plan.floors, size: given.layout.size, own: editor.draft }); plan.usual = p.usual; return p; };
+  const body = () => editor.panel.querySelector(".edit-body");
+  const labels = () => body().querySelectorAll("button").map((b) => b.textContent);
+  const used = new Set();
+  let at_once = 0;
+  for (const where of ["classroom", "corridor", "lift", "hostel_room", "lobby", "stairs", ""]) {
+    const p = part(where);
+    if (where && !p) continue;
+    if (p) view.stand(p); else view.stand(null);
+    editor.parts.drop();
+    if (labels().includes("‹ Back")) on("Back");
+    on("Every part");
+    const list = labels().filter((l) => l !== "‹ Back" && !l.startsWith("All parts"));
+    is(list.length > 5, `only ${list} in ${where || "the outside"}`);
+    for (const label of list) {
+      if (used.has(label.replace(/ ?\(\d+\).*| ?changed| ?taken away/g, ""))) continue;
+      used.add(label.replace(/ ?\(\d+\).*| ?changed| ?taken away/g, ""));
+      const b = body().querySelectorAll("button").find((x) => x.textContent === label);
+      if (!b) { say(`no ${label} any more`); continue; }
+      b.click();
+      const count = body().querySelectorAll("input, select").length;
+      for (let n = 0; n < count; n += 1) {
+        const c = body().querySelectorAll("input, select")[n];
+        if (!c || c.className === "edit-scope") continue;
+        if (c.type === "color") c.value = "#2563eb"; else if (c.type === "range") c.value = Number((Number(c.min) + Math.round(((Number(c.max) - Number(c.min)) * 0.75) / Number(c.step)) * Number(c.step)).toFixed(3)); // as a browser does it else { const all = c.querySelectorAll("option").map((o) => o.value).filter(Boolean); if (all.length) c.value = all[n % all.length]; }
+        const before = JSON.stringify(editor.draft.looks);
+        c.dispatch("change");
+        if (JSON.stringify(editor.draft.looks) !== before) at_once += 1;
+      }
+      const away = body().querySelectorAll("button").find((x) => /^Take /.test(x.textContent));
+      if (away) { away.click(); is(labels().includes("Bring it back"), `${label} does not come back`); on("Bring it back"); }
+      if (label.startsWith("Lamp")) on("Reset everything about it");
+      on("All parts");
+    }
+  }
+  counts.changed = at_once;
+  counts.used = used.size;
+  const { looks: many } = editor.draft;
+  // pressing: a wall gives its page, and from there something can be hung on it
+  view.stand(part("classroom"));
+  const wall = view.pieces().find((q) => q.what === "wall" && q.part === part("classroom").id);
+  view.pick = () => ({ piece: wall, at: 2, x: 1, y: 1, high: 1 });
+  const { x, y, yaw } = view.here();
+  editor.pressed({ from: { x, y: 1.6, z: y }, way: { x: Math.sin(yaw), y: 0, z: Math.cos(yaw) } });
+  is(body().textContent.includes("Hang something on this wall"), `pressing a wall gives ${body().textContent.slice(0, 80)}`);
+  on("Hang something");
+  is(labels().some((l) => l === "Notice"), "nothing to hang on a wall");
   editor.panel.querySelector(".play-close").click();
+  on("Throw them away");
   is(did.at(-1) === "done", "the editor does not close");
-  process.stdout.write(JSON.stringify({ mistakes, counts, saved }));
+  process.stdout.write(JSON.stringify({ mistakes, counts, saved, looks: many }));
   process.exit(0);
 })().catch((err) => { process.stderr.write(String(err.stack)); process.exit(1); });

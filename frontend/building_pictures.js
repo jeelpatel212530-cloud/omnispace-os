@@ -83,44 +83,44 @@ const buildingPictures = (() => {
     hills(g, w, h) { const sky = g.createLinearGradient(0, 0, 0, h); sky.addColorStop(0, "#f6c9a0"); sky.addColorStop(0.6, "#f3e4cf"); g.fillStyle = sky; g.fillRect(0, 0, w, h); g.fillStyle = "#fff4e0"; g.beginPath(); g.arc(170, 92, 28, 0, 7); g.fill(); [["#a7b8b5", 150, 40, 61], ["#7a9a94", 195, 34, 47], ["#4c766d", 240, 26, 39], ["#294f49", 284, 18, 30]].forEach(([c, y, a, k], n) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 4) g.lineTo(x, y + Math.sin(x / k + n * 2.1) * a * 0.6 + Math.sin(x / (k * 0.4) + n) * a * 0.22); g.lineTo(w, h); g.fill(); }); },
     food(g, w, h) { g.fillStyle = "#2b2622"; g.fillRect(0, 0, w, h); g.fillStyle = "#f6c453"; g.font = `800 36px ${PRINT}`; g.fillText("TODAY", 28, 60); g.fillStyle = "#f3ead7"; g.font = `20px ${HAND}`; ["Rice and dal", "Vegetable curry", "Roti", "Curd", "Fruit", "Tea and coffee"].forEach((t, n) => g.fillText(t, 30, 108 + n * 36)); g.strokeStyle = "#f6c453"; g.lineWidth = 3; g.strokeRect(10, 10, w - 20, h - 20); },
   };
-  /** Draws all pictures on one canvas. */
-  function sheet(canvas) {
-    canvas.width = WIDE;
-    canvas.height = HIGH;
+  /** A canvas that is `k` times as fine as what is drawn on it. */
+  function finer(canvas, wide, high, k) {
+    canvas.width = wide * k;
+    canvas.height = high * k;
     const g = canvas.getContext("2d", { willReadFrequently: true });
+    g.scale(k, k);
+    return g;
+  }
+  /** Draws all pictures on one canvas. */
+  function sheet(canvas, k = 1) {
+    const g = finer(canvas, WIDE, HIGH, k);
     for (const [name, [x, y, w, h]] of Object.entries(CELLS)) { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); DRAW[name](g, w, h); g.restore(); }
-    return g.getImageData(0, 0, WIDE, HIGH).data;
+    return g.getImageData(0, 0, WIDE * k, HIGH * k).data;
   }
   /** The name of the building over its door, five times as wide as high, and its tags under it. */
-  function entrance(canvas, [title, tags]) {
-    canvas.width = 1280;
-    canvas.height = 256;
-    const g = canvas.getContext("2d", { willReadFrequently: true });
+  function entrance(canvas, [title, tags], k) {
+    const g = finer(canvas, 1280, 256, k);
     g.fillStyle = "#1c3a57"; g.fillRect(0, 0, 1280, 256); g.fillStyle = "#f6c453"; g.fillRect(0, 0, 30, 256);
     g.fillStyle = "#ffffff"; g.textAlign = "center"; g.textBaseline = "middle";
     g.font = `800 ${tags ? 128 : 150}px ${PRINT}`; g.fillText(title, 655, tags ? 100 : 134, 1150);
     if (tags) { g.fillStyle = "#cbd9e6"; g.font = `52px ${PRINT}`; g.fillText(tags, 655, 208, 1150); }
-    return { data: g.getImageData(0, 0, 1280, 256).data, wide: 1280, high: 256, place: () => [0, 0, 1280, 256] };
+    return { data: g.getImageData(0, 0, 1280 * k, 256 * k).data, wide: 1280, high: 256, place: () => [0, 0, 1280, 256] };
   }
   /** The signs beside the doors of one floor: [[number, name]]. Two in a row, 512 by 256 each. */
-  function signs(canvas, texts) {
-    if (texts[0]?.[2] === "entrance") return entrance(canvas, texts[0]);
+  function signs(canvas, texts, k = 1) {
+    if (texts[0]?.[2] === "entrance") return entrance(canvas, texts[0], k);
     const rows = Math.max(1, Math.ceil(texts.length / 4));
-    canvas.width = 1024;
-    canvas.height = rows * 128;
-    const g = canvas.getContext("2d", { willReadFrequently: true });
+    const g = finer(canvas, 1024, rows * 128, k);
     texts.forEach(([number, name], n) => {
       const [x, y] = [(n % 4) * 256, Math.floor(n / 4) * 128];
       g.fillStyle = "#1c3a57"; g.fillRect(x, y, 256, 128); g.fillStyle = "#f6c453"; g.fillRect(x, y, 10, 128); g.fillStyle = "#ffffff"; g.textBaseline = "middle";
       if (name) { g.font = `800 58px ${PRINT}`; g.fillText(number, x + 28, y + 48, 216); g.font = `24px ${PRINT}`; g.fillStyle = "#cbd9e6"; g.fillText(name, x + 30, y + 98, 212); } else { g.font = `700 34px ${PRINT}`; g.fillText(number, x + 28, y + 64, 216); }
     });
-    return { data: g.getImageData(0, 0, canvas.width, canvas.height).data, wide: canvas.width, high: canvas.height, place: (n) => [(n % 4) * 256, Math.floor(n / 4) * 128, 256, 128] };
+    return { data: g.getImageData(0, 0, 1024 * k, rows * 128 * k).data, wide: 1024, high: rows * 128, place: (n) => [(n % 4) * 256, Math.floor(n / 4) * 128, 256, 128] };
   }
   /** Many small leaves on nothing, 256 by 256, for trees and shrubs. Grey, the colour comes from the plant. */
-  function foliage(canvas) {
-    canvas.width = 256;
-    canvas.height = 256;
-    const g = canvas.getContext("2d", { willReadFrequently: true });
+  function foliage(canvas, k = 1) {
+    const g = finer(canvas, 256, 256, k);
     const next = chance(17);
     g.clearRect(0, 0, 256, 256);
     for (let n = 0; n < 210; n += 1) {
@@ -130,7 +130,7 @@ const buildingPictures = (() => {
       g.beginPath(); g.moveTo(-15, 0); g.quadraticCurveTo(-2, -9 - next() * 3, 17, 0); g.quadraticCurveTo(-2, 9 + next() * 3, -15, 0); g.fill();
       g.strokeStyle = "rgba(60, 60, 50, 0.35)"; g.lineWidth = 1; g.beginPath(); g.moveTo(-14, 0); g.lineTo(15, 0); g.stroke(); g.restore();
     }
-    const picture = g.getImageData(0, 0, 256, 256);
+    const picture = g.getImageData(0, 0, 256 * k, 256 * k);
     for (let n = 0; n < picture.data.length; n += 4) if (!picture.data[n + 3]) picture.data.fill(150, n, n + 3); // no dark edges
     return picture.data;
   }

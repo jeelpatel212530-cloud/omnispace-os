@@ -20,13 +20,14 @@ import traceback
 from pathlib import Path
 from typing import Any
 
-from playwright.sync_api import Browser, Page, expect, sync_playwright
+from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
 sys.path.insert(0, os.path.dirname(__file__))
 import test_daily_jobs as jobs  # noqa: E402 - from this folder
 
 # This browser has no graphics chip. These switches let its processor do the work instead, as Chrome does on old computers
 ROOT = Path(__file__).resolve().parents[2]
+MEASURES = "GPU stall due to ReadPixels"  # the view waits for one picture at the beginning, on purpose, to find out how long it takes; Chrome remarks on it
 WITH_3D = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"]
 WORDS = "Three-floor block called Raman Block with 4 classrooms on each floor, two computer labs, a chemistry lab, a library for 60, 3 offices, a meeting room, a canteen for 60, two staircases, a lift and 2 entrances"
 LARGE = "Six-floor block called Bhabha Block with 14 classrooms for 60 on each floor, 4 offices on each floor, 2 laboratories on each floor, four staircases, two lifts, 4 entrances"
@@ -104,6 +105,7 @@ def a_student_looks_at_a_building_and_walks_in_it(browser: Browser) -> None:
     expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
     stats = still(page)
     assert stats["triangles"] > 5000, stats
+    assert stats["ratio"] >= 1, f"coarse although nobody moves: {stats}"
     assert colours(page, "#wayDetail") > 300
     expect(page.locator("#waySays")).to_contain_text("made up")
     expect(page.locator("#wayMore [data-does=outside]")).to_have_attribute("aria-pressed", "true")
@@ -281,6 +283,63 @@ def somebody_walks_and_uses_things(browser: Browser) -> None:
     assert not w.errors, w.errors
 
 
+def every_part(page: Page, edit: Locator) -> None:
+    """One window from the list with the keyboard, a wall by pressing it, all lamps in words, and the sky from outside. Saved for everybody."""
+    looks = "() => planView.views.way.editor.draft.looks"
+    edit.get_by_role("button", name="Back").click()
+    edit.get_by_role("button", name="Every part of this room").click()
+    laid_out(page)
+    picture(page, "parts_list")
+    edit.get_by_role("button", name=re.compile("^Lamp")).first.click()
+    expect(edit.locator(".edit-title")).to_contain_text("Lamp")
+    edit.get_by_role("button", name="Size: more").focus()
+    page.keyboard.press("Enter")
+    page.keyboard.press("Enter")
+    made = page.evaluate(looks)
+    assert made and made[-1]["what"] == "lamp" and made[-1]["set"]["size"] > 1.05, made  # the same button had the focus still
+    edit.locator("input[type=color]").first.evaluate("(e) => { e.value = '#ffb347'; e.dispatchEvent(new Event('change', { bubbles: true })); }")
+    still(page)
+    laid_out(page)
+    picture(page, "parts_lamp")
+    box = page.locator("#wayDetail").bounding_box()
+    assert box
+    page.mouse.click(box["x"] + box["width"] * 0.8, box["y"] + box["height"] * 0.45)
+    expect(edit.locator(".edit-title")).to_be_visible()
+    assert page.evaluate("() => planView.views.way.editor.parts.now?.id"), "a press in the picture chooses nothing"
+    laid_out(page)
+    picture(page, "parts_pressed")
+    edit.get_by_role("button", name="All parts").click()
+    edit.get_by_role("button", name="Back").click()
+    edit.locator("textarea").fill("make all windows on floor 1 wider and make it evening")
+    edit.get_by_role("button", name="Do it for me").click()
+    expect(edit).to_contain_text("width", timeout=60000)
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")  # out of the building, with the editor open
+    expect(edit.get_by_role("button", name="Every part you see from outside")).to_be_visible(timeout=20000)
+    still(page)
+    laid_out(page)
+    picture(page, "parts_outside")
+    edit.get_by_role("button", name="Every part you see from outside").click()
+    edit.get_by_role("button", name=re.compile("^Lamp post")).first.click()
+    before = page.evaluate(looks)
+    edit.get_by_role("button", name="Take it away").click()
+    edit.get_by_role("button", name="Bring it back").dblclick()  # the second press must not move the slider that is there now
+    page.wait_for_timeout(300)
+    assert page.evaluate(looks) == before, page.evaluate(looks)
+    edit.get_by_role("button", name="Size: more").dblclick()  # but + goes on answering as fast as somebody presses
+    made = page.evaluate(looks)
+    assert made[-1]["set"]["size"] > 1.05, made
+    edit.get_by_role("button", name="Undo").dblclick()
+    assert page.evaluate(looks) == before, page.evaluate(looks)
+    edit.get_by_role("button", name="All parts").click()
+    page.mouse.click(box["x"] + box["width"] * 0.75, box["y"] + box["height"] * 0.5)
+    expect(edit.locator(".edit-title")).to_be_visible()
+    made = page.evaluate(looks)
+    assert {"sky", "window", "lamp"} <= {one["what"] for one in made}, made
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit).to_contain_text("aved", timeout=20000)
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")
+
+
 def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     """The admin says what they would like, sends a video, writes a rule by pressing, and saves. A student sees it, and finds the building by its tag."""
     a = jobs.Window(browser, "institution-owner")
@@ -309,6 +368,7 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     expect(edit).to_contain_text("aved", timeout=20000)
     laid_out(page)
     picture(page, "own_editor")
+    every_part(page, edit)
     edit.locator(".play-close").first.click()
     page.locator("#waySolid [data-does=large]").click()
     # said to the assistant: it offers to try it, and the draft opens in 3D. Closed without saving, nothing of it is left
@@ -327,6 +387,7 @@ def an_institution_makes_a_building_its_own(browser: Browser) -> None:
     laid_out(page)
     picture(page, "own_phone_welcome")
     page.locator(".play-card .play-close").click()
+    assert page.evaluate("() => planView.views.way.detailed.plan().looks.list.length") > 2, "what the admin has changed is not there for a student"
     push_the_stick(page, 1.0)
     page.locator(".play-tool", has_text="What is here").click()
     page.locator(".play-card .play-list button", has_text=re.compile("welcome", re.IGNORECASE)).first.click()
@@ -485,6 +546,7 @@ def settled(page: Page, view: str) -> dict[str, Any]:
     """As still(), for a view that is not one of the app's own."""
     page.wait_for_timeout(500)
     page.wait_for_function(f"() => {{ const now = JSON.stringify([...{view}.look ? Object.values({view}.look) : [], {view}.isInside()]); const same = now === window.was; window.was = now; return same; }}", polling=400, timeout=60000)
+    page.wait_for_function("() => typeof buildingSurfaces !== 'object' || !buildingSurfaces.working()", polling=500, timeout=180000)  # its surfaces become finer
     page.wait_for_timeout(1500)
     return dict(page.evaluate(f"() => {{ {view}.paint(); return {{ ...{view}.stats }}; }}"))
 
@@ -495,7 +557,7 @@ def with_all_details(browser: Browser) -> None:
     w = detailed(browser)
     page = w.page
     said: list[str] = []
-    page.on("console", lambda m: said.append(m.text) if m.type in ("error", "warning") else None)
+    page.on("console", lambda m: said.append(m.text) if m.type in ("error", "warning") and MEASURES not in m.text else None)
     page.evaluate("""async () => {
       const { model } = await api(`/api/v1/buildings/${encodeURIComponent(state.data.buildings.find((b) => b.name === "Raman Block").building_id)}/model?tenant_id=${here()}`);
       const box = Object.assign(document.createElement("div"), { id: "finest" });
@@ -536,7 +598,7 @@ def the_file_to_try(browser: Browser) -> None:
             alone = context.new_page()
             wrong: list[str] = []
             alone.on("pageerror", lambda e, wrong=wrong: wrong.append(str(e)))
-            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") else None)
+            alone.on("console", lambda m, wrong=wrong: wrong.append(m.text) if m.type in ("error", "warning") and MEASURES not in m.text else None)
             alone.on("request", lambda r, wrong=wrong: wrong.append(f"asked for {r.url}") if not r.url.startswith(("file:", "data:", "blob:")) else None)
             alone.goto(file.as_uri())
             expect(alone.locator("#inside")).to_be_visible(timeout=60000)
@@ -601,6 +663,16 @@ def try_the_file(page: Page, on: str) -> None:
     page.locator(".play-card .play-close").click()
     page.locator(".play-tool", has_text="Change it").click()
     edit = page.locator(".play-edit")
+    edit.get_by_role("button", name="Every part of this room").click()
+    laid_out(page)
+    picture(page, f"file_{on}_parts")
+    edit.get_by_role("button", name=re.compile("^Window")).first.click()
+    edit.get_by_role("button", name="Width: more").click()
+    settled(page, "view")
+    laid_out(page)
+    picture(page, f"file_{on}_window")
+    edit.get_by_role("button", name="All parts").click()
+    edit.get_by_role("button", name="Back").click()
     edit.get_by_role("button", name=re.compile("Add something in")).click()
     laid_out(page)
     picture(page, f"file_{on}_editor")
@@ -616,7 +688,7 @@ def try_the_file(page: Page, on: str) -> None:
         page.select_option("#which", building)
         settled(page, "view")
         assert colours(page, "#stage") > 300, building
-    for level, least in (("0", 60000), ("3", 5000)) if on == "laptop" else ():
+    for level, least in (("0", 60000), ("4", 5000)) if on == "laptop" else ():
         page.select_option("#level", level)
         assert settled(page, "view")["triangles"] > least
 

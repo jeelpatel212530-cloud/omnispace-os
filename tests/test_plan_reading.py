@@ -12,12 +12,11 @@ from unittest.mock import patch
 import cv2
 import numpy as np
 
-from backend import plan_geometry, plan_sight
+from backend import pictures, plan_geometry, plan_reading, plan_sight
 from backend.plan_files import _dark_on_light, read_plan
-from backend.plan_reading import hard_to_read, how_large, json_in, understood, words_in
+from backend.plan_reading import hard_to_read, how_large, json_in, understood
 from tests import drawings, pen
 from tests.campus_case import COLLEGE, CampusCase
-from tests.test_building_plans import wrong
 
 BLOCK = "A two-floor academic block with 8 classrooms and 2 laboratories and an office on each floor, stairs and a lift"
 
@@ -95,6 +94,26 @@ class DrawingCase(CampusCase):
         """The part of the rooms that are where they are in the drawing."""
         found = drawings.compared(there, [p for p in plan["layout"]["parts"] if p["floor"] == floor])
         return found["right"] / found["there"]
+
+
+class TestCutOuts(CampusCase):
+    def test_from_a_picture_of_any_size(self) -> None:
+        """The rooms have their places in `size`. The picture to read names in is larger for a large photo, and smaller for a small picture: there the cut-outs came from the wrong places."""
+        large = np.full((1200, 1600), 255, np.uint8)
+        rooms = [[(40.0 + 390 * k, 100.0, 360.0, 900.0)] for k in range(4)]
+        for [(x, y, w, d)] in rooms:
+            cv2.rectangle(large, (int(x), int(y)), (int(x + w), int(y + d)), 0, 8)
+        for k, word in enumerate(("OFFICE", "LIBRARY", "STORE", "LAB")):
+            cv2.putText(large, word, (80 + 390 * k, 520), cv2.FONT_HERSHEY_SIMPLEX, 2, 0, 8)
+        shown = []
+        for by in (1.0, 0.7, 1.5):
+            picture = cv2.resize(large, None, fx=by, fy=by, interpolation=cv2.INTER_AREA if by < 1 else cv2.INTER_LINEAR)
+            sheet = {"picture": base64.b64encode(pictures.jpeg(picture, 90)).decode(), "size": [1600, 1200], "rooms": rooms, "wall": 8.0}
+            shown.append(pictures.opened(base64.b64decode(plan_reading._cut_out(sheet, [0, 1, 2, 3])))[0].astype(int))
+        for by, one in zip((0.7, 1.5), shown[1:], strict=True):
+            with self.subTest(by):
+                self.assertEqual(one.shape, shown[0].shape)
+                self.assertGreater(np.corrcoef(one.ravel(), shown[0].ravel())[0, 1], 0.8)  # the same words, and about as large
 
 
 class TestDrawings(DrawingCase):
@@ -400,9 +419,25 @@ class TestDrawings(DrawingCase):
         there = drawings.draw(drawings.plan("A floor with 4 classrooms"))
         self.assertFalse(plan_sight._has_no_grain(drawings.scanned(there)))
         for picture, is_flat, same, looks in ((there, True, True, {""}), (there, False, True, {"", "most"}), (there, False, False, {"", "most", "soft", "finer"}), (drawings.scanned(there), False, True, {"most", "soft", "finer"})):
-            with patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
+            with patch.object(plan_sight, "by_the_net", return_value=None), patch.object(plan_sight, "_look", return_value=[plan_sight.Found(there, [[(0.0, 0.0, 50.0, 50.0)]], 4.0, 8.0)]) as look, patch.object(plan_sight, "_same", return_value=same):
                 plan_sight.find(picture, is_flat)
             self.assertEqual({call.args[4] if len(call.args) > 4 else call.kwargs.get("way", "") for call in look.call_args_list}, looks)
+
+    def test_a_bare_sketch_is_read_by_the_rules(self) -> None:
+        """Nothing but walls: the rules explain every line. With a bed in a room something is left over, and then the net is asked what it is."""
+        for bed, nothing_left in ((False, True), (True, False)):
+            sheet = pen.paper(900, 600)
+            d = pen.Pen(sheet)
+            for line in ((60, 60, 840, 60), (60, 540, 840, 540), (60, 60, 60, 540), (840, 60, 840, 540), (400, 60, 400, 540), (400, 300, 840, 300)):
+                d.line(line, fill=0, width=5)
+            if bed:
+                d.rectangle((150, 200, 270, 380), outline=0, width=3)
+                d.line((150, 250, 270, 250), fill=0, width=3)
+            walls = [[(63.0, 63.0, 334.0, 474.0)], [(403.0, 63.0, 434.0, 234.0)], [(403.0, 303.0, 434.0, 234.0)]]
+            picture = pictures.opened(pictures.jpeg(sheet))[0]
+            self.assertEqual(plan_sight._nothing_is_left([plan_sight.Found(picture, walls, 5.0, 0.0)]), nothing_left)
+        self.assertTrue(plan_sight._has_only_large_pieces(picture))  # a bed is larger than a tenth of this sheet
+        self.assertFalse(plan_sight._has_only_large_pieces(drawings.draw(drawings.plan("A floor with 4 classrooms"))))  # words, desks, doors
 
     def test_two_floors_close_together_on_one_sheet(self) -> None:
         """What lies between them looks like a corridor, but no door leads into it."""

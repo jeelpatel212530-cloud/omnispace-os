@@ -534,7 +534,7 @@
   });
   actions.bookThis = ({ id }) => {
     const form = $("bookingForm");
-    form.elements.room.value = id;
+    chooseRoom(id);
     return form.reportValidity() ? book(fields(), id) : undefined;
   };
   actions.bookRoom = ({ id }) => {
@@ -543,12 +543,15 @@
     show("book");
     proposeTime(sp.now ? sp.now.end_time : null);
     const f = $("bookingForm").elements;
-    f.room.value = id;
-    f.people.max = sp.capacity;
+    chooseRoom(id);
     if (!f.people.value) f.people.value = Math.min(sp.capacity, 30);
     f.title.focus();
   };
   $("bookRoom").addEventListener("change", (e) => { $("bookingForm").elements.people.max = roomById(e.target.value)?.capacity || 5000; });
+  function chooseRoom(id) { // like a person does it, so that the number of seats goes with the room
+    $("bookRoom").value = id;
+    $("bookRoom").dispatchEvent(new Event("change", { bubbles: true }));
+  }
 
   // ---- a timetable from a file --------------------------------------------------------
   const overlaps = (list) => (list.length ? `<h4>Classes at the same time in one room</h4><ul>${list.slice(0, 20).map((o) => `<li>${esc(o.room_code)}: ${esc(o.classes.join(" and "))}, first ${esc(when(o.first_time))}${o.times > 1 ? `, ${o.times} times` : ""}</li>`).join("")}</ul>` : "");
@@ -653,6 +656,7 @@
     Object.assign(view, { name: "timetable", building: "", room: "", date: "" });
     classes = [];
     $("bookingForm").reset();
+    chooseRoom("");
     forgetCsv();
     show("timetable");
   });

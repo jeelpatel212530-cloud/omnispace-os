@@ -26,6 +26,7 @@ const MAY = {
   "tab-vertical-ops": "TMAIP",
   "tab-spatial-stage5": "STMAIP",
   "tab-building-plans": "AC",
+  "tab-architect": "A", // where pipes, cables and cameras run: never for the platform's own team
   "tab-foresight": "MA",
   "tab-tasks": "MA",
   "tab-branches": "STMAIP", // in the menu only where there are several, see applyRoles()
@@ -139,7 +140,7 @@ const RIGHT = {
   book: "book_rooms", moveOthers: "move_classes", cancelAny: "manage_timetable", importCalendar: "manage_timetable", importCsv: "manage_timetable", subjectColour: "manage_timetable", teacherNames: "manage_timetable", daysOff: "manage_timetable", planExams: "manage_timetable",
   giveRooms: "manage_timetable", approvePlans: "approve_plans",
   reportFault: "report_faults", closeRoom: "manage_repairs", repairs: "manage_repairs", acknowledge: "manage_repairs", addUse: "manage_repairs", editEquipment: "manage_repairs",
-  shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", editInside: "decorate_buildings", "tab-building-plans": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
+  shifts: "manage_repairs", editShifts: "manage_repairs", editCampus: "manage_rooms", editInside: "decorate_buildings", "tab-building-plans": "manage_rooms", "tab-architect": "manage_rooms", addRoomOnly: "manage_rooms", buildingMode: "manage_rooms", closeWing: "manage_rooms",
   walkingTimes: "manage_rooms", askPass: "ask_visitors", approvePass: "manage_visitors", revokePass: "manage_visitors", gate: "manage_visitors", takeAttendance: "take_attendance",
   attendanceReports: "see_attendance", studentLists: "student_lists", peopleList: "manage_people", makeRoles: "make_roles", report: "see_reports", spotCheck: "see_reports", olderRecords: "see_reports",
   findEmpty: "see_reports", "tab-foresight": "see_reports", "tab-tasks": "manage_timetable", advice: "see_reports", addMaterial: "add_material", addDocuments: "add_material", chat: "use_assistant", voice: "use_assistant", documents: "use_assistant",
