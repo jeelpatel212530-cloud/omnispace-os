@@ -24,7 +24,7 @@ Box = Tuple[float, float, float, float]
 UNITS = (1.0, 0.001, 0.01, 0.0254, 0.3048)  # metres in one step of a drawing: metres, millimetres, centimetres, inches, feet
 USUAL_ROOM = 50.0  # square metres, half of a floor lies in rooms at least as large; the last thing to go by, when nothing says how large a drawing is
 DOOR = 0.95  # metres; the usual door, when a drawing does not say how large it is
-DOOR_AT_HOME, DOOR_OF_A_CLASS = 0.8, 1.1  # on 40 real plans of homes the middle one was 0.77; rooms for many people have doors of 1 to 1.2
+DOOR_AT_HOME, DOOR_OF_A_CLASS = 0.8, 1.0  # on 40 real plans of homes the middle one is 0.78; for schools there were no real plans to measure, so that is an estimate
 SURELY_READ = 0.9  # of the names that were read at least that surely, nearly none was wrong (tests/plan_words_exam.py)
 A_DOOR, A_BORDER = 3, 6  # the numbers of a door, and of two rooms that are open to each other, in backend/wall_model.py
 SURE_BORDER = 0.3
@@ -484,7 +484,7 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
         said = understood(words)
         steps = sum(_part_of((float(x), float(y), float(w), float(d)), b) * w * d for x, y, w, d in sheet.get("stairs") or () for b in sheet["rooms"][n])
         named = ""
-        if steps > 0.5 * sum(b[2] * b[3] for b in sheet["rooms"][n]) and said.kind in ("", "storage_room"):  # the store under the stairs is written where the stairs are
+        if steps > 0.5 * (size := sum(b[2] * b[3] for b in sheet["rooms"][n])) and size > 2.0 * metre ** 2 and said.kind in ("", "storage_room"):  # the store under the stairs is written where the stairs are
             seen, said = "stairs", understood("")
         elif not said.kind and not seen:
             seen, named = _kind_by_furniture(sheet.get("things", {}).get(str(n), {}))
@@ -507,6 +507,8 @@ def floor_parts(sheet: Dict[str, Any], names: Dict[int, Tuple[str, str]], floor:
     # What lies inside of another room, a cupboard for example, would only overlap.
     parts = [p for p in parts if not any(o is not p and o["w"] * o["d"] > p["w"] * p["d"] and _part_of(_box(p), _box(o)) > 0.6 for o in parts)]
     _doors_of_the_drawing(sheet, parts, corner, metre)
+    if sheet.get("openings"):  # doors can be seen here. A tiny space without one, without a name and with nothing in it is a cupboard or a shaft
+        parts = [p for p in parts if p["doors"] or p["w"] * p["d"] > 2.5 or min(p["w"], p["d"]) > 1.2 or not {"kind", "code"} <= set(p.get("unsure", ())) or p["kind"] != "storage_room"]
     return parts, corner
 
 

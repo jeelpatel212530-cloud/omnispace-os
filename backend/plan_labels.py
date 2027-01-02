@@ -57,6 +57,7 @@ def _nearly(word: str) -> str:
 def spelled(text: str) -> str:
     """As it stands on the plan, as far as the words of plans tell."""
     text = re.sub(r"(?<=[A-Za-z]{4})(?=\d)", " ", text)  # BEDROOM03
+    text = re.sub(r"(room|lab|hall|office|toilet|bath|store) ?(?:[OCDQ0][IL|]|[OQ]1)$", r"\1 01", text, flags=re.IGNORECASE)  # BEDROOM CI; "LAB C1" stays, it can be a number
     parts = text.split(" ")
     joined: List[str] = []
     for part in parts:
