@@ -383,7 +383,7 @@ _WITH_UNIT = re.compile(
     r"\b\d{1,2}:\d{2}\b|\b\d{1,4}\s*(?:minutes?|mins?|hours?|hrs?|seconds?|secs?|seats?|people|persons?|students?|capacity|am|pm|%|percent"
     r"|degrees?|kwh|kw|metres?|meters?|ft|feet|floors?)\b"
 )
-_NOT_A_CODE = frozenset("to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
+_NOT_A_CODE = frozenset("fits fit seats seat holds hold takes size age year page part week day nr test team bus bed bike lane line row door gate step unit to in at for room hall lab no num of and or the on by are is am was were be we us you they there of about around only just used need pay paid cost costs took take have has had got get with plus over under than till until after before from since per each every my your last next these those some all more less rs inr usd eur".split()) | frozenset(MONTHS)
 
 
 def counts(spoken: str) -> List[Tuple[int, int]]:

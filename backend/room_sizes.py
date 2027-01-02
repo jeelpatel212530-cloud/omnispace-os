@@ -37,6 +37,9 @@ def about_sizes(text: str, rooms: Sequence[Room], named: Sequence[Room], houses:
         if len(count) > 1:
             order = sorted(count, key=lambda name: (count[name] if which[1].startswith("few") else -count[name], name))
             what = "rooms" if of_rooms else "seats"
+            first = [name for name in order if count[name] == count[order[0]]]
+            if len(first) > 1:
+                return f"{' and '.join([', '.join(first[:-1]), first[-1]])} have the {'fewest' if which[1].startswith('few') else 'most'} {what}, {count[order[0]]} each." + "".join(f" {name}: {count[name]}." for name in order[len(first):6])
             return f"{order[0]} has the {'fewest' if which[1].startswith('few') else 'most'} {what}, {count[order[0]]}. " + ", ".join(f"{name}: {count[name]}" for name in order[1:6]) + "."
     place = f" in {inside[0]}" if len(inside) == 1 else ""
     people = read_people(text)[0]
