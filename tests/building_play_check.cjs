@@ -254,7 +254,7 @@ for (const given of plans) { // to every room, on foot or with the lift, and nev
       }
       const away = body().querySelectorAll("button").find((x) => /^Take /.test(x.textContent));
       if (away) { away.click(); is(labels().includes("Bring it back"), `${label} does not come back`); on("Bring it back"); }
-      if (label.startsWith("Lamp")) on("Everything about it as it was at first");
+      if (label.startsWith("Lamp")) on("Reset everything about it");
       on("All parts");
     }
   }

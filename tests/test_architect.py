@@ -141,7 +141,7 @@ class TestOneBuilding(ArchitectCase):
         first, water, *_ = project["sheets"]
         self.assertFalse(any("again" in one for one in first["layers"]))
         self.assertEqual({one["name"] for one in water["layers"] if one.get("again") == first["sheet_id"]}, {"A-WALL", "A-GLAZ", "A-DOOR", "A-FLOR-STRS"})
-        self.assertIn("1 layer has a name or colour that says nothing", " ".join(n["text"] for n in project["notes"]))
+        self.assertIn("OmniSpace does not know what 1 layer is", " ".join(n["text"] for n in project["notes"]))
         self.assertEqual(self.draw(GROUND[0]).status_code, 409)
         lines = self.ok("GET", f"/{self.id}/sheets/{water['sheet_id']}")
         self.assertEqual([len(one["lines"]) for one in lines["layers"]], [one["lines"] for one in water["layers"]])
@@ -297,6 +297,17 @@ class TestModelsAndPictures(ArchitectCase):
         for name, said in {"house.rvt": "Revit", "house.skp": "SketchUp", "plan.dwg": "DXF", "plan.dxf": "Drawings", "house.zip": "GLB or IFC"}.items():
             res = self.ask("POST", f"/{self.id}/files", {"filename": name, "bytes": 1000, "sha256": "0" * 64})
             self.assertEqual((res.status_code, said in res.json()["detail"]), (400, True), res.text)
+
+    def test_a_very_long_name_is_shortened_in_its_middle(self) -> None:
+        drawing = base64.b64encode(architect_sample.files()["kingfisher_first_floor_electrical.dxf"]).decode()
+        for many in (4, 7):  # 141 letters and 243: a Mac allows 255
+            name = f"{'kingfisher_first_floor_electrical_' * many}{many}.dxf"
+            with self.subTest(len(name)):
+                project = self.ok("POST", f"/{self.ok('POST', '', {'name': f'House {many}'})['project_id']}/drawings", {"filename": name, "file_base64": drawing})
+                shown = project["sheets"][0]["filename"]
+                self.assertEqual((len(shown), shown[:20], shown[-5:]), (120, name[:20], f"{many}.dxf"))
+                self.assertEqual([s["level"] for s in project["sheets"]], [1])
+                self.ok("POST", f"/{self.id}/files", {"filename": name.replace(".dxf", ".glb"), "bytes": 1000, "sha256": f"{many}" * 64})
 
     def test_there_is_only_so_much_room(self) -> None:
         with mock.patch.dict("os.environ", {"ARCHITECT_FILES_MB": "0.5"}):

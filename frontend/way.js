@@ -20,16 +20,19 @@ window.way = (() => {
 
   // ---- the plan -------------------------------------------------------------------------
   /** Called by buildings.js when another building is chosen, or its rooms have changed. */
+  let wanted = ""; // the building that was asked for last
   async function show(buildingId, target) {
+    wanted = buildingId;
     if (buildingId !== shown.building_id || target !== asked) [goal, asked] = [target, target]; // not when only something live has changed
     const got = await api(`/api/v1/buildings/${encodeURIComponent(buildingId)}/model?tenant_id=${here()}`);
+    if (wanted !== buildingId) return; // a late answer about the last one
     if (shown.building_id !== got.building_id) floor = 1;
     const same = shown.model && shown.building_id === got.building_id && JSON.stringify(shown.model) === JSON.stringify(got.model);
     if (shown.building_id !== got.building_id) { view.editor?.leave(true); interior = null; draft = null; }
     if (!same) shown = got; // an unchanged plan stays the same object, so that the detailed 3D view does not build everything anew
     $("buildingPlan").classList.toggle("hidden", !got.model);
     $("noBuildingPlan").classList.toggle("hidden", Boolean(got.model));
-    $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here and finds the way inside."
+    $("noBuildingPlan").textContent = may("tab-building-plans") ? "Nobody has published a plan of this building yet. Draw it under Plan a building; then everybody sees it here, finds the way inside and can walk in it in 3D."
       : "There is no plan of this building yet, so the way inside is only described in words.";
     fillStarts();
     if (got.model) await loadOwn(got.building_id);

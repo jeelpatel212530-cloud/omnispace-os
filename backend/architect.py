@@ -114,7 +114,7 @@ class Architect:
                 notes.append({"kind": "left_out", "sheet": s["sheet_id"], "text": f"{where}: not shown are {', '.join(f'{n} {what}' for what, n in s['left_out'].items())}."})
         unknown = sum(one["kind"] == "unknown" for s in sheets for one in s["layers"])
         if unknown:
-            notes.append({"kind": "ask", "sheet": "", "text": f"{unknown} layer{'s have names or colours that say' if unknown > 1 else ' has a name or colour that says'} nothing. {'They lie' if unknown > 1 else 'It lies'} flat on the floor until you say what {'they are' if unknown > 1 else 'it is'}."})
+            notes.append({"kind": "ask", "sheet": "", "text": f"OmniSpace does not know what {unknown} layer{'s are. They lie' if unknown > 1 else ' is. It lies'} flat on the floor until you say it."})
         return notes
 
     def new(self, tenant_id: str, name: str, email: Optional[str]) -> Dict[str, Any]:
@@ -139,10 +139,10 @@ class Architect:
     # ---- drawings ----
     def add_drawing(self, tenant_id: str, project_id: str, filename: str, data: bytes) -> Dict[str, Any]:
         project = self._project(tenant_id, project_id)
-        filename = " ".join(filename.split())[:120] or "drawing"
+        said, filename = filename, short_name(filename) or "drawing"  # the whole name may say which floor it is
         print_ = hashlib.sha256(data).hexdigest()
         if any(s["fingerprint"] == print_ for s in project["sheets"]):
-            raise ConflictError(f"{filename} is here already.")
+            raise ConflictError("This file is here already.")
         read, lines, file_id = self._once((tenant_id, project_id, print_, filename), lambda: (*self._read(filename, data), new_id()))  # the same number the second time, so that nothing lies there twice
         if len(project["sheets"]) + len(read) > MOST_SHEETS:
             raise ValueError(f"A building can have {MOST_SHEETS} drawings at most.")
@@ -150,7 +150,7 @@ class Architect:
         self._check_room(tenant_id, packed)
         self.files.put_all(tenant_id, file_id, lines)
         read = json.loads(json.dumps(read))  # the request may run once more with the same answer, so that one stays as it is
-        levels = _levels(filename, read)
+        levels = _levels(said, read)
         for n, sheet in enumerate(read):
             level, level_from = levels[n]
             one = {"sheet_id": f"s{uuid.uuid4().hex[:8]}", "file_id": file_id, "number": n, "filename": filename, "name": sheet["name"], "fingerprint": print_, "bytes": packed if n == 0 else 0, "bytes_of_file": packed,
@@ -232,14 +232,14 @@ class Architect:
     def start_file(self, tenant_id: str, project_id: str, filename: str, size: int, sha256: str) -> Dict[str, Any]:
         """A large file comes in pieces. This says that one is coming, before anything of it is sent, so that somebody hears at once if it cannot be shown or has no room."""
         project = self._project(tenant_id, project_id)
-        filename = " ".join(filename.split())[:120]
+        filename = short_name(filename)
         kind = kind_of(filename)
         long_ago = (utc_now() - timedelta(hours=6)).isoformat()
         for old in [f for f in project["files"] if not f["ready"] and f["added_at"] < long_ago]:  # the connection broke, and nobody came back
             self._throw_away(tenant_id, old)
             project["files"].remove(old)
         if sha256 and any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):
-            raise ConflictError(f"{filename} is here already.")
+            raise ConflictError("This file is here already.")
         if len(project["files"]) >= MOST_FILES:
             raise ValueError(f"A building can have {MOST_FILES} models and pictures at most.")
         if size < 20:
@@ -430,6 +430,12 @@ _BUILDING = frozenset(key for key, s in SYSTEMS.items() if s.group == "building"
 
 def _name(text: str) -> str:
     return " ".join(str(text).replace("\x00", "").split())[:100]
+
+
+def short_name(filename: str, most: int = 120) -> str:
+    """One that is too long loses its middle. The ending stays, because it says what kind of file this is."""
+    name = " ".join(filename.split())
+    return name if len(name) <= most else f"{name[:most - 13]}…{name[-12:]}"
 
 
 def _levels(filename: str, sheets: List[Dict[str, Any]]) -> List[Tuple[int, str]]:
