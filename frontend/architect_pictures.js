@@ -326,7 +326,7 @@ const architectPictures = (() => {
       lookAt(x, y, wide) { look.yaw = (x - 0.5) * 2 * Math.PI; look.pitch = (0.5 - y) * Math.PI; if (wide) look.wide = wide; again(); },
       numbers: () => (now ? { w: now.img.naturalWidth, h: now.img.naturalHeight, pieces: round?.pieces.filter((p) => p.mesh).length || 0, of: round?.pieces.length || 0, wide: look.wide, by: place.by } : null),
       hide() { asked += 1; endRound(); now = null; over.replaceChildren(); flat.removeAttribute("src"); choose(false); },
-      stop() { this.hide(); watch.disconnect(); cancelAnimationFrame(waiting); for (const [name, does] of Object.entries(on)) box.removeEventListener(name, does); round?.renderer.dispose(); round = null; },
+      stop() { this.hide(); cross.remove(); watch.disconnect(); cancelAnimationFrame(waiting); for (const [name, does] of Object.entries(on)) box.removeEventListener(name, does); round?.renderer.dispose(); round = null; },
     };
   }
   return { make };
