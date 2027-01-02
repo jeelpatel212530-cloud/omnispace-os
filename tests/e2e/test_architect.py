@@ -281,6 +281,16 @@ def what_is_sent_stays_with_its_building(browser: Browser) -> None:
     page.set_input_files("#archFiles", files / "pavilion.glb")
     on_its_way("pieces")
     page.click("[data-act=closeArch]")
+    sent: list[str] = []
+    page.on("request", lambda r: sent.append(r.url) if "/files/" in r.url else None)
+    mine = page.evaluate("() => { const was = state.tenantId; state.tenantId = 'another-branch'; return was; }")  # and somebody looks at another branch meanwhile
+    with page.expect_response("**/done"):
+        waits = False
+        held.pop().continue_()
+    assert sent and all(f"/architect/{mine}/" in url for url in sent), sent
+    page.evaluate("(was) => { state.tenantId = was; }", mine)
+    page.wait_for_function("() => !document.getElementById('archFiles').disabled")
+    page.evaluate("() => sections['tab-architect']()")
     go_on("#archFiles")
     expect(page.locator("#archProjects li", has_text="Ibis House")).to_contain_text("1 3D model")  # it has arrived, although the building was closed
     page.locator("#archProjects li", has_text="Stork House").get_by_role("button", name="Open").click()
@@ -292,7 +302,7 @@ def what_is_sent_stays_with_its_building(browser: Browser) -> None:
     page.locator("#archProjects li", has_text="Ibis House").get_by_role("button", name="Open").click()
     expect(page.locator("#archTitle")).to_have_text("Ibis House")
     expect(page.locator("#archDrawingsSay")).to_have_text("")  # that was about the other building
-    assert [e for e in w.errors if not e.startswith("400 POST")] == [], w.errors
+    assert [e for e in w.errors if not e.startswith("400 POST") and "another-branch" not in e] == [], w.errors
 
 
 def pictures_to_stand_in(browser: Browser, size: dict | None = None) -> None:

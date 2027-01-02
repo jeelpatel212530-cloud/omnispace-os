@@ -321,17 +321,38 @@ class TestModelsAndPictures(ArchitectCase):
             res = self.ask("POST", f"/{self.id}/files", {"filename": name, "bytes": 1000, "sha256": "0" * 64})
             self.assertEqual((res.status_code, said in res.json()["detail"]), (400, True), res.text)
 
-    def test_a_second_try_leaves_no_unfinished_copy(self) -> None:
-        data = bytes(range(256)) * 9000
-        print_ = hashlib.sha256(data).hexdigest()
-        begun = self.ok("POST", f"/{self.id}/files", {"filename": "hall.glb", "bytes": len(data), "sha256": print_})
-        self.client.request("PUT", f"{BASE}/{self.id}/files/{begun['file_id']}/pieces/0", content=data[:PIECE], headers={**self.admin, "Content-Type": "application/octet-stream"})
+    def piece(self, file_id: str, number: int, data: bytes):
+        return self.client.request("PUT", f"{BASE}/{self.id}/files/{file_id}/pieces/{number}", content=data[number * PIECE:(number + 1) * PIECE], headers={**self.admin, "Content-Type": "application/octet-stream"})
+
+    def test_a_second_try_goes_on_where_the_first_one_stopped(self) -> None:
+        data = architect_sample_3d.as_glb(64)
+        data += b" " * (PIECE * 2 + 1000 - len(data))  # three pieces
+        said = {"filename": "hall.glb", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        begun = self.ok("POST", f"/{self.id}/files", said)
+        self.assertEqual((begun["pieces"], begun["there"]), (3, []))
+        for n in (0, 1):
+            self.assertEqual(self.piece(begun["file_id"], n, data).status_code, 200)
         before = self.pieces_there()
-        again = self.ok("POST", f"/{self.id}/files", {"filename": "hall.glb", "bytes": len(data), "sha256": print_})
-        self.assertEqual([f["file_id"] for f in self.now()["files"]], [again["file_id"]])
-        self.assertEqual(self.pieces_there(), before - 1)
-        other = self.ok("POST", f"/{self.id}/files", {"filename": "roof.glb", "bytes": len(data), "sha256": "a" * 64})  # something else that is on its way stays
-        self.assertEqual([f["file_id"] for f in self.now()["files"]], [again["file_id"], other["file_id"]])
+        again = self.ok("POST", f"/{self.id}/files", {**said, "filename": "hall, new.glb"})
+        self.assertEqual((again["file_id"], again["there"]), (begun["file_id"], [0, 1]))  # only the last piece has to be sent
+        self.assertEqual(([(f["file_id"], f["name"]) for f in self.now()["files"]], self.pieces_there()), ([(begun["file_id"], "hall, new")], before))
+        other = self.ok("POST", f"/{self.id}/files", {**said, "filename": "roof.glb", "sha256": "a" * 64})  # something else that is on its way stays
+        self.assertEqual([f["file_id"] for f in self.now()["files"]], [begun["file_id"], other["file_id"]])
+        as_picture = self.ok("POST", f"/{self.id}/files", {**said, "filename": "hall.png"})  # the same bytes as something else: then the first try was a mistake
+        self.assertEqual((as_picture["there"], [f["file_id"] for f in self.now()["files"]]), ([], [other["file_id"], as_picture["file_id"]]))
+
+    def test_two_windows_send_the_same_file(self) -> None:
+        data = small_picture(1600, 1100)
+        said = {"filename": "hall.png", "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        first, second = (self.ok("POST", f"/{self.id}/files", said) for _ in range(2))
+        self.assertEqual(first["file_id"], second["file_id"])
+        for n in range(first["pieces"]):
+            self.assertEqual(self.piece(first["file_id"], n, data).status_code, 200)
+        self.assertEqual(self.piece(second["file_id"], 0, data).status_code, 200)
+        self.assertTrue(self.ok("POST", f"/{self.id}/files/{first['file_id']}/done", {})["files"][0]["ready"])
+        self.assertEqual(self.piece(second["file_id"], 1, b"x" * (PIECE * 2)).status_code, 200)  # it is here already: nothing of it changes any more
+        self.assertTrue(self.ok("POST", f"/{self.id}/files/{second['file_id']}/done", {})["files"][0]["ready"])
+        self.assertEqual(self.ask("GET", f"/{self.id}/files/{first['file_id']}").content, data)
 
     def test_a_very_long_name_is_shortened_in_its_middle(self) -> None:
         drawing = base64.b64encode(architect_sample.files()["kingfisher_first_floor_electrical.dxf"]).decode()

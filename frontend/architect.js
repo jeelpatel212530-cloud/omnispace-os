@@ -424,7 +424,7 @@
   // What is sent belongs to the building that was open when somebody chose the files. It goes on when that building is closed or another one is opened.
   const news = { archDrawings: null, archFiles: null }; // {to, text, wrong, busy}
   const isOpen = (to) => project?.project_id === to.project_id;
-  const into = (to, rest) => address(`/${encodeURIComponent(to.project_id)}${rest}`);
+  const into = (to, rest) => `/api/v1/architect/${to.at}/${encodeURIComponent(to.project_id)}${rest}`; // `at`: its branch, which may not be the one on the page any more
   function drawNews() {
     for (const [id, one] of Object.entries(news)) {
       const mine = Boolean(one && project && isOpen(one.to));
@@ -464,6 +464,7 @@
     const bytes = await file.arrayBuffer();
     const begun = await post(into(to, "/files"), { filename: file.name, bytes: bytes.byteLength, sha256: await sha256(bytes) });
     for (let n = 0; n < begun.pieces; n += 1) {
+      if (begun.there.includes(n)) continue; // it arrived before the connection broke
       says(`Sending ${file.name}: ${megabytes(Math.min(bytes.byteLength, n * begun.piece))} of ${megabytes(bytes.byteLength)} …`);
       for (let tried = 1; ; tried += 1) {
         try {
@@ -490,7 +491,7 @@
       if (!files.length) return;
       input.disabled = true;
       input.closest("label").setAttribute("aria-busy", "true");
-      try { await work(files, project); } catch (err) { toast(err.message, true); } finally { input.disabled = false; input.value = ""; input.closest("label").removeAttribute("aria-busy"); }
+      try { await work(files, project && { ...project, at: here() }); } catch (err) { toast(err.message, true); } finally { input.disabled = false; input.value = ""; input.closest("label").removeAttribute("aria-busy"); }
     });
   }
   onFiles("archDrawings", bringDrawings);

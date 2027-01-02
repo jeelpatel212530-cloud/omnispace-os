@@ -230,16 +230,25 @@ class Architect:
             self.files.delete(tenant_id, one["view_id"], one["view_bytes"])
 
     def start_file(self, tenant_id: str, project_id: str, filename: str, size: int, sha256: str) -> Dict[str, Any]:
-        """A large file comes in pieces. This says that one is coming, before anything of it is sent, so that somebody hears at once if it cannot be shown or has no room."""
+        """
+        A large file comes in pieces. This says that one is coming, before anything of it is sent, so that somebody hears at once if it cannot be shown or has no room.
+        If the same file was on its way before and the connection broke, or another window sends it too, it goes on: `there` are the pieces that need not be sent.
+        """
         project = self._project(tenant_id, project_id)
         filename = short_name(filename)
         kind = kind_of(filename)
         long_ago = (utc_now() - timedelta(hours=6)).isoformat()
-        for old in [f for f in project["files"] if not f["ready"] and (f["added_at"] < long_ago or (sha256 and f["sha256"] == sha256))]:  # the connection broke, and nobody came back, or they try again now
+        same = [f for f in project["files"] if sha256 and f["sha256"] == sha256 and not f["ready"]]
+        begun = next((f for f in same if (f["kind"], f["bytes_of_file"]) == (kind, size)), None)
+        for old in [f for f in project["files"] if not f["ready"] and f is not begun and (f["added_at"] < long_ago or f in same)]:  # the connection broke, and nobody came back
             self._throw_away(tenant_id, old)
             project["files"].remove(old)
         if sha256 and any(f["sha256"] == sha256 and f["ready"] for f in project["files"]):
             raise ConflictError("This file is here already.")
+        if begun:
+            begun.update(filename=filename, name=_name(filename.rpartition(".")[0]) or kind.capitalize(), added_at=iso_now())
+            self._changed(project)
+            return {"file_id": begun["file_id"], "piece": PIECE, "pieces": self.files.pieces_of(size), "there": self.files.there(tenant_id, begun["file_id"], size)}
         if len(project["files"]) >= MOST_FILES:
             raise ValueError(f"A building can have {MOST_FILES} models and pictures at most.")
         if size < 20:
@@ -248,13 +257,15 @@ class Architect:
         one = {"file_id": new_id(), "kind": kind, "name": _name(filename.rpartition(".")[0]) or kind.capitalize(), "filename": filename, "sha256": sha256, "bytes": size, "bytes_of_file": size, "added_at": iso_now(), "ready": False}
         project["files"].append(one)
         self._changed(project)
-        return {"file_id": one["file_id"], "piece": PIECE, "pieces": self.files.pieces_of(size)}
+        return {"file_id": one["file_id"], "piece": PIECE, "pieces": self.files.pieces_of(size), "there": []}
 
     def file_piece(self, tenant_id: str, project_id: str, file_id: str, number: int, data: bytes) -> Dict[str, Any]:
         one = self._file(self._project(tenant_id, project_id), file_id)
         pieces = self.files.pieces_of(one["bytes_of_file"])
-        if one["ready"] or not 0 <= number < pieces:
-            raise ConflictError("This file is complete already.")
+        if not 0 <= number < pieces:
+            raise ValueError("The file has no such piece.")
+        if one["ready"]:  # another window was faster with the same file. It was compared with its fingerprint, and nothing of it changes any more
+            return {"number": number}
         if len(data) != (PIECE if number < pieces - 1 else one["bytes_of_file"] - PIECE * (pieces - 1)):
             raise ValueError("A piece of the file did not arrive completely. Please send it again.")
         self.files.put(tenant_id, file_id, number, data)

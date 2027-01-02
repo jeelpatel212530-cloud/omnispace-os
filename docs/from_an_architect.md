@@ -37,7 +37,7 @@ It is a picture of the drawings and no survey. Nobody should drill, build or ord
 ## Models and pictures
 
 The file is kept byte for byte: nothing is made smaller, packed or saved anew, and a fingerprint (SHA-256) is compared when it arrives. *Save the original* gives the same file back. That includes what a camera has
-written into a picture, such as the place where it was taken, so only people with the right above can open it. The content of drawings, models and pictures is
+written into a picture, such as the place where it was taken, so only people with the right above can open it. If the connection breaks while a large file is sent, choose the same file again: only what is missing is sent. The content of drawings, models and pictures is
 encrypted in the database. The names of files, floors and layers are not.
 
 - A GLB must carry its pictures and shapes inside, without Draco, Meshopt or KTX2. The page says so if it does not.
