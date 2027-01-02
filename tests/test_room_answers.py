@@ -121,10 +121,10 @@ class TestRoomAnswers(ModelCase):
 
     def test_a_fault_and_a_question(self) -> None:
         another = next(r["code"] for r in self.store.spaces.values() if r["tenant_id"] == "north-college" and r["capacity"] > 60)
-        for question, said in ((f"The lamp over the board in A101 is broken, and is {another} free now?", f"{another} is"), ("The projector in A101 is broken. Which other room can I use now?", "ree now")):
+        for question, said in ((f"The lamp over the board in A101 is broken, and is {another} free now?", f"{another} is"), (f"The heating in A101 is off, and is {another} free now?", f"{another} is"), ("The projector in A101 is broken. Which other room can I use now?", "ree now")):
             answer = self.ask(question)
             self.assertIn(said, answer["response"], question)
-            self.assertRegex(answer["suggestion"], r"^Report a fault: The (?:lamp over the board|projector) in A101 is broken$")
+            self.assertRegex(answer["suggestion"], r"^Report a fault: The (?:(?:lamp over the board|projector) in A101 is broken|heating in A101 is off)$")
             self.assertNotIn("A101 (", answer["response"])
 
     def test_what_a_document_says_about_a_room(self) -> None:
@@ -143,7 +143,7 @@ class TestRoomAnswers(ModelCase):
             self.answers = ["I do not know that."] * 3
             said = self.ask(question)["response"]
             self.assertIn("do not know", said, question)
-        for question, said in (("Which rooms are not free now?", "in use now"), ("Which room is used the most?", "I do not know that"), ("How many rooms are free now and how many are in use?", "booked with nobody checked in yet"), ("Which floor is A101 on and is S102 bigger?", "A101 is a classroom"), ("How many seats are there in total?", "rooms together have"), ("What is the second largest room?", "The second largest room is"), ("Is A101 free all week?", "booked in A101"),
+        for question, said in (("Which rooms are not free now?", "in use now"), ("Which room is used the most?", "I do not know that"), ("How many rooms are free now and how many are in use?", "booked with nobody checked in yet"), ("Which floor is A101 on and is S102 bigger?", "A101 is a classroom"), ("How many seats are there in total?", "rooms together have"), ("What is the second largest room?", "The second largest room is"), ("Is A101 smaller than the largest room?", "Yes, A101 has 60 seats"), ("Is A101 free all week?", "booked in A101"),
                                ("Somewhere to sit with 60 friends tomorrow at 9?", "at least 61 seats"), ("What classes are there next week?", ""), ("Which floor has the most rooms?", "floor")):
             self.assertIn(said, self.ask(question)["response"], question)
 

@@ -451,6 +451,8 @@ _WORKS = r"(?:work|function|respond|turn|switch|start|cool|heat|boot|connect|dis
 FAULT = re.compile(
     r"\b(?:no|without|lost)\s+(?:power|electricity|current|lights?|water|signal|sound|audio|network|internet|wi-?fi|cooling|heating|air\s?con\w*|ac)\b"
     rf"|\b(?:(?<!do )not|(?:is|does|has|did|are|wo|ca|was)n'?t|cannot|never|(?<!please )(?<!just )(?<=\w )(?:don'?t|do\s+not))\s+(?:\w+\s+){{0,2}}?{_WORKS}\b"
+    r"|\b(?:send|call|get|need)\s+(?:an?\s+|the\s+|some\s+)?(?:technician|electrician|plumber|cleaners?|handyman)\b"  # "Please send a technician to B20"
+    r"|\b(?:heating|heaters?|lights?|lamps?|power|electricity|ac|a/c|air\s?con\w*|fans?|cooling|internet|wi-?fi)\b(?:\s+(?!and\b|or\b|is\b|are\b)[\w-]+){0,4}?\s+(?:is|are|has\s+gone|have\s+gone|went)\s+(?:off|out|down)\b"  # "The heating in G09 is off"
     r"|\b(?:nobody|no\s+one|none\s+of\s+us)\s+(?:can|could|is\s+able\s+to|manage[sd]?\s+to)\s+(?:switch|turn|open|close|shut|lock|unlock|start|stop)\b|\brefus(?:es|ed|ing)\s+to\s+(?:\w+\s+){0,2}?(?:work|open|close|shut|lock|start|stop|switch|turn|go|come)\b"  # "nobody can switch off the light"
     r"|\b(?:broken|faults?|faulty|damaged?|out\s+of\s+order|leak\w*|stuck|dead|jammed|flicker\w*|burnt|burning|smok(?:e|ing)|on\s+fire|spark(?:s|ing)"
     r"|crack(?:ed|s)?|torn|overheat\w*|(?:power|electricity)\s+(?:failure|cut|outage)|failure|failed|malfunction\w*|defect\w*|drip\w*|flood(?:ed|ing)"

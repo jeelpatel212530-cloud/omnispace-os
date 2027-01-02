@@ -121,7 +121,7 @@ class TestAsked(AssistantCase):
         self.occupy("S101")
         self.add_class("S101", -10, 50)
         for text in (
-            "report broken projector in S101", "The projector in S101 is not working", "S101 AC is broken, please send someone",
+            "report broken projector in S101", "The projector in S101 is not working", "The heating in S101 is off", "S101 AC is broken, please send someone",
             "report power failure in S101", "there is no light in S101", "the fan in S101 doesn't work and students are waiting",
             "S101: water is leaking from the ceiling", "report that S101 has no chairs", "nothing works in S101", "please repair the door in S101", "can't switch on the projector in S101",
         ):
