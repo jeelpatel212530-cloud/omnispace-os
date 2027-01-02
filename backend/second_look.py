@@ -16,7 +16,7 @@ from backend.quantities import digits, in_digits
 from backend.steps import dates_in
 
 _NUMBER_WANTED = re.compile(r"\bhow\s+(?:much|many|long|late|early|often|far|old|big|high|large|heavy)\b|\b(?:when|until|till|deadline)\b|\b(?:what|which)\s+(?:time|days?|dates?|weekdays?|hours?|year|month|percentage|total|sum)\b"
-                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
+                            r"|\bwhat\b[^?]*\b(?:costs?|pay|price|fee|deposit|rent|amount|refund|discount|owe|get|earn|left|come\s+to|charged?|day|date|time|bill|fine|spend|saves?|bring)\b"
                             r"|\bwhat(?:'s|\s+(?:is|are|does|do|would|will))\s+(?:that|it|this|they|the\s+(?:latest|earliest))\b", re.I)
 _TO_RECKON = re.compile(r"\b(?:altogether|together|total|sum|more|less|fewer|cheaper|dearer|save[sd]?|difference|each|every|per|apiece|left|still|rest|remain\w*|over|ends?|finish\w*|back|again|both|all|enough|late|early|too|latest|earliest|last"
                         r"|twice|double|half|quarter|third|if|with|without|including|plus|and|than|longer|shorter|dozen|pair|couple|week|month|year|arriv\w*|reach\w*|get\s+(?:there|to|home)|return\w*|before|after|between|in\s+advance|ahead|whole|we|us|not|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b|n't\b", re.I)
