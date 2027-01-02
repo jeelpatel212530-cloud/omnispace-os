@@ -429,6 +429,74 @@ A_BRANCH = """async ({ words, name }) => {
 }"""
 
 
+def hidden_or_covered(page: Page, where: str) -> list[str]:
+    """The buttons and texts of one place that somebody cannot see completely, or that lie under something else."""
+    return list(page.evaluate("""(where) => [...document.querySelectorAll(where)].filter((e) => e.getClientRects().length).flatMap((e) => {
+      const r = e.getBoundingClientRect();
+      const bad = [[r.left + 3, r.top + 3], [r.right - 3, r.top + 3], [r.left + 3, r.bottom - 3], [r.right - 3, r.bottom - 3]].filter(([x, y]) => { const on = document.elementFromPoint(x, y); return !on || !(e.contains(on) || on.contains(e)); });
+      return bad.length ? [`${e.textContent.slice(0, 40)}: ${bad.length} of 4 corners`] : [];
+    })""", where))
+
+
+def somebody_makes_it_their_own_on_a_phone(browser: Browser) -> None:
+    """What counts for one part stays when many are changed, "Saved" is only there while it is true, and the question at the end can be read and answered."""
+    a = jobs.Window(browser, "institution-owner", jobs.PHONE)
+    a.page.evaluate(WANTS_IT)
+    page = a.open("tab-wayfinding")
+    page.locator("#wayfindingBuildingStrip button", has_text="Raman Block").click()
+    page.click('#buildingPlan [data-view="3d"]')
+    expect(page.locator("#wayDetail")).to_be_visible(timeout=60000)
+    page.locator("#wayMore [data-does=inside]").click()
+    go_to(page, "Library")
+    expect(page.locator(".play-says")).to_contain_text("You are at", timeout=150000)
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")  # out, and in again by the entrance
+    page.locator("#wayMore [data-does=inside]").evaluate("(e) => e.click()")
+    expect(page.locator(".play-where")).not_to_contain_text("Library")
+    expect(page.locator(".play-says")).not_to_contain_text("You are at")  # nor does a screen reader hear the room from before
+    page.locator(".play-tool", has_text="Change it").click()
+    edit = page.locator(".play-edit")
+    edit.get_by_role("button", name="Every part of this room").click()
+    edit.get_by_role("button", name=re.compile("^Lamp")).first.click()
+    scope, kind = edit.locator(".edit-scope"), edit.locator("label", has=page.locator("span", has_text=re.compile("^Kind$"))).locator("select")
+    options = kind.locator("option").evaluate_all("(all) => all.map((o) => o.value).filter(Boolean)")
+    one = str(scope.locator("option").first.get_attribute("value"))
+    scope.select_option(one)
+    kind.select_option(options[0])
+    scope.select_option("building")
+    assert kind.input_value() == "", "one lamp speaks for all"
+    kind.select_option(options[1])
+    expect(edit).to_contain_text("They keep them")
+    scope.select_option(one)
+    assert kind.input_value() == options[0], "the lamp has lost what was chosen for it alone"
+    scope.select_option("building")
+    edit.get_by_role("button", name="Make them all the same").click()
+    expect(edit).not_to_contain_text("They keep them")
+    scope.select_option(one)
+    assert kind.input_value() == options[1]
+    edit.get_by_role("button", name="Save for everybody").click()
+    expect(edit.locator(".edit-says")).to_contain_text("Saved", timeout=20000)
+    kind.select_option(options[0])
+    expect(edit.locator(".edit-says")).not_to_contain_text("Saved")
+    edit.locator(".play-close").first.click()
+    expect(edit).to_contain_text("nobody else can see yet")
+    for size in ("large", "as it stands in the page"):
+        edit.scroll_into_view_if_needed()
+        edit.evaluate("(e) => e.scrollIntoView({ block: 'end' })")
+        still(page)
+        picture(page, f"own_phone_question_{size[:5].strip()}")
+        room = page.evaluate("() => document.querySelector('.edit-body').clientHeight")
+        assert room > 200, (size, room)  # enough to change something
+        assert not (bad := hidden_or_covered(page, ".edit-body p, .edit-body button")), (size, bad)
+        if size == "large":
+            page.locator("#waySolid [data-does=large]").evaluate("(e) => e.click()")
+    edit.get_by_role("button", name="Go on changing").click()
+    expect(edit.get_by_role("button", name="Undo")).to_be_visible()
+    edit.locator(".play-close").first.click()
+    edit.get_by_role("button", name="Throw them away").click()
+    expect(edit).to_have_count(0)
+    assert not a.errors, a.errors
+
+
 def a_building_of_a_branch_abroad_on_a_festival(browser: Browser) -> None:
     """A branch in London has its own picture in its own building. A guest from the main branch, on a phone and on a day with an animation, walks there and changes nothing."""
     a = jobs.Window(browser, "institution-owner")
@@ -716,7 +784,7 @@ def speed_without_a_graphics_chip(browser: Browser) -> None:
         w.close()
 
 
-CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, a_building_of_a_branch_abroad_on_a_festival, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
+CHECKS = [a_student_looks_at_a_building_and_walks_in_it, the_same_on_a_phone, somebody_walks_and_uses_things, an_institution_makes_a_building_its_own, somebody_makes_it_their_own_on_a_phone, a_building_of_a_branch_abroad_on_a_festival, a_plan_that_is_being_drawn, where_it_cannot_be_the_simple_view_is_there, with_all_details, the_file_to_try, speed_without_a_graphics_chip]
 
 
 def main() -> int:

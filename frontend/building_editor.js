@@ -45,6 +45,7 @@ const buildingEditor = (() => {
       if (JSON.stringify(draft) === before) return;
       if (undo.at(-1) !== before) undo.push(before);
       if (undo.length > 60) undo.shift();
+      say(""); // "Saved" was about the state before
       hooks.try(whole());
       if (again) draw(); else head();
     }
@@ -54,7 +55,7 @@ const buildingEditor = (() => {
 
     // ---- the panel ---------------------------------------------------------------------------------------
     const says = node("p", { className: "play-small edit-says", data: { role: "status", "aria-live": "polite" } });
-    const undoButton = button("Undo", () => { const was = undo.pop(); if (was) { draft = JSON.parse(was); hooks.try(whole()); if (page.id && !draft.items.some((i) => i.id === page.id) && page.is === "item") page = { is: "start" }; draw(); } });
+    const undoButton = button("Undo", () => { const was = undo.pop(); if (was) { draft = JSON.parse(was); say(""); hooks.try(whole()); if (page.id && !draft.items.some((i) => i.id === page.id) && page.is === "item") page = { is: "start" }; draw(); } });
     const saveButton = button("Save for everybody", save, "primary");
     const tryButton = button("Try it", () => trial(true));
     const body = node("div", { className: "edit-body" });
@@ -105,6 +106,7 @@ const buildingEditor = (() => {
     const called = (e) => e.getAttribute("aria-label") || e.textContent;
     let last = null; // the press before: {x, y, at, on}
     function draw() {
+      panel.classList.remove("is-asking");
       head();
       if (!["part", "parts"].includes(page.is)) parts_.drop();
       const parts = { part: () => parts_.page(page), parts: parts_.listPage, start: startPage, item: itemPage, add: addPage, room: roomPage, building: buildingPage, rules: rulesPage, rule: rulePage, files: filesPage, earlier: earlierPage }[page.is]();
@@ -452,6 +454,8 @@ const buildingEditor = (() => {
     }
     function leave(sure = false) {
       if (changed() && !sure) {
+        say("");
+        panel.classList.add("is-asking");
         body.replaceChildren(node("p", {}, "You have changes that nobody else can see yet."), node("div", { className: "play-row" }, button("Save for everybody", async () => { await save(); if (!changed()) leave(true); }, "primary"), button("Throw them away", () => leave(true), "edit-danger"), button("Go on changing", () => draw())));
         return;
       }

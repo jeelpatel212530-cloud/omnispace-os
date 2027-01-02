@@ -62,7 +62,7 @@ const buildingPlay = (() => {
       over.classList.toggle("is-outside", !inside);
       edit.hidden = !change() || Boolean(editing);
       edit.textContent = change()?.label || "";
-      if (!inside) return;
+      if (!inside) { unsay(); return; }
       const here = view.here();
       where.textContent = `${floorName(hooks, here.floor)}${room ? ` · ${room.code && !room.name.includes(room.code) ? `${room.code}, ` : ""}${room.name}` : ""}`;
       where.disabled = !room;
@@ -78,7 +78,13 @@ const buildingPlay = (() => {
     }
     /** For people who cannot see the picture, and as a short word for everybody. */
     let quiet = 0;
-    function say(text, long = 3200) { says.textContent = text; says.classList.add("is-seen"); clearTimeout(quiet); quiet = setTimeout(() => says.classList.remove("is-seen"), long); }
+    function say(text, long = 3200) {
+      says.textContent = text;
+      says.classList.add("is-seen");
+      clearTimeout(quiet);
+      quiet = setTimeout(() => { says.classList.remove("is-seen"); quiet = setTimeout(unsay, 3600); }, long); // what nobody sees any more, nobody should come across with a screen reader either
+    }
+    function unsay() { clearTimeout(quiet); says.textContent = ""; says.classList.remove("is-seen"); }
 
     // ---- a card ------------------------------------------------------------------------------------
     /** Shows a card. `asked`: somebody has pressed something for it, so the focus goes there. */
