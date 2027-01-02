@@ -40,6 +40,19 @@ def picture(page: Page, name: str) -> None:
         page.screenshot(path=f"{folder}/architect_{name}.png")
 
 
+def nothing_lies_on_another(page: Page) -> None:
+    """No button, field or tick box under the picture covers another one. What a label says counts too."""
+    found = page.evaluate("""() => {
+      const all = [...document.querySelectorAll('#archTools button, #archTools input, #archTools label, #archPictureTools button, #archPictureTools input, #archPictureTools label')].filter((e) => e.getClientRects().length);
+      const place = (e) => { if (e.tagName !== 'LABEL') return e.getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect(); };
+      return all.flatMap((a, n) => all.slice(n + 1).filter((b) => !a.contains(b) && !b.contains(a)).filter((b) => {
+        const [p, q] = [place(a), place(b)];
+        return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
+      }).map((b) => [a.id || a.textContent.trim(), b.id || b.textContent.trim()]));
+    }""")
+    assert not found, found
+
+
 def begun(browser: Browser, name: str, size: dict | None = None) -> tuple[jobs.Window, Page]:
     w = jobs.Window(browser, "institution-owner", size)
     page = w.open("tab-architect")
@@ -85,6 +98,10 @@ def drawings_become_a_building(browser: Browser, size: dict | None = None) -> No
     expect(page.locator("#archEmpty")).to_be_visible()
     bring_drawings(page, GROUND)
     picture(page, f"drawings_{'phone' if size else 'laptop'}")
+    for wide in (320, 375, 412) if size else (1280, 900):
+        page.set_viewport_size({"width": wide, "height": 812})
+        nothing_lies_on_another(page)
+    page.set_viewport_size(size or jobs.LAPTOP)
     assert page.evaluate("() => architectPage.space.numbers().triangles") > 5000
     wide = page.evaluate("() => ['min', 'max'].map((k) => ['x', 'z'].map((a) => architectPage.space.shown.meshes.filter((m) => m.key === 'walls').reduce((v, m) => { m.mesh.geometry.computeBoundingBox(); return Math[k](v, m.mesh.geometry.boundingBox[k][a]); }, k === 'min' ? 1e9 : -1e9)))")
     assert abs(wide[1][0] - wide[0][0] - 16.3) < 0.03 and abs(wide[1][1] - wide[0][1] - 10.3) < 0.03, wide  # as large as in the drawing

@@ -318,6 +318,19 @@ def every_part(page: Page, edit: Locator) -> None:
     still(page)
     laid_out(page)
     picture(page, "parts_outside")
+    edit.get_by_role("button", name="Every part you see from outside").click()
+    edit.get_by_role("button", name=re.compile("^Lamp post")).first.click()
+    before = page.evaluate(looks)
+    edit.get_by_role("button", name="Take it away").click()
+    edit.get_by_role("button", name="Bring it back").dblclick()  # the second press must not move the slider that is there now
+    page.wait_for_timeout(300)
+    assert page.evaluate(looks) == before, page.evaluate(looks)
+    edit.get_by_role("button", name="Size: more").dblclick()  # but + goes on answering as fast as somebody presses
+    made = page.evaluate(looks)
+    assert made[-1]["set"]["size"] > 1.05, made
+    edit.get_by_role("button", name="Undo").dblclick()
+    assert page.evaluate(looks) == before, page.evaluate(looks)
+    edit.get_by_role("button", name="All parts").click()
     page.mouse.click(box["x"] + box["width"] * 0.75, box["y"] + box["height"] * 0.5)
     expect(edit.locator(".edit-title")).to_be_visible()
     made = page.evaluate(looks)

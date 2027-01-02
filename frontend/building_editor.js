@@ -62,6 +62,10 @@ const buildingEditor = (() => {
       node("header", {}, node("h3", { tabIndex: -1 }, "Change this building"), node("button", { type: "button", className: "play-close", act: () => leave(), data: { "aria-label": "Close" } }, "×")),
       node("div", { className: "play-row edit-head" }, saveButton, undoButton, tryButton), says, body);
     const back = node("button", { type: "button", className: "play-tool edit-back", hidden: true, act: () => trial(false) }, "Back to changing");
+    panel.addEventListener("click", (e) => { // before the button itself does something. With the keyboard nothing lies under a finger
+      const on = e.target.closest("label, button, input, select, textarea, summary");
+      last = e.detail && on ? { x: e.clientX, y: e.clientY, at: performance.now(), on: called(on) } : null;
+    }, true);
     play.box.parentElement.append(panel, back);
 
     const field = (label, input, small = "") => node("label", { className: "edit-field" }, node("span", {}, label), input, small ? node("small", {}, small) : null);
@@ -97,6 +101,9 @@ const buildingEditor = (() => {
       saveButton.disabled = !changed();
       undoButton.disabled = !undo.length;
     }
+    const TWICE = 600; // milliseconds in which two presses belong together
+    const called = (e) => e.getAttribute("aria-label") || e.textContent;
+    let last = null; // the press before: {x, y, at, on}
     function draw() {
       head();
       if (!["part", "parts"].includes(page.is)) parts_.drop();
@@ -110,6 +117,15 @@ const buildingEditor = (() => {
       body.replaceChildren(...parts.flat().filter(Boolean));
       body.scrollTop = stays ? top : 0;
       if (was >= 0) controls()[was]?.focus({ preventScroll: true });
+      shelter();
+    }
+    /** Whoever presses twice must not move the slider that the first press has put under the finger. What is still the same button (+, Undo) goes on answering. */
+    function shelter() {
+      if (!last || performance.now() - last.at > TWICE) return;
+      const under = document.elementFromPoint(last.x, last.y)?.closest("label, button, input, select, textarea, summary");
+      if (!under || !body.contains(under) || called(under) === last.on) return;
+      under.classList.add("is-new");
+      setTimeout(() => under.classList.remove("is-new"), TWICE);
     }
 
     function startPage() {

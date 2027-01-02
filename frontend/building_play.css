@@ -43,6 +43,7 @@
 .play-edit h4 { margin: 16px 0 6px; font-size: 1rem; }
 .play-edit p { margin: 6px 0; line-height: 1.45; }
 .play-edit.is-busy { cursor: progress; }
+.play-edit .is-new { pointer-events: none; }
 .edit-head { margin: 4px 0; }
 .edit-says { min-height: 1.3em; }
 .edit-says.is-wrong { color: #fecaca; }
